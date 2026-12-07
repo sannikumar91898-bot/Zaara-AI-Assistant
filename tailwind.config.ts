@@ -60,11 +60,12 @@ const config: Config = {
           "0%, 100%": { transform: "translateY(0)" },
           "50%": { transform: "translateY(-10px)" },
         },
-        // Talking rhythm — quick small bounce, so the face visibly moves
-        // with her words while she speaks.
+        // Talking rhythm — BIG and obvious: a clear nod-bounce with a
+        // slight head tilt, so anyone can see she is talking. The earlier
+        // 4px bounce was too small to see; this one cannot be missed.
         "avatar-talk": {
-          "0%, 100%": { transform: "translateY(0) scale(1)" },
-          "50%": { transform: "translateY(-4px) scale(1.025)" },
+          "0%, 100%": { transform: "translateY(0) scale(1) rotate(0deg)" },
+          "50%": { transform: "translateY(-8px) scale(1.03) rotate(-1.5deg)" },
         },
         // Slow breathing bob for the idle state — 10px, so the movement is
         // obvious to a human eye, not just measurable. She is alive, not a photo.
