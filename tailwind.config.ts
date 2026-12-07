@@ -54,13 +54,13 @@ const config: Config = {
       keyframes: {
         "avatar-bob": {
           "0%, 100%": { transform: "translateY(0)" },
-          "50%": { transform: "translateY(-8px)" },
+          "50%": { transform: "translateY(-10px)" },
         },
-        // Slow breathing bob for the idle state — 7px, so the movement is
+        // Slow breathing bob for the idle state — 10px, so the movement is
         // obvious to a human eye, not just measurable. She is alive, not a photo.
         "avatar-breathe": {
           "0%, 100%": { transform: "translateY(0) scale(1)" },
-          "50%": { transform: "translateY(-7px) scale(1.03)" },
+          "50%": { transform: "translateY(-10px) scale(1.04)" },
         },
         // Teal/blue glow while she speaks — like a face lighting up.
         // Box-shadow, so it can never hide behind the photo.
