@@ -31,6 +31,22 @@ export const CHAT_CONFIG = {
   timeoutMs: 25_000,
 } as const;
 
+/**
+ * Gemini backup provider — used only when Groq has no key or stays down.
+ * SANNI's Groq signup was blocked 2026-12-07 (`signup_blocked`,
+ * Ref 63f8b4bcd4c847d5bac4cf058c64322e), so Zaara must not depend on
+ * Groq alone. Gemini key comes free from Google AI Studio
+ * (aistudio.google.com, no card, key starts `AIza`).
+ * Default `gemini-3.5-flash-lite`: free tier, and the model Google
+ * auto-routes the retired `gemini-2.5-flash` to since 2026-12-01 —
+ * using it directly avoids that surprise routing.
+ */
+export const GEMINI_CONFIG = {
+  apiUrl: "https://generativelanguage.googleapis.com/v1beta/models",
+  model: process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite",
+  timeoutMs: 25_000,
+} as const;
+
 export const STORAGE_KEYS = {
   profile: "zaara.profile.v1",
   sessions: "zaara.sessions.v1",
