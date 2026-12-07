@@ -1,0 +1,14 @@
+/* Zaara theme tokens — calm, warm, hopeful. */
+:root {
+  --zaara-bg: #fdf9f3;
+  --zaara-surface: #ffffff;
+  --zaara-ink: #221a2e;
+  --zaara-muted: #6b5f7d;
+  --zaara-primary: #7448a6;
+  --zaara-primary-deep: #4c2f6c;
+  --zaara-accent: #e56a8e;
+  --zaara-soft: #f6f3fb;
+  --zaara-border: #e7ddf2;
+  --zaara-focus: #7448a6;
+  --zaara-radius: 1.25rem;
+}

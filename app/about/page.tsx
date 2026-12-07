@@ -1,0 +1,44 @@
+"use client";
+
+import AvatarBox from "@/components/AvatarBox";
+import { useLanguage } from "@/lib/i18n";
+
+const VALUES = [
+  { titleKey: "about.value1Title", textKey: "about.value1Text" },
+  { titleKey: "about.value2Title", textKey: "about.value2Text" },
+  { titleKey: "about.value3Title", textKey: "about.value3Text" },
+] as const;
+
+export default function AboutPage() {
+  const { t } = useLanguage();
+
+  return (
+    <div className="mx-auto flex max-w-2xl flex-col gap-6 animate-fade-up">
+      <div className="flex flex-col items-center gap-4 text-center">
+        <AvatarBox state="idle" size={180} />
+        <h1 className="text-3xl font-bold text-zaara-900">{t("about.title")}</h1>
+      </div>
+
+      <div className="space-y-4 rounded-3xl border border-zaara-200 bg-white p-6 text-[15px] leading-relaxed text-zaara-700 shadow-soft sm:p-8">
+        <p>{t("about.text1")}</p>
+        <p>{t("about.text2")}</p>
+        <p>{t("about.text3")}</p>
+      </div>
+
+      <section>
+        <h2 className="mb-4 text-xl font-bold text-zaara-900">{t("about.valuesTitle")}</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {VALUES.map((value) => (
+            <article
+              key={value.titleKey}
+              className="rounded-3xl border border-zaara-200 bg-white p-5 shadow-soft"
+            >
+              <h3 className="font-semibold text-zaara-900">{t(value.titleKey)}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zaara-700">{t(value.textKey)}</p>
+            </article>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,85 @@
+@import "./theme.css";
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--zaara-bg);
+  color: var(--zaara-ink);
+  font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: #ddd0f0;
+  color: #261639;
+}
+
+/* Visible keyboard focus everywhere — never remove the outline. */
+:focus-visible {
+  outline: 2px solid var(--zaara-focus);
+  outline-offset: 2px;
+  border-radius: 0.5rem;
+}
+
+/* Thin, calm scrollbars for the chat area. */
+.chat-scroll::-webkit-scrollbar {
+  width: 6px;
+}
+.chat-scroll::-webkit-scrollbar-thumb {
+  background: #ddd0f0;
+  border-radius: 999px;
+}
+.chat-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Typing indicator — three dots that rise one after another. */
+@keyframes typing-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+.typing-dot {
+  animation: typing-bounce 1.2s ease-in-out infinite;
+}
+
+/* Thinking avatar — a slow, gentle sway, CSS only, same face. */
+@keyframes avatar-think {
+  0%,
+  100% {
+    transform: rotate(-2deg);
+  }
+  50% {
+    transform: rotate(2deg);
+  }
+}
+.avatar-think {
+  animation: avatar-think 3.2s ease-in-out infinite;
+}
+
+/* Respect users who prefer less motion. */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .typing-dot,
+  .avatar-think,
+  .animate-avatar-bob,
+  .animate-avatar-listen,
+  .animate-pulse-ring,
+  .animate-fade-up {
+    animation: none !important;
+  }
+}

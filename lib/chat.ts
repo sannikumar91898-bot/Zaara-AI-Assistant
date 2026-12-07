@@ -1,0 +1,99 @@
+import type { ChatMessage, ChatRole, Locale } from "@/lib/types";
+import { newId, titleFromText } from "@/lib/utils";
+import { greetingFor, isDetailedRequest } from "@/lib/persona";
+
+export interface ChatTurn {
+  role: ChatRole;
+  content: string;
+}
+
+export function toApiTurns(messages: ChatMessage[]): ChatTurn[] {
+  return messages.map((m) => ({ role: m.role, content: m.text }));
+}
+
+export function makeUserMessage(text: string): ChatMessage {
+  return { id: newId(), role: "user", text: text.trim(), createdAt: Date.now() };
+}
+
+export function makeAssistantMessage(text: string): ChatMessage {
+  return { id: newId(), role: "assistant", text: text.trim(), createdAt: Date.now() };
+}
+
+/**
+ * Memory-aware opening message: greets by name when known, and says
+ * "welcome back" when this is a returning conversation.
+ */
+export function makeGreetingMessage(
+  name: string | undefined,
+  locale: Locale,
+  returning = false,
+): ChatMessage {
+  return makeAssistantMessage(greetingFor(name, locale, returning));
+}
+
+/** Build a session title from its first user message. */
+export function sessionTitle(messages: ChatMessage[]): string {
+  const firstUser = messages.find((m) => m.role === "user");
+  return firstUser ? titleFromText(firstUser.text) : "Chat";
+}
+
+export interface SendChatOptions {
+  messages: ChatMessage[];
+  locale: Locale;
+  name?: string;
+  /** When aborted, the in-flight request is cancelled for real. */
+  signal?: AbortSignal;
+}
+
+export interface SendChatResult {
+  reply: string;
+  offline: boolean;
+}
+
+/**
+ * Send the conversation to the chat API and return Zaara's reply.
+ * The last user message decides whether a detailed answer is wanted;
+ * the server does the same detection, so this flag is a hint, not a must.
+ * On any failure, returns a calm, honest message instead of a fake reply.
+ */
+export async function sendChat({ messages, locale, name, signal }: SendChatOptions): Promise<SendChatResult> {
+  const lastUser = [...messages].reverse().find((m) => m.role === "user");
+  const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
+
+  let res: Response;
+  try {
+    res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: toApiTurns(messages), locale, name, detailed }),
+      signal,
+    });
+  } catch (error) {
+    // Stopped by the user — let the caller tell a stop apart from a failure.
+    if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+    return { reply: networkErrorReply(locale), offline: true };
+  }
+
+  if (!res.ok) {
+    return { reply: networkErrorReply(locale), offline: true };
+  }
+
+  let data: { reply?: string; offline?: boolean };
+  try {
+    data = (await res.json()) as { reply?: string; offline?: boolean };
+  } catch {
+    return { reply: networkErrorReply(locale), offline: true };
+  }
+
+  return {
+    reply: data.reply ?? networkErrorReply(locale),
+    offline: Boolean(data.offline),
+  };
+}
+
+/** Calm, honest message when the reply could not be fetched at all. */
+export function networkErrorReply(locale: Locale): string {
+  return locale === "hi"
+    ? "Kuch gadbad hui, isliye jawab nahi aa paya. Thodi der me phir koshish karein — aapka message surakshit hai, kuch khoya nahi hai."
+    : "Something went wrong, so no reply came through. Please try again in a moment — your message is safe, nothing was lost.";
+}

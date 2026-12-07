@@ -1,44 +1,42 @@
-// Zaara — sabhi TypeScript types ek jagah
+export type Locale = "hi" | "en";
 
-/** App ki supported bhashayein */
-export type Language = "hi" | "en";
+export type ChatRole = "user" | "assistant";
 
-/** Ek chat message */
-export interface Message {
+export interface ChatMessage {
   id: string;
-  role: "user" | "assistant" | "system";
-  content: string;
-  timestamp: number;
-}
-
-/** User ki jaankari (sirf phone me rehti hai) */
-export interface User {
-  id: string;
-  name: string;
-  language: Language;
+  role: ChatRole;
+  text: string;
   createdAt: number;
-  lastSeenAt: number;
 }
 
-/** Poora chat session */
-export interface Session {
-  user: User | null;
-  messages: Message[];
+export interface ChatSession {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  updatedAt: number;
 }
 
-/** Avatar ki halat */
-export type AvatarState = "idle" | "thinking" | "speaking" | "listening";
-
-/** /api/chat ka request body */
-export interface ChatRequest {
-  messages: Message[];
-  language: Language;
-  userName?: string;
+export interface UserProfile {
+  name: string;
+  locale: Locale;
+  voiceEnabled: boolean;
+  voiceRate: number;
+  avatarMotion: boolean;
+  createdAt: number;
 }
 
-/** /api/chat ka response */
-export interface ChatResponse {
-  message: Message;
+export type AvatarState = "idle" | "listening" | "thinking" | "speaking";
+
+export type AvatarExpression = "happy" | "thinking" | "listening" | "neutral";
+
+export interface MemoryEntry {
+  key: string;
+  value: string;
+  updatedAt: number;
+}
+
+export interface ChatApiResponse {
+  reply: string;
   offline: boolean;
-  error?: string;
+  model?: string;
 }

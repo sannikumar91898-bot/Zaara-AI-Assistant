@@ -1,13 +1,46 @@
-import hi from "@/locales/hi.json";
+"use client";
+
+import { createContext, useContext } from "react";
 import en from "@/locales/en.json";
+import hi from "@/locales/hi.json";
+import type { Locale } from "@/lib/types";
 
-export type Language = "hi" | "en";
+export type LocaleStrings = typeof en;
 
-export const dictionaries = {
-  hi,
-  en,
-} as const;
+const dictionaries: Record<Locale, LocaleStrings> = { en, hi };
 
-export function getDictionary(lang: Language) {
-  return dictionaries[lang] ?? dictionaries.hi;
+export function getStrings(locale: Locale): LocaleStrings {
+  return dictionaries[locale] ?? dictionaries.en;
+}
+
+/** Dot-path lookup, e.g. t("chat.send"). Returns the key itself if missing. */
+export function translate(locale: Locale, path: string): string {
+  const parts = path.split(".");
+  let current: unknown = getStrings(locale);
+  for (const part of parts) {
+    if (current && typeof current === "object" && part in current) {
+      current = (current as Record<string, unknown>)[part];
+    } else {
+      return path;
+    }
+  }
+  return typeof current === "string" ? current : path;
+}
+
+export interface LanguageContextValue {
+  locale: Locale;
+  setLocale: (locale: Locale) => void;
+  t: (path: string) => string;
+  strings: LocaleStrings;
+}
+
+export const LanguageContext = createContext<LanguageContextValue>({
+  locale: "hi",
+  setLocale: () => undefined,
+  t: (path: string) => translate("hi", path),
+  strings: hi,
+});
+
+export function useLanguage(): LanguageContextValue {
+  return useContext(LanguageContext);
 }
