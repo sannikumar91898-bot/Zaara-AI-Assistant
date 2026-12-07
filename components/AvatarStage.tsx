@@ -30,9 +30,9 @@ export default function AvatarStage({
           : "avatar.idle";
 
   return (
-    <div className="sticky top-[122px] z-10 -mx-4 border-b border-white/10 bg-black/95 px-4 py-3 backdrop-blur">
+    <div className="sticky top-[122px] z-10 -mx-4 border-b border-white/10 bg-black px-4 py-2.5 backdrop-blur">
       <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
-        <AvatarBox state={state} motionEnabled={motionEnabled} size={72} showState={false} />
+        <AvatarBox state={state} motionEnabled={motionEnabled} size={88} showState={false} />
         <div className="min-w-0">
           <p className="text-base font-semibold text-[#ececec]">Zaara</p>
           <p className="truncate text-sm text-[#b4b4b4]" aria-live="polite">

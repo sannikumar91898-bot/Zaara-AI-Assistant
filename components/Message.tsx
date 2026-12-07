@@ -112,7 +112,7 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
   // text only — nothing else inside the bubble.
   if (isUser) {
     return (
-      <div className="flex animate-fade-up justify-end">
+      <div className="flex animate-fade-up scroll-mt-[240px] justify-end">
         <div className="max-w-[85%] rounded-3xl rounded-br-md bg-[#1e2a5a] px-4 py-3 text-white sm:max-w-[75%]">
           <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
         </div>
@@ -128,7 +128,7 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
   const actionBtnActive = "bg-white/10 text-[#ececec]";
 
   return (
-    <div className="animate-fade-up py-1">
+    <div className="animate-fade-up scroll-mt-[240px] py-1">
       <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ececec]">{message.text}</p>
       <div className="mt-2 flex items-center gap-1">
         <button

@@ -5,6 +5,11 @@
 
 html {
   scroll-behavior: smooth;
+  /* Sticky stack on the chat screen: site header 65px + chat top bar
+     57px + avatar stage ~113px. Programmatic scrolls (scrollIntoView)
+     must stop with content clear of all three, so a reply's first line
+     is never tucked under the sticky bars. */
+  scroll-padding-top: 240px;
 }
 
 body {
@@ -59,10 +64,10 @@ body {
 @keyframes avatar-think {
   0%,
   100% {
-    transform: rotate(-2deg);
+    transform: rotate(-3deg);
   }
   50% {
-    transform: rotate(2deg);
+    transform: rotate(3deg);
   }
 }
 .avatar-think {

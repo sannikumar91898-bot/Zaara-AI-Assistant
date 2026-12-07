@@ -13,13 +13,25 @@ interface AvatarBoxProps {
   size?: number;
   /** Hide the state line (and speaking bars) for a clean centered look. Defaults to true. */
   showState?: boolean;
+  /**
+   * Fluid mode: the circle fills its parent (which must set the size,
+   * e.g. an aspect-square box) instead of using the fixed `size` px.
+   * Used by the call overlay, where Zaara is the hero of the screen.
+   */
+  fluid?: boolean;
 }
 
 /**
  * Zaara's face — always the SAME image. State changes only the
  * CSS treatment (expression + gentle motion), never the face itself.
  */
-export default function AvatarBox({ state, motionEnabled = true, size = 192, showState = true }: AvatarBoxProps) {
+export default function AvatarBox({
+  state,
+  motionEnabled = true,
+  size = 192,
+  showState = true,
+  fluid = false,
+}: AvatarBoxProps) {
   const { t } = useLanguage();
   const expression = expressionForState(state);
   const style = expressionStyle(expression);
@@ -40,26 +52,31 @@ export default function AvatarBox({ state, motionEnabled = true, size = 192, sho
   const thinkingSway = state === "thinking" && motionEnabled ? "avatar-think" : "";
 
   return (
-    <div className="flex flex-col items-center gap-3">
-      <div className="relative">
+    <div className={`flex flex-col items-center gap-3 ${fluid ? "h-full w-full" : ""}`}>
+      <div className={`relative ${fluid ? "h-full w-full" : ""}`}>
         {/* Orb glow — soft teal/blue halo around the face, NOVA-style.
             A separate element behind the circle, so it never fights the
-            face animations. Static and soft when motion is off. */}
+            face animations. The gradient stays BRIGHT at the radius just
+            outside the photo (the old one faded to transparent there, so
+            only a faint blurred tail showed and the halo looked black).
+            Static and soft when motion is off. */}
         <span
           aria-hidden
-          className={`absolute -inset-4 rounded-full bg-[radial-gradient(circle,rgba(45,212,191,0.55)_0%,rgba(59,130,246,0.30)_45%,transparent_70%)] blur-lg ${
-            orbGlow || "opacity-40"
-          }`}
+          className={`absolute rounded-full bg-[radial-gradient(circle,rgba(45,212,191,0.9)_0%,rgba(59,130,246,0.6)_40%,rgba(45,212,191,0.3)_65%,transparent_85%)] blur-md ${
+            fluid ? "-inset-8" : "-inset-6"
+          } ${orbGlow || "opacity-70"}`}
         />
         <div
-          className={`relative overflow-hidden rounded-full ring-4 ${style.ring} ${style.rotation} ${animation} ${thinkingSway} transition-all duration-300`}
-          style={{ width: size, height: size }}
+          className={`relative overflow-hidden rounded-full ring-4 ${style.ring} ${style.rotation} ${animation} ${thinkingSway} transition-all duration-300 ${
+            fluid ? "h-full w-full" : ""
+          }`}
+          style={fluid ? undefined : { width: size, height: size }}
         >
           <Image
             src={AVATAR.imageSrc}
             alt={t("avatar.alt")}
-            width={size}
-            height={size}
+            width={fluid ? 720 : size}
+            height={fluid ? 720 : size}
             priority
             className={`h-full w-full object-cover ${style.img}`}
           />

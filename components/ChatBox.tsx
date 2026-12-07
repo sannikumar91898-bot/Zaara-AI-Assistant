@@ -15,6 +15,7 @@ import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, support
 import { checkMicrophone, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
+import { speakingVisualMs } from "@/lib/avatar/animation";
 import { useLanguage } from "@/lib/i18n";
 import { ZAARA_GREETING } from "@/lib/persona";
 import type { ChatMessage, ChatSession, UserProfile } from "@/lib/types";
@@ -65,6 +66,10 @@ export default function ChatBox() {
   // The in-flight reply: Stop cancels the request for real (not just
   // hides its result) and stops any voice that is already speaking.
   const abortRef = useRef<AbortController | null>(null);
+  // Visual "bol rahi hai" window after a reply arrives — a timer, not
+  // TTS, owns it (see showSpeakingFor below).
+  const speakVisualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const speakVisualStartedRef = useRef(0);
   // Call loop refs — read inside recognition/speech callbacks so they
   // never see a stale render.
   const callActiveRef = useRef(false);
@@ -93,6 +98,7 @@ export default function ChatBox() {
       if (callRetryRef.current) clearTimeout(callRetryRef.current);
       callListenRef.current?.stop();
       abortRef.current?.abort();
+      if (speakVisualTimerRef.current) clearTimeout(speakVisualTimerRef.current);
       stopSpeaking();
     };
   }, []);
@@ -123,18 +129,59 @@ export default function ChatBox() {
     saveActiveSessionId(next.id);
   }, []);
 
+  /**
+   * Read a reply aloud — audio only. Returns true when speech started.
+   * It does NOT own the visible "bol rahi hai" state: TTS can fail
+   * silently on a device with no voice, and then the speaking state
+   * never appeared at all. showSpeakingFor() owns the visual state.
+   * The onEnd only clears the visual state when real speech ran for
+   * at least 2s — an instant error must not flash the state off.
+   */
   const speakReply = useCallback(
-    (text: string) => {
+    (text: string): boolean => {
       // During a call the call loop reads replies aloud itself — speaking
       // here too would read the same reply twice.
-      if (callActiveRef.current) return;
+      if (callActiveRef.current) return false;
       const current = loadProfile();
-      if (!current.voiceEnabled) return;
-      setSpeaking(true);
-      speak(text, locale, current.voiceRate, () => setSpeaking(false));
+      if (!current.voiceEnabled) return false;
+      return speak(text, locale, current.voiceRate, () => {
+        if (Date.now() - speakVisualStartedRef.current >= 2000) {
+          if (speakVisualTimerRef.current) {
+            clearTimeout(speakVisualTimerRef.current);
+            speakVisualTimerRef.current = null;
+          }
+          setSpeaking(false);
+        }
+      });
     },
     [locale],
   );
+
+  /** Clear the visual speaking window (new message, Stop, new chat…). */
+  const clearSpeakVisual = useCallback(() => {
+    if (speakVisualTimerRef.current) {
+      clearTimeout(speakVisualTimerRef.current);
+      speakVisualTimerRef.current = null;
+    }
+    setSpeaking(false);
+  }, []);
+
+  /**
+   * Show "Bol rahi hai" + glow + waveform for roughly the time the
+   * reply takes to read aloud — even when the device has no TTS voice.
+   * In a call the call loop owns the speaking state, so this stays out.
+   */
+  const showSpeakingFor = useCallback((text: string) => {
+    if (callActiveRef.current) return;
+    const ms = speakingVisualMs(text);
+    speakVisualStartedRef.current = Date.now();
+    setSpeaking(true);
+    if (speakVisualTimerRef.current) clearTimeout(speakVisualTimerRef.current);
+    speakVisualTimerRef.current = setTimeout(() => {
+      speakVisualTimerRef.current = null;
+      setSpeaking(false);
+    }, ms);
+  }, []);
 
   /** Fetch Zaara's reply for the given messages and append it. */
   const fetchReply = useCallback(
@@ -161,8 +208,12 @@ export default function ChatBox() {
           title: sessionTitle(nextMessages),
         });
         if (!result.offline) speakReply(result.reply);
+        // The avatar presents the reply — "bol rahi hai" with glow and
+        // waveform — even when the device has no voice for it.
+        showSpeakingFor(result.reply);
       } catch (error) {
         // Stopped by the user — that is not a failure, so no error notice.
+        clearSpeakVisual();
         if ((error as { name?: string } | null)?.name !== "AbortError") {
           setNotice("sendFailed");
         }
@@ -171,7 +222,7 @@ export default function ChatBox() {
         setThinking(false);
       }
     },
-    [locale, persist, profile?.name, session, speakReply],
+    [clearSpeakVisual, locale, persist, profile?.name, session, showSpeakingFor, speakReply],
   );
 
   const send = useCallback(
@@ -181,7 +232,7 @@ export default function ChatBox() {
       setInput("");
       setNotice(null);
       stopSpeaking();
-      setSpeaking(false);
+      clearSpeakVisual();
 
       const userMessage = makeUserMessage(text);
       const withUser: ChatSession = {
@@ -196,25 +247,33 @@ export default function ChatBox() {
       // then other medical questions, then everyday distress.
       const check = checkSafetyDetail(text);
       if (check.flag === "self-harm") {
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(selfHarmReply(locale))] });
+        const reply = selfHarmReply(locale);
+        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+        showSpeakingFor(reply);
         return;
       }
       if (check.urgent) {
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(emergencyReply(locale))] });
+        const reply = emergencyReply(locale);
+        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+        showSpeakingFor(reply);
         return;
       }
       if (check.flag === "medical") {
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(medicalReply(locale))] });
+        const reply = medicalReply(locale);
+        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+        showSpeakingFor(reply);
         return;
       }
       if (check.needsSupport) {
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(supportReply(locale))] });
+        const reply = supportReply(locale);
+        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+        showSpeakingFor(reply);
         return;
       }
 
       await fetchReply(withUser.messages);
     },
-    [fetchReply, locale, persist, session, thinking],
+    [clearSpeakVisual, fetchReply, locale, persist, session, showSpeakingFor, thinking],
   );
 
   // The call loop calls send() from recognition callbacks, which must
@@ -234,11 +293,11 @@ export default function ChatBox() {
     if (lastUserIndex < 0) return;
     abortRef.current?.abort();
     stopSpeaking();
-    setSpeaking(false);
+    clearSpeakVisual();
     const base = session.messages.slice(0, lastUserIndex + 1);
     persist({ ...session, messages: base, title: sessionTitle(base) });
     void fetchReply(base);
-  }, [fetchReply, persist, session, thinking]);
+  }, [clearSpeakVisual, fetchReply, persist, session, thinking]);
 
   const stopGenerating = useCallback(() => {
     // Cancel the request for real, stop any voice already speaking,
@@ -246,28 +305,28 @@ export default function ChatBox() {
     abortRef.current?.abort();
     abortRef.current = null;
     stopSpeaking();
-    setSpeaking(false);
+    clearSpeakVisual();
     setThinking(false);
     setNotice("stopped");
-  }, []);
+  }, [clearSpeakVisual]);
 
   const newChat = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = null;
     stopSpeaking();
-    setSpeaking(false);
+    clearSpeakVisual();
     setNotice(null);
     const fresh = startSession();
     persist(fresh);
-  }, [persist]);
+  }, [clearSpeakVisual, persist]);
 
   const clearChat = useCallback(() => {
     if (!session) return;
     stopSpeaking();
-    setSpeaking(false);
+    clearSpeakVisual();
     setNotice(null);
     persist({ ...session, messages: [], title: "Chat" });
-  }, [persist, session]);
+  }, [clearSpeakVisual, persist, session]);
 
   /** Open a saved chat from the sidebar — the real stored session, not a copy. */
   const openSession = useCallback(
@@ -277,12 +336,12 @@ export default function ChatBox() {
       abortRef.current?.abort();
       abortRef.current = null;
       stopSpeaking();
-      setSpeaking(false);
+      clearSpeakVisual();
       setNotice(null);
       persist(found);
       setSidebarOpen(false);
     },
-    [persist],
+    [clearSpeakVisual, persist],
   );
 
   /** End a call: stop listening, cancel any in-flight reply, stop any voice. */
@@ -310,7 +369,7 @@ export default function ChatBox() {
       abortRef.current?.abort();
       abortRef.current = null;
       stopSpeaking();
-      setSpeaking(false);
+      clearSpeakVisual();
       setCallListening(false);
       setSpeakerOn(true);
       speakerOnRef.current = true;
@@ -325,7 +384,7 @@ export default function ChatBox() {
         setNoticeText(voiceMessage(errorCode, locale));
       }
     },
-    [locale],
+    [clearSpeakVisual, locale],
   );
 
   /** One listening turn of a call. A final transcript goes through send(); silence or a passing hiccup listens again. */
@@ -400,7 +459,7 @@ export default function ChatBox() {
       return;
     }
     stopSpeaking();
-    setSpeaking(false);
+    clearSpeakVisual();
     setNotice(null);
     setNoticeText("");
     setSpeakerOn(true);
@@ -425,7 +484,7 @@ export default function ChatBox() {
     };
     const started = speak(ZAARA_GREETING[locale], locale, rate, afterGreeting);
     if (!started) afterGreeting();
-  }, [beginListening, inCall, locale, profile?.voiceRate]);
+  }, [beginListening, clearSpeakVisual, inCall, locale, profile?.voiceRate]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
   const toggleSpeaker = useCallback(() => {
@@ -434,9 +493,9 @@ export default function ChatBox() {
     setSpeakerOn(next);
     if (!next) {
       stopSpeaking();
-      setSpeaking(false);
+      clearSpeakVisual();
     }
-  }, []);
+  }, [clearSpeakVisual]);
 
   /** Mic toggle: muting stops listening for real; unmuting resumes it. */
   const toggleMicMuted = useCallback(() => {
@@ -624,19 +683,18 @@ export default function ChatBox() {
               <span aria-hidden>{avatarFullscreen ? "⤡" : "⤢"}</span>
             </button>
           </div>
-          <div className="flex flex-1 flex-col items-center justify-center px-4 text-center">
+          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-2 text-center">
             <p className="text-sm text-[#b4b4b4]" aria-live="polite">
               {t("chat.talkingWith")}
             </p>
-            <div className="mt-5">
-              <AvatarBox
-                state={avatarState}
-                motionEnabled={profile.avatarMotion}
-                size={avatarFullscreen ? 280 : 180}
-                showState={false}
-              />
+            {/* Hero avatar — Zaara fills most of the call screen, like
+                ChatGPT voice mode. Big round face (up to 400px, sized to
+                the screen), so she is the call screen, not a small photo
+                in it. Orb glow and breathing motion scale with her. */}
+            <div className="mt-4 aspect-square w-[min(72vw,44dvh,400px)] shrink-0">
+              <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} fluid showState={false} />
             </div>
-            <p className="mt-5 text-2xl font-semibold text-[#ececec]">Zaara</p>
+            <p className="mt-4 text-2xl font-semibold text-[#ececec]">Zaara</p>
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
               {micMuted ? t("chat.muted") : callStatus}
             </p>

@@ -47,36 +47,38 @@ const config: Config = {
         // Orb glow around the face (NOVA-style pulse): slow breath while
         // listening, faster and brighter while she speaks.
         "orb-breathe": "orb-breathe 3.5s ease-in-out infinite",
-        "orb-pulse": "orb-pulse 1.4s ease-in-out infinite",
+        "orb-pulse": "orb-pulse 1.2s ease-in-out infinite",
         "fade-up": "fade-up 0.45s ease-out both",
         "pulse-ring": "pulse-ring 1.8s ease-out infinite",
       },
       keyframes: {
         "avatar-bob": {
           "0%, 100%": { transform: "translateY(0)" },
-          "50%": { transform: "translateY(-4px)" },
+          "50%": { transform: "translateY(-8px)" },
         },
-        // Slow breathing bob for the idle state — she is alive, not a photo.
+        // Slow breathing bob for the idle state — 7px, so the movement is
+        // obvious to a human eye, not just measurable. She is alive, not a photo.
         "avatar-breathe": {
           "0%, 100%": { transform: "translateY(0) scale(1)" },
-          "50%": { transform: "translateY(-3px) scale(1.012)" },
+          "50%": { transform: "translateY(-7px) scale(1.03)" },
         },
-        // Warm pink glow while she speaks — like a face lighting up.
+        // Teal/blue glow while she speaks — like a face lighting up.
+        // Box-shadow, so it can never hide behind the photo.
         "avatar-glow": {
-          "0%, 100%": { boxShadow: "0 0 0 0 rgba(239, 143, 171, 0.45), 0 0 24px 0 rgba(239, 143, 171, 0.25)" },
-          "50%": { boxShadow: "0 0 0 10px rgba(239, 143, 171, 0), 0 0 34px 4px rgba(239, 143, 171, 0.38)" },
+          "0%, 100%": { boxShadow: "0 0 0 0 rgba(45, 212, 191, 0.5), 0 0 28px 2px rgba(45, 212, 191, 0.3)" },
+          "50%": { boxShadow: "0 0 0 12px rgba(45, 212, 191, 0), 0 0 44px 10px rgba(45, 212, 191, 0.55)" },
         },
         "avatar-listen": {
-          "0%, 100%": { transform: "scale(1)", boxShadow: "0 0 0 0 rgba(139, 99, 194, 0.35)" },
-          "50%": { transform: "scale(1.02)", boxShadow: "0 0 0 10px rgba(139, 99, 194, 0)" },
+          "0%, 100%": { transform: "scale(1)", boxShadow: "0 0 0 0 rgba(45, 212, 191, 0.45)" },
+          "50%": { transform: "scale(1.04)", boxShadow: "0 0 0 12px rgba(45, 212, 191, 0)" },
         },
         "orb-breathe": {
-          "0%, 100%": { opacity: "0.35", transform: "scale(1)" },
-          "50%": { opacity: "0.7", transform: "scale(1.06)" },
+          "0%, 100%": { opacity: "0.65", transform: "scale(1)" },
+          "50%": { opacity: "1", transform: "scale(1.1)" },
         },
         "orb-pulse": {
-          "0%, 100%": { opacity: "0.55", transform: "scale(1)" },
-          "50%": { opacity: "1", transform: "scale(1.12)" },
+          "0%, 100%": { opacity: "0.85", transform: "scale(1)" },
+          "50%": { opacity: "1", transform: "scale(1.18)" },
         },
         "fade-up": {
           from: { opacity: "0", transform: "translateY(8px)" },
