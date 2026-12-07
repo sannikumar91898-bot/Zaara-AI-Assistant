@@ -80,7 +80,12 @@
     "dislike": "Napasan",
     "menu": "Menu",
     "micRetry": "Mic on karein",
-    "micUnavailable": "Mic nahi mila — mic on karein"
+    "micUnavailable": "Mic nahi mila — mic on karein",
+    "camera": "Camera",
+    "cameraDenied": "Camera ki permission nahi mili",
+    "cameraLive": "Camera chalu hai",
+    "cameraOff": "Camera band karein",
+    "cameraOn": "Camera chalu karein"
   },
   "common": {
     "back": "Wapas",

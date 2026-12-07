@@ -59,6 +59,16 @@ export default function ChatBox() {
   // even when the mic is missing, denied or unsupported — only listening
   // is off. The mic button retries it. Never a reason to close the call.
   const [micUnavailable, setMicUnavailable] = useState(false);
+  // Second camera (user-facing): the user sees themself in the call,
+  // like a video call. OFF by default — only on when the user taps it
+  // and allows the camera. The stream stays on this device; nothing is
+  // recorded or uploaded. (Zaara understanding what she sees needs
+  // vision AI — a later step, not this preview.)
+  const [cameraOn, setCameraOn] = useState(false);
+  const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
+  const [cameraDenied, setCameraDenied] = useState(false);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
+  const cameraStreamRef = useRef<MediaStream | null>(null);
   // Live subtitle in a call: the text of what Zaara just said, like the
   // white subtitles in a video — readable even with the speaker off.
   const [callCaption, setCallCaption] = useState("");
@@ -106,6 +116,8 @@ export default function ChatBox() {
       abortRef.current?.abort();
       if (speakVisualTimerRef.current) clearTimeout(speakVisualTimerRef.current);
       stopSpeaking();
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
     };
   }, []);
 
@@ -383,6 +395,11 @@ export default function ChatBox() {
       micMutedRef.current = false;
       setMicUnavailable(false);
       micUnavailableRef.current = false;
+      cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+      setCameraStream(null);
+      setCameraOn(false);
+      setCameraDenied(false);
       setThinking(false);
       setCallCaption("");
       callPhaseRef.current = "idle";
@@ -522,6 +539,41 @@ export default function ChatBox() {
       clearSpeakVisual();
     }
   }, [clearSpeakVisual]);
+
+  /** Second camera: front camera on/off. Asks permission only when the
+      user taps it; a denial just shows a short note and stays off. */
+  const toggleCamera = useCallback(async () => {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+      setCameraStream(null);
+      setCameraOn(false);
+      setCameraDenied(false);
+      return;
+    }
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setCameraDenied(true);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+        audio: false,
+      });
+      cameraStreamRef.current = stream;
+      setCameraStream(stream);
+      setCameraOn(true);
+      setCameraDenied(false);
+    } catch {
+      setCameraDenied(true);
+    }
+  }, []);
+
+  // Attach the camera stream to its preview video when it arrives.
+  useEffect(() => {
+    const el = cameraVideoRef.current;
+    if (el) el.srcObject = cameraStream;
+  }, [cameraStream]);
 
   /** Mic toggle: muting stops listening for real; unmuting resumes it.
       When the mic is unavailable, the same button retries it instead. */
@@ -769,6 +821,13 @@ export default function ChatBox() {
               </div>
             )}
           </div>
+          {/* Self-view: the user's own front-camera feed, small in the
+              corner like a video call. Only when they turned it on. */}
+          {cameraOn && cameraStream && (
+            <div className="absolute bottom-36 right-4 z-10 h-32 w-24 overflow-hidden rounded-2xl ring-2 ring-white/30" aria-label={t("chat.camera")}>
+              <video ref={cameraVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+            </div>
+          )}
           <div className="flex items-start justify-center gap-6">
             <div className="flex flex-col items-center gap-1.5">
               <button
@@ -804,6 +863,22 @@ export default function ChatBox() {
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
+                onClick={() => void toggleCamera()}
+                aria-label={cameraOn ? t("chat.cameraOff") : t("chat.cameraOn")}
+                aria-pressed={cameraOn}
+                title={cameraOn ? t("chat.cameraOff") : t("chat.cameraOn")}
+                className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
+                  cameraOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
+                }`}
+              >
+                <span aria-hidden>📷</span>
+                {!cameraOn && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
+              </button>
+              <span className="text-xs text-[#b4b4b4]">{cameraOn ? t("chat.cameraLive") : t("chat.camera")}</span>
+            </div>
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
                 onClick={() => endCall()}
                 aria-label={t("chat.endCall")}
                 className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500 text-xl text-white transition hover:bg-red-400"
@@ -813,6 +888,11 @@ export default function ChatBox() {
               <span className="text-xs text-[#b4b4b4]">{t("chat.endCall")}</span>
             </div>
           </div>
+          {cameraDenied && (
+            <p className="mt-3 text-center text-xs text-red-300" role="alert">
+              {t("chat.cameraDenied")}
+            </p>
+          )}
           <div className="flex justify-center pb-8 pt-6">
             <button
               type="button"

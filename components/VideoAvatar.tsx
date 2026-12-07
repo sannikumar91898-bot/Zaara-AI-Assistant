@@ -72,6 +72,37 @@ export default function VideoAvatar({
     setFailed((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   }, []);
 
+  // Slow/flaky networks (mobile data): one failed load must not kill a
+  // clip for the whole call. Retry the load up to 3 times, 3s apart,
+  // and only then fall back to the photo for that state.
+  const retryCounts = useRef<Partial<Record<VideoKey, number>>>({});
+  const retryTimers = useRef<Partial<Record<VideoKey, ReturnType<typeof setTimeout>>>>({});
+  const scheduleRetry = useCallback(
+    (key: VideoKey) => {
+      const count = (retryCounts.current[key] ?? 0) + 1;
+      retryCounts.current[key] = count;
+      if (count > 3) {
+        markFailed(key);
+        return;
+      }
+      retryTimers.current[key] = setTimeout(() => {
+        const v = videoRefs.current[key];
+        if (!v) return;
+        v.load();
+        void v.play().catch(() => undefined);
+      }, 3000);
+    },
+    [markFailed],
+  );
+  useEffect(
+    () => () => {
+      Object.values(retryTimers.current).forEach((timer) => {
+        if (timer) clearTimeout(timer);
+      });
+    },
+    [],
+  );
+
   // Switch clip when her state changes (bolna / sunna / sochna / shant).
   // If the clip for that state is missing, stay on idle (photo shows).
   useEffect(() => {
@@ -154,7 +185,10 @@ export default function VideoAvatar({
           loop={key !== "hair"}
           playsInline
           preload="auto"
-          onError={() => markFailed(key)}
+          onError={() => scheduleRetry(key)}
+          onLoadedData={() => {
+            retryCounts.current[key] = 0;
+          }}
           onEnded={key === "hair" ? onHairEnded : undefined}
           aria-hidden
         />

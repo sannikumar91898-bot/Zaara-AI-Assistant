@@ -80,7 +80,12 @@
     "dislike": "Dislike",
     "menu": "Menu",
     "micRetry": "Turn mic on",
-    "micUnavailable": "No mic found — turn the mic on"
+    "micUnavailable": "No mic found — turn the mic on",
+    "camera": "Camera",
+    "cameraDenied": "Camera permission not given",
+    "cameraLive": "Camera on",
+    "cameraOff": "Turn camera off",
+    "cameraOn": "Turn camera on"
   },
   "common": {
     "back": "Back",
