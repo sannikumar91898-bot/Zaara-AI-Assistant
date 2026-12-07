@@ -1,0 +1,36 @@
+{
+  "appName": "Zaara",
+  "tagline": "Your smart personal AI assistant",
+  "home": {
+    "badge": "Version 1 • Hindi & English",
+    "heading": "Meet Zaara",
+    "subheading": "A calm, thoughtful, and helpful AI companion ready to answer your questions and support you at every step.",
+    "startButton": "Start Chatting",
+    "features": {
+      "chatTitle": "Natural Conversation",
+      "chatDesc": "Ask anything on your mind in simple English or Hindi.",
+      "calmTitle": "Calm and Helpful",
+      "calmDesc": "Every response is clear, direct, and hopeful.",
+      "privateTitle": "Private & Secure",
+      "privateDesc": "Your conversations stay safe between you and Zaara."
+    }
+  },
+  "chat": {
+    "headerTitle": "Zaara",
+    "statusOnline": "Online • Ready to help",
+    "welcomeTitle": "Hello! I am Zaara.",
+    "welcomeMessage": "How can I help you today? You can talk to me about studies, research, or anything else on your mind.",
+    "inputPlaceholder": "Ask Zaara anything...",
+    "sendButton": "Send",
+    "thinking": "Zaara is thinking...",
+    "clearChat": "New Chat",
+    "copyButton": "Copy",
+    "copiedButton": "Copied!",
+    "errorMessage": "Sorry, there was an issue getting a response right now. Please try again in a moment.",
+    "emptyInputWarning": "Please type a message first."
+  },
+  "nav": {
+    "home": "Home",
+    "switchLanguage": "हिंदी"
+  }
+}
