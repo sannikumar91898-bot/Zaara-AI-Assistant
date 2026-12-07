@@ -11,10 +11,10 @@ import type { AvatarState } from "@/lib/types";
  */
 export const ANIMATION_CLASSES: Record<AvatarState, string> = {
   idle: "animate-avatar-breathe",
-  // Speaking: fast talking rhythm + teal glow. A still photo cannot open
-  // its mouth — this rhythmic bounce is what makes her look like she is
-  // talking. Real lip-sync needs a video avatar (later work).
-  speaking: "animate-avatar-talk animate-avatar-glow",
+  // Speaking: ONE combined class (bounce + glow together). Two separate
+  // animate-* classes on one element do not compose — the glow used to
+  // silently drop the bounce, so she never visibly talked.
+  speaking: "animate-avatar-speaking",
   listening: "animate-avatar-listen",
   thinking: "animate-pulse",
 };

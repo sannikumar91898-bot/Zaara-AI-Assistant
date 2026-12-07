@@ -83,6 +83,32 @@ export default function AvatarBox({
           {state === "listening" && (
             <span className="absolute inset-0 rounded-full animate-pulse-ring" aria-hidden />
           )}
+          {/* Blinking eyelids + lip-sync mouth — free CSS overlays placed
+              exactly over her real eyes and mouth (measured on the photo:
+              eyes ~40%/59% x, ~40% y; mouth ~49.5% x, ~56% y). No second
+              photo needed, face never changes. Lids shut briefly every
+              4.5s; the mouth only shows and moves while she speaks. */}
+          {motionEnabled && (
+            <>
+              <span
+                aria-hidden
+                className="pointer-events-none absolute rounded-[50%] border-b-2 border-[#2a1d1a] bg-[#f9dfd2] animate-avatar-blink"
+                style={{ left: "34.3%", top: "38%", width: "11%", height: "5%", transformOrigin: "top center" }}
+              />
+              <span
+                aria-hidden
+                className="pointer-events-none absolute rounded-[50%] border-b-2 border-[#2a1d1a] bg-[#f9dfd2] animate-avatar-blink"
+                style={{ left: "53.6%", top: "37.5%", width: "11%", height: "5%", transformOrigin: "top center" }}
+              />
+            </>
+          )}
+          {motionEnabled && state === "speaking" && (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute rounded-[40%_40%_60%_60%] border border-[#e0968c] bg-[#a8424b] animate-avatar-lipsync"
+              style={{ left: "45.8%", top: "54.7%", width: "7.5%", height: "2.8%", transformOrigin: "center" }}
+            />
+          )}
         </div>
       </div>
       {showState && (

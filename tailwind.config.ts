@@ -47,6 +47,15 @@ const config: Config = {
         // its mouth; this is the closest a photo gets to "talking".
         // 0.35s alternate so the bounce is quick and clearly visible.
         "avatar-talk": "avatar-talk 0.35s ease-in-out infinite alternate",
+        // Speaking = talk bounce + teal glow TOGETHER. They must be one
+        // `animation` value: two animate-* classes on one element do NOT
+        // compose — the later one in the stylesheet silently drops the
+        // other, which is why the bounce never showed while the glow did.
+        "avatar-speaking":
+          "avatar-talk 0.35s ease-in-out infinite alternate, avatar-glow 1.8s ease-in-out infinite",
+        // Blinking eyelids + lip-sync mouth overlays (free, CSS only).
+        "avatar-blink": "avatar-blink 4.5s infinite",
+        "avatar-lipsync": "avatar-lipsync 0.2s ease-in-out infinite alternate",
         "avatar-glow": "avatar-glow 1.8s ease-in-out infinite",
         "avatar-listen": "avatar-listen 1.6s ease-in-out infinite",
         // Orb glow around the face (NOVA-style pulse): slow breath while
@@ -68,6 +77,16 @@ const config: Config = {
         "avatar-talk": {
           "0%": { transform: "translateY(0) scale(1) rotate(0deg)" },
           "100%": { transform: "translateY(-12px) scale(1.04) rotate(-1.5deg)" },
+        },
+        // Eyelid blink — lids shut for a beat every 4.5s, then open.
+        "avatar-blink": {
+          "0%, 94%, 100%": { transform: "scaleY(0)" },
+          "97%": { transform: "scaleY(1)" },
+        },
+        // Lip-sync mouth — opens and closes fast while she speaks.
+        "avatar-lipsync": {
+          "0%": { transform: "scaleY(0.1) scaleX(0.9)" },
+          "100%": { transform: "scaleY(1.2) scaleX(1.05)" },
         },
         // Slow breathing bob for the idle state — 10px, so the movement is
         // obvious to a human eye, not just measurable. She is alive, not a photo.

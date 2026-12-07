@@ -298,6 +298,8 @@ export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void
     index += 1;
     utterance.lang = VOICE_LANG[locale];
     utterance.rate = safeRate;
+    // Slightly higher pitch so the voice suits her — soft, feminine.
+    utterance.pitch = 1.15;
     if (voice) utterance.voice = voice;
     utterance.onend = speakNext;
     utterance.onerror = finish;
