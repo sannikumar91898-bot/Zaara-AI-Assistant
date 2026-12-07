@@ -85,7 +85,8 @@
     "cameraDenied": "Camera permission not given",
     "cameraLive": "Camera on",
     "cameraOff": "Turn camera off",
-    "cameraOn": "Turn camera on"
+    "cameraOn": "Turn camera on",
+    "callDuration": "Call duration"
   },
   "common": {
     "back": "Back",

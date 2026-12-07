@@ -85,7 +85,8 @@
     "cameraDenied": "Camera ki permission nahi mili",
     "cameraLive": "Camera chalu hai",
     "cameraOff": "Camera band karein",
-    "cameraOn": "Camera chalu karein"
+    "cameraOn": "Camera chalu karein",
+    "callDuration": "Call ki avadhi"
   },
   "common": {
     "back": "Wapas",

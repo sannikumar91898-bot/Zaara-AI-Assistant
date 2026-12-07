@@ -72,6 +72,21 @@ export default function VideoAvatar({
     setFailed((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
   }, []);
 
+  // Play a clip, retrying briefly if the browser blocks autoplay until
+  // interaction/data arrives. Silent when the clip is not the active one.
+  const playVideo = useCallback(
+    (key: VideoKey, attempt = 0) => {
+      const v = videoRefs.current[key];
+      if (!v || failed[key] || activeRef.current !== key) return;
+      void v.play().catch(() => {
+        if (attempt < 3 && activeRef.current === key) {
+          setTimeout(() => playVideo(key, attempt + 1), 1200);
+        }
+      });
+    },
+    [failed],
+  );
+
   // Slow/flaky networks (mobile data): one failed load must not kill a
   // clip for the whole call. Retry the load up to 3 times, 3s apart,
   // and only then fall back to the photo for that state.
@@ -89,10 +104,10 @@ export default function VideoAvatar({
         const v = videoRefs.current[key];
         if (!v) return;
         v.load();
-        void v.play().catch(() => undefined);
+        playVideo(key);
       }, 3000);
     },
-    [markFailed],
+    [markFailed, playVideo],
   );
   useEffect(
     () => () => {
@@ -130,9 +145,10 @@ export default function VideoAvatar({
           const hair = videoRefs.current.hair;
           if (hair) {
             hair.currentTime = 0;
-            void hair.play().catch(() => undefined);
+            activeRef.current = "hair";
+            setActive("hair");
+            playVideo("hair");
           }
-          setActive("hair");
         }
         schedule();
       }, delay);
@@ -142,7 +158,7 @@ export default function VideoAvatar({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [motionEnabled, failed.hair]);
+  }, [motionEnabled, failed.hair, playVideo]);
 
   // Hair clip finished → back to idle.
   const onHairEnded = useCallback(() => {
@@ -155,10 +171,22 @@ export default function VideoAvatar({
     (Object.keys(VIDEO_SRC) as VideoKey[]).forEach((key) => {
       const v = videoRefs.current[key];
       if (!v || failed[key]) return;
-      if (key === active) void v.play().catch(() => undefined);
+      if (key === active) playVideo(key);
       else v.pause();
     });
-  }, [active, failed]);
+  }, [active, failed, playVideo]);
+
+  // Autoplay unlock: if the browser blocked play() until the user
+  // interacts, the next tap/touch anywhere retries the active clip.
+  useEffect(() => {
+    const unlock = () => playVideo(activeRef.current);
+    window.addEventListener("pointerdown", unlock);
+    window.addEventListener("touchstart", unlock);
+    return () => {
+      window.removeEventListener("pointerdown", unlock);
+      window.removeEventListener("touchstart", unlock);
+    };
+  }, [playVideo]);
 
   if (!motionEnabled) {
     return <AvatarBox state={state} motionEnabled={false} fluid showState={false} />;
@@ -183,6 +211,7 @@ export default function VideoAvatar({
           }`}
           muted
           loop={key !== "hair"}
+          autoPlay
           playsInline
           preload="auto"
           onError={() => scheduleRetry(key)}

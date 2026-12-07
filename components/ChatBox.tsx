@@ -54,6 +54,15 @@ export default function ChatBox() {
   const [callListening, setCallListening] = useState(false);
   // Call controls: speaker on/off (Zaara's voice) and mic muted or live.
   const [speakerOn, setSpeakerOn] = useState(true);
+  // Call duration, shown as MM:SS in the overlay (call ki ghadi).
+  const [callSeconds, setCallSeconds] = useState(0);
+  useEffect(() => {
+    if (!inCall) return;
+    setCallSeconds(0);
+    const timer = setInterval(() => setCallSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
+  }, [inCall]);
+  const callDuration = `${String(Math.floor(callSeconds / 60)).padStart(2, "0")}:${String(callSeconds % 60).padStart(2, "0")}`;
   const [micMuted, setMicMuted] = useState(false);
   // Mic unavailable: the call still opens (video + greeting + replies)
   // even when the mic is missing, denied or unsupported — only listening
@@ -797,6 +806,9 @@ export default function ChatBox() {
             <p className="mt-4 text-2xl font-semibold text-[#ececec]">Zaara</p>
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
               {micMuted ? t("chat.muted") : callStatus}
+            </p>
+            <p className="mt-1 text-xs tabular-nums text-[#8a8a8a]" aria-label={t("chat.callDuration")}>
+              {callDuration}
             </p>
             {/* Live subtitle — what Zaara just said, styled like real
                 movie subtitles: plain white text with a soft shadow, no
