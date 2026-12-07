@@ -13,6 +13,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   voiceEnabled: true,
   voiceRate: 1,
   avatarMotion: true,
+  theme: "system",
   createdAt: Date.now(),
 };
 

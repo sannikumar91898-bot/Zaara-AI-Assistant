@@ -83,3 +83,64 @@ body {
     animation: none !important;
   }
 }
+
+/* Dark colour mode — flips the light site's surfaces and text. The chat
+ * screen is dark by design in both modes, so it needs no override here.
+ * Purple and pink buttons keep their colours and white text in both modes. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --zaara-bg: #17131f;
+  --zaara-surface: #221c2e;
+  --zaara-ink: #f2ecf9;
+  --zaara-muted: #b9aecb;
+  --zaara-soft: #2b2340;
+  --zaara-border: #3b3249;
+}
+
+html[data-theme="dark"] .bg-white {
+  background-color: #221c2e;
+}
+
+html[data-theme="dark"] .bg-cream {
+  background-color: #17131f;
+}
+
+html[data-theme="dark"] .bg-zaara-50 {
+  background-color: #2b2340;
+}
+
+html[data-theme="dark"] .bg-zaara-100 {
+  background-color: #332a47;
+}
+
+html[data-theme="dark"] .text-zaara-900 {
+  color: #f2ecf9;
+}
+
+html[data-theme="dark"] .text-zaara-800 {
+  color: #e3d8f2;
+}
+
+html[data-theme="dark"] .text-zaara-700 {
+  color: #c9b8de;
+}
+
+html[data-theme="dark"] .text-zaara-600 {
+  color: #b48ede;
+}
+
+html[data-theme="dark"] .text-ink {
+  color: #f2ecf9;
+}
+
+html[data-theme="dark"] .border-zaara-200 {
+  border-color: #3b3249;
+}
+
+html[data-theme="dark"] .border-zaara-300 {
+  border-color: #4d4266;
+}
+
+html[data-theme="dark"] .border-zaara-400 {
+  border-color: #6b5a8f;
+}

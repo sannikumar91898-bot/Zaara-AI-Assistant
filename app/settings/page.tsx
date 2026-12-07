@@ -1,15 +1,123 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import Loading from "@/components/Loading";
 import { deleteAllSessions } from "@/lib/db/chat";
 import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
 import { useLanguage } from "@/lib/i18n";
-import type { UserProfile } from "@/lib/types";
+import { applyTheme } from "@/lib/theme";
+import type { ThemeMode, UserProfile } from "@/lib/types";
+
+/** iOS-style switch, like the toggles in the reference settings screen. */
+function Switch({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  label: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => onChange(!checked)}
+      className={`relative h-7 w-12 shrink-0 rounded-full transition ${
+        checked ? "bg-[#3a83f7]" : "bg-white/20"
+      }`}
+    >
+      <span
+        aria-hidden
+        className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${
+          checked ? "left-[22px]" : "left-0.5"
+        }`}
+      />
+    </button>
+  );
+}
+
+function SectionLabel({ children }: { children: ReactNode }) {
+  return <p className="px-2 text-sm text-[#9a9a9a]">{children}</p>;
+}
+
+function Row({
+  icon,
+  title,
+  subtitle,
+  href,
+  children,
+}: {
+  icon: string;
+  title: string;
+  subtitle?: string;
+  href?: string;
+  children?: ReactNode;
+}) {
+  const inner = (
+    <>
+      <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[16px] text-[#ececec]">{title}</span>
+        {subtitle && <span className="mt-0.5 block text-sm text-[#9a9a9a]">{subtitle}</span>}
+      </span>
+      {children}
+      {href && (
+        <span aria-hidden className="shrink-0 text-lg text-[#9a9a9a]">
+          ›
+        </span>
+      )}
+    </>
+  );
+  const classes = "flex items-center gap-3 px-4 py-3.5";
+  return href ? (
+    <Link href={href} className={`${classes} transition hover:bg-white/5`}>
+      {inner}
+    </Link>
+  ) : (
+    <div className={classes}>{inner}</div>
+  );
+}
+
+function ModePreview({ mode }: { mode: ThemeMode }) {
+  const base = "relative h-16 w-full overflow-hidden rounded-xl border border-white/15";
+  if (mode === "light") {
+    return (
+      <div className={`${base} bg-white`}>
+        <span aria-hidden className="absolute left-2.5 top-2.5 block h-1.5 w-12 rounded bg-black/20" />
+        <span aria-hidden className="absolute left-2.5 top-5 block h-1.5 w-8 rounded bg-black/15" />
+        <span aria-hidden className="absolute bottom-2 right-2 block h-3 w-3 rounded-full bg-[#d97b4f]" />
+      </div>
+    );
+  }
+  if (mode === "dark") {
+    return (
+      <div className={`${base} bg-black`}>
+        <span aria-hidden className="absolute left-2.5 top-2.5 block h-1.5 w-12 rounded bg-white/25" />
+        <span aria-hidden className="absolute left-2.5 top-5 block h-1.5 w-8 rounded bg-white/20" />
+        <span aria-hidden className="absolute bottom-2 right-2 block h-3 w-3 rounded-full bg-[#e0784a]" />
+      </div>
+    );
+  }
+  return (
+    <div
+      className={base}
+      style={{ background: "linear-gradient(135deg, #ffffff 50%, #000000 50%)" }}
+    >
+      <span aria-hidden className="absolute left-2.5 top-2.5 block h-1.5 w-12 rounded bg-black/20" />
+      <span aria-hidden className="absolute left-2.5 top-5 block h-1.5 w-8 rounded bg-black/15" />
+      <span aria-hidden className="absolute bottom-2 right-2 block h-3 w-3 rounded-full bg-[#e0784a]" />
+    </div>
+  );
+}
 
 export default function SettingsPage() {
-  const { t } = useLanguage();
+  const { t, locale, setLocale } = useLanguage();
   const [mounted, setMounted] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [notice, setNotice] = useState("");
@@ -25,6 +133,7 @@ export default function SettingsPage() {
     const next = { ...profile, ...patch };
     setProfile(next);
     saveProfile(next);
+    if (patch.theme) applyTheme(patch.theme);
   };
 
   const clearChats = () => {
@@ -33,73 +142,142 @@ export default function SettingsPage() {
     setNotice(t("settings.cleared"));
   };
 
+  const theme = profile.theme ?? "system";
+  const modes: ThemeMode[] = ["light", "dark", "system"];
+
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 animate-fade-up">
-      <div>
-        <h1 className="text-2xl font-bold text-zaara-900">{t("settings.title")}</h1>
-        <p className="mt-1 text-sm text-zaara-700">{t("settings.subtitle")}</p>
-      </div>
+    <div className="-mx-4 -my-8 min-h-[calc(100dvh-65px)] bg-[#171717] px-4 py-6 text-[#ececec]">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 animate-fade-up">
+        <h1 className="text-center text-xl font-semibold">{t("settings.title")}</h1>
 
-      <section className="rounded-3xl border border-zaara-200 bg-white p-6 shadow-soft">
-        <h2 className="text-lg font-semibold text-zaara-900">{t("settings.languageTitle")}</h2>
-        <p className="mt-1 text-sm text-zaara-700">{t("settings.languageText")}</p>
-        <div className="mt-3">
-          <LanguageSwitcher />
+        {/* Who is using Zaara — name from the device, Free because V1 is free-only. */}
+        <div className="flex items-center justify-between rounded-3xl border border-white/10 bg-[#262626] px-4 py-3.5">
+          <span className="min-w-0 truncate text-[16px] font-medium">
+            {profile.name ? profile.name : t("settings.guest")}
+          </span>
+          <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-black">
+            {t("settings.free")}
+          </span>
         </div>
-      </section>
 
-      <section className="rounded-3xl border border-zaara-200 bg-white p-6 shadow-soft">
-        <h2 className="text-lg font-semibold text-zaara-900">{t("settings.voiceTitle")}</h2>
-        <p className="mt-1 text-sm text-zaara-700">{t("settings.voiceText")}</p>
-        <label className="mt-4 flex items-center gap-3 text-sm font-medium text-ink">
-          <input
-            type="checkbox"
-            checked={profile.voiceEnabled}
-            onChange={(e) => update({ voiceEnabled: e.target.checked })}
-            className="h-5 w-5 accent-zaara-600"
-          />
-          {t("settings.voiceToggle")}
-        </label>
-        <label className="mt-4 block text-sm font-medium text-ink">
-          {t("settings.voiceRate")}: {profile.voiceRate.toFixed(1)}×
-          <input
-            type="range"
-            min={0.6}
-            max={1.4}
-            step={0.1}
-            value={profile.voiceRate}
-            onChange={(e) => update({ voiceRate: Number(e.target.value) })}
-            className="mt-2 w-full accent-zaara-600"
-          />
-        </label>
-      </section>
+        <div className="flex flex-col gap-1.5">
+          <SectionLabel>{t("settings.account")}</SectionLabel>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            <Row icon="👤" title={t("settings.profile")} href="/profile" />
+            <Row icon="🌐" title={t("settings.languageTitle")} subtitle={t("settings.languageText")}>
+              <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-1" role="group" aria-label={t("settings.languageTitle")}>
+                {(["hi", "en"] as const).map((code) => (
+                  <button
+                    key={code}
+                    type="button"
+                    aria-pressed={locale === code}
+                    onClick={() => setLocale(code)}
+                    className={`rounded-full px-3 py-1 text-sm font-medium transition ${
+                      locale === code ? "bg-[#7448a6] text-white" : "text-[#b4b4b4] hover:text-[#ececec]"
+                    }`}
+                  >
+                    {code === "hi" ? "हिन्दी" : "English"}
+                  </button>
+                ))}
+              </span>
+            </Row>
+            <Row icon="🔒" title={t("settings.privacy")} subtitle={t("settings.privacyText")} />
+          </div>
+        </div>
 
-      <section className="rounded-3xl border border-zaara-200 bg-white p-6 shadow-soft">
-        <h2 className="text-lg font-semibold text-zaara-900">{t("settings.avatarTitle")}</h2>
-        <p className="mt-1 text-sm text-zaara-700">{t("settings.avatarText")}</p>
-        <label className="mt-4 flex items-center gap-3 text-sm font-medium text-ink">
-          <input
-            type="checkbox"
-            checked={profile.avatarMotion}
-            onChange={(e) => update({ avatarMotion: e.target.checked })}
-            className="h-5 w-5 accent-zaara-600"
-          />
-          {t("settings.avatarMotion")}
-        </label>
-      </section>
+        <div className="flex flex-col gap-1.5">
+          <SectionLabel>{t("settings.app")}</SectionLabel>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            <Row icon="✨" title={t("settings.capabilities")} href="/about" />
+            <div className="px-4 py-3.5">
+              <div className="flex items-center gap-3">
+                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                  🎙️
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px]">{t("settings.voiceAndDictation")}</span>
+                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{t("settings.voiceText")}</span>
+                </span>
+                <Switch
+                  checked={profile.voiceEnabled}
+                  onChange={(v) => update({ voiceEnabled: v })}
+                  label={t("settings.voiceToggle")}
+                />
+              </div>
+              <label className="mt-4 block text-sm text-[#b4b4b4]">
+                {t("settings.voiceRate")}: {profile.voiceRate.toFixed(1)}×
+                <input
+                  type="range"
+                  min={0.6}
+                  max={1.4}
+                  step={0.1}
+                  value={profile.voiceRate}
+                  onChange={(e) => update({ voiceRate: Number(e.target.value) })}
+                  className="mt-2 w-full accent-[#7448a6]"
+                />
+              </label>
+            </div>
+            <Row icon="🖼️" title={t("settings.avatarTitle")} subtitle={t("settings.avatarText")}>
+              <Switch
+                checked={profile.avatarMotion}
+                onChange={(v) => update({ avatarMotion: v })}
+                label={t("settings.avatarMotion")}
+              />
+            </Row>
+            <div className="flex items-center gap-3 px-4 py-3.5">
+              <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                🗑️
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[16px]">{t("settings.memoryTitle")}</span>
+                <span className="mt-0.5 block text-sm text-[#9a9a9a]">{t("settings.memoryText")}</span>
+                {notice && <span className="mt-1 block text-sm text-[#b4b4b4]">{notice}</span>}
+              </span>
+              <button
+                type="button"
+                onClick={clearChats}
+                className="shrink-0 rounded-full border border-blush-300 px-3 py-1.5 text-sm font-medium text-blush-300 transition hover:bg-blush-500/10"
+              >
+                {t("settings.clearChat")}
+              </button>
+            </div>
+          </div>
+        </div>
 
-      <section className="rounded-3xl border border-zaara-200 bg-white p-6 shadow-soft">
-        <h2 className="text-lg font-semibold text-zaara-900">{t("settings.memoryTitle")}</h2>
-        <p className="mt-1 text-sm text-zaara-700">{t("settings.memoryText")}</p>
-        <button
-          type="button"
-          onClick={clearChats}
-          className="mt-4 rounded-full border border-blush-300 bg-white px-4 py-2 text-sm font-medium text-blush-500 hover:bg-blush-100"
-        >
-          {t("settings.clearChat")}
-        </button>
-        {notice && <p className="mt-2 text-sm text-zaara-700">{notice}</p>}
-      </section>
+        <div className="flex flex-col gap-1.5">
+          <SectionLabel>{t("settings.appearance")}</SectionLabel>
+          <div className="rounded-3xl bg-[#262626] px-4 py-4">
+            <div className="flex items-center gap-3">
+              <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                🌙
+              </span>
+              <span className="text-[16px]">{t("settings.colorMode")}</span>
+            </div>
+            <div className="mt-4 grid grid-cols-3 gap-3">
+              {modes.map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={theme === mode}
+                  onClick={() => update({ theme: mode })}
+                  className={`rounded-2xl p-1 transition ${
+                    theme === mode ? "ring-2 ring-[#3a83f7]" : "ring-1 ring-white/10 hover:ring-white/25"
+                  }`}
+                >
+                  <ModePreview mode={mode} />
+                  <span
+                    className={`mt-2 block pb-1 text-center text-sm ${
+                      theme === mode ? "font-medium text-[#6ea8ff]" : "text-[#b4b4b4]"
+                    }`}
+                  >
+                    {t(`settings.${mode}`)}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

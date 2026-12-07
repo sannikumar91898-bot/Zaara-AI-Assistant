@@ -199,6 +199,21 @@
     "title": "Settings",
     "voiceRate": "Speaking speed",
     "voiceText": "Hear Zaara read her replies aloud, in your language.",
-    "voiceTitle": "Voice"
+    "voiceTitle": "Voice",
+    "voiceToggle": "Read replies aloud",
+    "account": "Account",
+    "app": "App",
+    "appearance": "Appearance",
+    "free": "Free",
+    "guest": "Guest",
+    "profile": "Profile",
+    "privacy": "Privacy",
+    "privacyText": "Your name and chats are stored on this device only.",
+    "capabilities": "Capabilities",
+    "voiceAndDictation": "Voice and dictation",
+    "colorMode": "Color mode",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
   }
 }

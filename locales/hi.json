@@ -199,6 +199,21 @@
     "title": "Settings",
     "voiceRate": "Bolne ki gati",
     "voiceText": "Zaara ke jawab bolkar suniye, aapki bhasha me.",
-    "voiceTitle": "Awaaz"
+    "voiceTitle": "Awaaz",
+    "voiceToggle": "Jawab bolkar sunao",
+    "account": "Account",
+    "app": "App",
+    "appearance": "Appearance",
+    "free": "Free",
+    "guest": "Guest",
+    "profile": "Profile",
+    "privacy": "Privacy",
+    "privacyText": "Aapka naam aur chats sirf isi device par save hote hain.",
+    "capabilities": "Capabilities",
+    "voiceAndDictation": "Voice aur dictation",
+    "colorMode": "Color mode",
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
   }
 }

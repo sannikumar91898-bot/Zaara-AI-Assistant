@@ -1,5 +1,8 @@
 export type Locale = "hi" | "en";
 
+/** Colour mode: light, dark, or follow the device (system). */
+export type ThemeMode = "light" | "dark" | "system";
+
 export type ChatRole = "user" | "assistant";
 
 export interface ChatMessage {
@@ -22,6 +25,7 @@ export interface UserProfile {
   voiceEnabled: boolean;
   voiceRate: number;
   avatarMotion: boolean;
+  theme: ThemeMode;
   createdAt: number;
 }
 
