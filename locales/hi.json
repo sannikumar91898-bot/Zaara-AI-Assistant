@@ -68,7 +68,9 @@
     "thinking": "Zaara soch rahi hai…",
     "title": "Zaara se baat karein",
     "voiceOff": "Awaaz band",
-    "voiceOn": "Awaaz chalu"
+    "voiceOn": "Awaaz chalu",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Full screen band karo"
   },
   "common": {
     "back": "Wapas",

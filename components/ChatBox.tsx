@@ -51,6 +51,10 @@ export default function ChatBox() {
   // Call controls: speaker on/off (Zaara's voice) and mic muted or live.
   const [speakerOn, setSpeakerOn] = useState(true);
   const [micMuted, setMicMuted] = useState(false);
+  // Avatar full screen in a call — the avatar stays at the top, like a
+  // video-call screen, and expands to fill the whole screen on tap.
+  const [avatarFullscreen, setAvatarFullscreen] = useState(false);
+  const callCardRef = useRef<HTMLDivElement | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The in-flight reply: Stop cancels the request for real (not just
@@ -91,6 +95,14 @@ export default function ChatBox() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [session?.messages.length, thinking]);
+
+  // Keep the full-screen button honest: Esc or the system gesture exits
+  // full screen too, so sync the state from the browser event itself.
+  useEffect(() => {
+    const onChange = () => setAvatarFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
 
   // Grow the input box with the text, up to a calm maximum height.
   useEffect(() => {
@@ -269,8 +281,20 @@ export default function ChatBox() {
   );
 
   /** End a call: stop listening, cancel any in-flight reply, stop any voice. */
+  /** Avatar full screen in a call: expand the call card to fill the screen, tap again (or Esc) to leave it. */
+  const toggleAvatarFullscreen = useCallback(() => {
+    const el = callCardRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen();
+    } else {
+      void el.requestFullscreen?.();
+    }
+  }, []);
+
   const endCall = useCallback(
     (errorCode?: VoiceErrorCode) => {
+      if (document.fullscreenElement) void document.exitFullscreen();
       callActiveRef.current = false;
       if (callRetryRef.current) {
         clearTimeout(callRetryRef.current);
@@ -550,9 +574,28 @@ export default function ChatBox() {
       {/* Call card: avatar on top, exactly three controls below — speaker, mic, end call. */}
       {inCall && (
         <div className="sticky top-[130px] z-20 px-4 pt-3">
-          <div className="mx-auto w-full max-w-sm rounded-3xl border border-white/10 bg-[#2f2f2f]/95 p-5 text-center shadow-lift backdrop-blur">
+          <div
+            ref={callCardRef}
+            className={`relative mx-auto flex w-full max-w-sm flex-col justify-center rounded-3xl border border-white/10 bg-[#2f2f2f]/95 p-5 text-center shadow-lift backdrop-blur ${
+              avatarFullscreen ? "min-h-full rounded-none" : ""
+            }`}
+          >
+            <button
+              type="button"
+              onClick={toggleAvatarFullscreen}
+              aria-label={avatarFullscreen ? t("chat.exitFullscreen") : t("chat.fullscreen")}
+              title={avatarFullscreen ? t("chat.exitFullscreen") : t("chat.fullscreen")}
+              className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+            >
+              <span aria-hidden>{avatarFullscreen ? "⤡" : "⤢"}</span>
+            </button>
             <div className="flex justify-center">
-              <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} size={96} showState={false} />
+              <AvatarBox
+                state={avatarState}
+                motionEnabled={profile.avatarMotion}
+                size={avatarFullscreen ? 200 : 96}
+                showState={false}
+              />
             </div>
             <p className="mt-3 text-lg font-semibold text-[#ececec]">Zaara</p>
             <p className="text-sm text-[#b4b4b4]" aria-live="polite">

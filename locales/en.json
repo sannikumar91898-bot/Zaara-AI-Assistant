@@ -68,7 +68,9 @@
     "thinking": "Zaara is thinking…",
     "title": "Chat with Zaara",
     "voiceOff": "Voice off",
-    "voiceOn": "Voice on"
+    "voiceOn": "Voice on",
+    "fullscreen": "Full screen",
+    "exitFullscreen": "Exit full screen"
   },
   "common": {
     "back": "Back",
