@@ -38,7 +38,7 @@ Environment variables (see `.env.example` — never commit a real key):
 | Variable | What it is |
 | --- | --- |
 | `GROQ_API_KEY` | Your free Groq API key (groq.com → API Keys → Create). Without it, chat answers with a calm offline reply and says the AI service is not connected yet. Nothing is faked. |
-| `GROQ_MODEL` | Defaults to `llama-3.1-8b-instant` (free tier, more chats per day than the larger model). |
+| `GROQ_MODEL` | Defaults to `openai/gpt-oss-120b` (free tier; `llama-3.1-8b-instant` was retired for Free accounts on 2026-08-16). |
 | `GROQ_API_URL` | Defaults to `https://api.groq.com/openai/v1/chat/completions`. |
 | `NEXT_PUBLIC_SITE_URL` | Public site URL for SEO metadata, canonical links, robots and sitemap. Defaults to `http://localhost:3000` until deployment. |
 

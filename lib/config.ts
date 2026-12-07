@@ -21,9 +21,11 @@ export const IS_FREE_ONLY = true;
 export const CHAT_CONFIG = {
   /** Groq-compatible chat completions endpoint. */
   apiUrl: process.env.GROQ_API_URL ?? "https://api.groq.com/openai/v1/chat/completions",
-  /** Free-tier model. `gpt-oss-120b` is deliberately not the V1 default:
-   *  on the free tier it allows far fewer chats per day. */
-  model: process.env.GROQ_MODEL ?? "llama-3.1-8b-instant",
+  /** Free-tier model. `llama-3.1-8b-instant` was retired for Free and
+   *  Developer accounts on 2026-08-16, so it is no longer a working
+   *  default. `openai/gpt-oss-120b` is the free-tier replacement
+   *  (Free plan: 1,000 requests/day, 200,000 tokens/day). */
+  model: process.env.GROQ_MODEL ?? "openai/gpt-oss-120b",
   maxMessagesSent: 12,
   /** 25 seconds — matches the chat route's fetch timeout. */
   timeoutMs: 25_000,
