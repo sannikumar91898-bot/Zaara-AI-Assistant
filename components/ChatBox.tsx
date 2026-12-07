@@ -43,6 +43,7 @@ export default function ChatBox() {
   const [notice, setNotice] = useState<NoticeKind>(null);
   const [noticeText, setNoticeText] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   // Call mode: a continuous voice conversation — listen, send the
   // transcript through the same send() path, speak the reply aloud,
   // then listen again until the user ends the call.
@@ -571,80 +572,97 @@ export default function ChatBox() {
         }}
       />
 
-      {/* Call card: avatar on top, exactly three controls below — speaker, mic, end call. */}
+      {/* Call mode: full-screen takeover like ChatGPT voice — big avatar at the top-centre, three controls below, back-to-typing at the bottom. */}
       {inCall && (
-        <div className="sticky top-[130px] z-20 px-4 pt-3">
-          <div
-            ref={callCardRef}
-            className={`relative mx-auto flex w-full max-w-sm flex-col justify-center rounded-3xl border border-white/10 bg-[#2f2f2f]/95 p-5 text-center shadow-lift backdrop-blur ${
-              avatarFullscreen ? "min-h-full rounded-none" : ""
-            }`}
-          >
+        <div ref={callCardRef} className="fixed inset-0 z-50 flex flex-col bg-[#212121] text-[#ececec]">
+          <div className="flex items-center justify-between px-4 py-3">
+            <button
+              type="button"
+              onClick={() => endCall()}
+              aria-label={t("chat.endCall")}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+            >
+              <span aria-hidden>✕</span>
+            </button>
             <button
               type="button"
               onClick={toggleAvatarFullscreen}
               aria-label={avatarFullscreen ? t("chat.exitFullscreen") : t("chat.fullscreen")}
               title={avatarFullscreen ? t("chat.exitFullscreen") : t("chat.fullscreen")}
-              className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
             >
               <span aria-hidden>{avatarFullscreen ? "⤡" : "⤢"}</span>
             </button>
-            <div className="flex justify-center">
+          </div>
+          <div className="flex flex-1 flex-col items-center justify-center px-4 text-center">
+            <p className="text-sm text-[#b4b4b4]" aria-live="polite">
+              {t("chat.talkingWith")}
+            </p>
+            <div className="mt-5">
               <AvatarBox
                 state={avatarState}
                 motionEnabled={profile.avatarMotion}
-                size={avatarFullscreen ? 200 : 96}
+                size={avatarFullscreen ? 280 : 180}
                 showState={false}
               />
             </div>
-            <p className="mt-3 text-lg font-semibold text-[#ececec]">Zaara</p>
-            <p className="text-sm text-[#b4b4b4]" aria-live="polite">
+            <p className="mt-5 text-2xl font-semibold text-[#ececec]">Zaara</p>
+            <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
               {micMuted ? t("chat.muted") : callStatus}
             </p>
-            <div className="mt-4 flex items-start justify-center gap-5">
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={toggleSpeaker}
-                  aria-label={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
-                  aria-pressed={speakerOn}
-                  title={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
-                  className={`flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
-                    speakerOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
-                  }`}
-                >
-                  <span aria-hidden>{speakerOn ? "🔊" : "🔇"}</span>
-                </button>
-                <span className="text-xs text-[#b4b4b4]">{t("chat.speaker")}</span>
-              </div>
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={toggleMicMuted}
-                  aria-label={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
-                  aria-pressed={!micMuted}
-                  title={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
-                  className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
-                    micMuted ? "bg-white/5 text-[#b4b4b4] hover:bg-white/10" : "bg-white/10 text-[#ececec] hover:bg-white/20"
-                  }`}
-                >
-                  <span aria-hidden>🎙️</span>
-                  {micMuted && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
-                </button>
-                <span className="text-xs text-[#b4b4b4]">{micMuted ? t("chat.muted") : t("chat.mic")}</span>
-              </div>
-              <div className="flex flex-col items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => endCall()}
-                  aria-label={t("chat.endCall")}
-                  className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500 text-xl text-white transition hover:bg-red-400"
-                >
-                  <span aria-hidden>✕</span>
-                </button>
-                <span className="text-xs text-[#b4b4b4]">{t("chat.endCall")}</span>
-              </div>
+          </div>
+          <div className="flex items-start justify-center gap-6">
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleSpeaker}
+                aria-label={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
+                aria-pressed={speakerOn}
+                title={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
+                className={`flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
+                  speakerOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
+                }`}
+              >
+                <span aria-hidden>{speakerOn ? "🔊" : "🔇"}</span>
+              </button>
+              <span className="text-xs text-[#b4b4b4]">{t("chat.speaker")}</span>
             </div>
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={toggleMicMuted}
+                aria-label={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                aria-pressed={!micMuted}
+                title={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
+                  micMuted ? "bg-white/5 text-[#b4b4b4] hover:bg-white/10" : "bg-white/10 text-[#ececec] hover:bg-white/20"
+                }`}
+              >
+                <span aria-hidden>🎙️</span>
+                {micMuted && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
+              </button>
+              <span className="text-xs text-[#b4b4b4]">{micMuted ? t("chat.muted") : t("chat.mic")}</span>
+            </div>
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => endCall()}
+                aria-label={t("chat.endCall")}
+                className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500 text-xl text-white transition hover:bg-red-400"
+              >
+                <span aria-hidden>✕</span>
+              </button>
+              <span className="text-xs text-[#b4b4b4]">{t("chat.endCall")}</span>
+            </div>
+          </div>
+          <div className="flex justify-center pb-8 pt-6">
+            <button
+              type="button"
+              onClick={() => endCall()}
+              className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2.5 text-sm font-medium text-[#ececec] transition hover:bg-white/20"
+            >
+              <span aria-hidden>⌨️</span> {t("chat.backToTyping")}
+            </button>
           </div>
         </div>
       )}
@@ -658,13 +676,18 @@ export default function ChatBox() {
           </h1>
           <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{t("chat.emptyText")}</p>
           <p className="mt-6 text-sm font-medium text-[#ececec]">{t("chat.exampleTitle")}</p>
-          <div className="mt-2 flex w-full max-w-md flex-col gap-2">
+          <div className="mt-2 flex w-full max-w-md flex-wrap items-center justify-center gap-2">
             {EXAMPLE_KEYS.map((key) => (
               <button
                 key={key}
                 type="button"
-                onClick={() => void send(t(key))}
-                className="rounded-2xl border border-white/10 px-4 py-3 text-left text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
+                onClick={() => {
+                  // Like ChatGPT, a suggestion only fills the composer —
+                  // it is sent only when the user taps send.
+                  setInput(t(key));
+                  inputRef.current?.focus();
+                }}
+                className="rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
               >
                 {t(key)}
               </button>
@@ -754,21 +777,47 @@ export default function ChatBox() {
             }`}
             onSubmit={(e) => {
               e.preventDefault();
+              setPlusMenuOpen(false);
               void send(input);
             }}
           >
             <label htmlFor="chat-input" className="sr-only">
               {t("chat.placeholder")}
             </label>
-            <button
-              type="button"
-              disabled
-              aria-label={t("chat.attach")}
-              title={t("chat.attachmentsSoon")}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl text-[#b4b4b4] transition hover:bg-white/10 disabled:opacity-50"
-            >
-              +
-            </button>
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setPlusMenuOpen((v) => !v)}
+                aria-label={t("chat.attach")}
+                aria-expanded={plusMenuOpen}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+              >
+                +
+              </button>
+              {plusMenuOpen && (
+                <div className="absolute bottom-12 left-0 z-30 w-64 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
+                  <button
+                    type="button"
+                    disabled={inCall}
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      void startCall();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <span aria-hidden>📞</span> {t("chat.startVoice")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled
+                    title={t("chat.attachmentsSoon")}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#b4b4b4] opacity-60"
+                  >
+                    <span aria-hidden>🖼️</span> {t("chat.addFiles")} — {t("chat.attachmentsSoon")}
+                  </button>
+                </div>
+              )}
+            </div>
             <textarea
               id="chat-input"
               ref={inputRef}

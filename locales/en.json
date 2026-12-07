@@ -70,7 +70,11 @@
     "voiceOff": "Voice off",
     "voiceOn": "Voice on",
     "fullscreen": "Full screen",
-    "exitFullscreen": "Exit full screen"
+    "exitFullscreen": "Exit full screen",
+    "talkingWith": "Talking with Zaara",
+    "backToTyping": "Back to typing",
+    "startVoice": "Start voice chat",
+    "addFiles": "Add photos & files"
   },
   "common": {
     "back": "Back",

@@ -70,7 +70,11 @@
     "voiceOff": "Awaaz band",
     "voiceOn": "Awaaz chalu",
     "fullscreen": "Full screen",
-    "exitFullscreen": "Full screen band karo"
+    "exitFullscreen": "Full screen band karo",
+    "talkingWith": "Zaara se baat ho rahi hai",
+    "backToTyping": "Type karke baat karein",
+    "startVoice": "Voice se baat karein",
+    "addFiles": "Photo ya file jodein"
   },
   "common": {
     "back": "Wapas",
