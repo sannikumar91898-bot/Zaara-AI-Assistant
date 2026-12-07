@@ -24,13 +24,18 @@ import type { AvatarState } from "@/lib/types";
  * to load, simply leaves the photo visible for that state. Any subset of
  * the 5 clips works — upload one, and only that state becomes video.
  * Motion off (profile.avatarMotion) = photo only, no videos at all.
+ *
+ * NOTE (2026-12-07): the files on GitHub currently have a SPACE in the
+ * name ("idle .mp4" — download from chat added it), so the URLs below
+ * use %20. If the files are ever re-uploaded with the clean names
+ * (idle.mp4 etc.), change these URLs back to the clean names.
  */
 const VIDEO_SRC = {
-  idle: "/avatar/videos/idle.mp4",
-  hair: "/avatar/videos/hair.mp4",
-  listening: "/avatar/videos/listening.mp4",
-  thinking: "/avatar/videos/thinking.mp4",
-  talking: "/avatar/videos/talking.mp4",
+  idle: "/avatar/videos/idle%20.mp4",
+  hair: "/avatar/videos/hair%20.mp4",
+  listening: "/avatar/videos/listening%20.mp4",
+  thinking: "/avatar/videos/thinking%20.mp4",
+  talking: "/avatar/videos/talking%20.mp4",
 } as const;
 
 type VideoKey = keyof typeof VIDEO_SRC;
