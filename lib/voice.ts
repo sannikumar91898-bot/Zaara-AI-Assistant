@@ -199,7 +199,14 @@ export async function checkMicrophone(): Promise<"ok" | "no-mic" | "permission-d
 
 /** Names that usually belong to a clear female system voice. No voice is ever cloned. */
 const FEMALE_VOICE_HINT =
-  /female|zira|samantha|aria|jenny|natasha|google हिन्दी|google us english|microsoft .*female/i;
+  /female|zira|samantha|aria|jenny|natasha|kalpana|heera|swara|lekha|google हिन्दी|google us english|microsoft .*female/i;
+
+/**
+ * Zaara speaks a touch slower than the nominal rate — soft, warm and
+ * unhurried, like the reel feel. Applied on top of the user's Settings
+ * speed, so the slider still controls the overall pace.
+ */
+export const ZAARA_VOICE_RATE = 0.95;
 
 /** Pick the best available system voice for the language (no downloads). */
 export function pickVoice(locale: Locale): SpeechSynthesisVoice | null {
@@ -272,7 +279,7 @@ export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void
 
   window.speechSynthesis.cancel();
   const voice = pickVoice(locale);
-  const safeRate = clamp(rate, 0.5, 1.5);
+  const safeRate = clamp(clamp(rate, 0.5, 1.5) * ZAARA_VOICE_RATE, 0.5, 1.5);
   let index = 0;
   let finished = false;
 

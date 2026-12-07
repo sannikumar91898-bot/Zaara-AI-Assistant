@@ -77,7 +77,11 @@ body {
   .typing-dot,
   .avatar-think,
   .animate-avatar-bob,
+  .animate-avatar-breathe,
+  .animate-avatar-glow,
   .animate-avatar-listen,
+  .animate-orb-breathe,
+  .animate-orb-pulse,
   .animate-pulse-ring,
   .animate-fade-up {
     animation: none !important;

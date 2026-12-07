@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AvatarBox from "@/components/AvatarBox";
+import AvatarStage from "@/components/AvatarStage";
 import Message from "@/components/Message";
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
@@ -52,6 +53,9 @@ export default function ChatBox() {
   // Call controls: speaker on/off (Zaara's voice) and mic muted or live.
   const [speakerOn, setSpeakerOn] = useState(true);
   const [micMuted, setMicMuted] = useState(false);
+  // Live subtitle in a call: the text of what Zaara just said, like the
+  // white subtitles in a video — readable even with the speaker off.
+  const [callCaption, setCallCaption] = useState("");
   // Avatar full screen in a call — the avatar stays at the top, like a
   // video-call screen, and expands to fill the whole screen on tap.
   const [avatarFullscreen, setAvatarFullscreen] = useState(false);
@@ -313,6 +317,7 @@ export default function ChatBox() {
       setMicMuted(false);
       micMutedRef.current = false;
       setThinking(false);
+      setCallCaption("");
       callPhaseRef.current = "idle";
       setInCall(false);
       if (errorCode) {
@@ -407,6 +412,8 @@ export default function ChatBox() {
     callArmedRef.current = false;
     // Call karte hi Zaara pehle bolti hai — user ko chupchaap intezaar
     // nahi karna padta. Greeting bolkar hi sunna shuru karti hai.
+    // The greeting also shows as the first subtitle.
+    setCallCaption(ZAARA_GREETING[locale]);
     callPhaseRef.current = "speaking";
     setSpeaking(true);
     const rate = profile?.voiceRate ?? 1;
@@ -459,6 +466,8 @@ export default function ChatBox() {
     if (!last || last.role !== "assistant") return;
     if (!callArmedRef.current || spokenIdRef.current === last.id) return;
     spokenIdRef.current = last.id;
+    // Subtitle first — it shows even when the speaker is off.
+    setCallCaption(last.text);
     if (!speakerOnRef.current) {
       // Speaker off: do not read the reply aloud, just listen again.
       callPhaseRef.current = "listening";
@@ -631,6 +640,27 @@ export default function ChatBox() {
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
               {micMuted ? t("chat.muted") : callStatus}
             </p>
+            {/* Live subtitle — what Zaara just said, in white on dark, like
+                video subtitles. Stays readable with the speaker off too. */}
+            {callCaption && (
+              <div className="mt-4 w-full max-w-md rounded-2xl bg-black/50 px-4 py-3" aria-live="polite">
+                <p className="chat-scroll max-h-44 overflow-y-auto text-center text-[15px] leading-relaxed text-white">
+                  {callCaption}
+                </p>
+                {speaking && (
+                  <div className="mt-2 flex items-center justify-center gap-1.5" aria-hidden>
+                    {[0, 1, 2, 3].map((i) => (
+                      <span
+                        key={i}
+                        className="w-1 rounded-full bg-blush-300 animate-avatar-bob"
+                        style={{ height: `${8 + ((i * 5) % 10)}px`, animationDelay: `${i * 0.15}s` }}
+                      />
+                    ))}
+                    <span className="ml-1 text-xs text-[#b4b4b4]">{t("chat.speaking")}</span>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex items-start justify-center gap-6">
             <div className="flex flex-col items-center gap-1.5">
@@ -723,6 +753,7 @@ export default function ChatBox() {
           aria-label={t("chat.title")}
           className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-6"
         >
+          <AvatarStage state={avatarState} motionEnabled={profile.avatarMotion} />
           {session.messages.map((message: ChatMessage, i: number) => (
             <Message
               key={message.id}

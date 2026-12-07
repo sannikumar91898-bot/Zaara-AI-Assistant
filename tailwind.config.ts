@@ -41,7 +41,13 @@ const config: Config = {
       },
       animation: {
         "avatar-bob": "avatar-bob 2.4s ease-in-out infinite",
+        "avatar-breathe": "avatar-breathe 4.5s ease-in-out infinite",
+        "avatar-glow": "avatar-glow 1.8s ease-in-out infinite",
         "avatar-listen": "avatar-listen 1.6s ease-in-out infinite",
+        // Orb glow around the face (NOVA-style pulse): slow breath while
+        // listening, faster and brighter while she speaks.
+        "orb-breathe": "orb-breathe 3.5s ease-in-out infinite",
+        "orb-pulse": "orb-pulse 1.4s ease-in-out infinite",
         "fade-up": "fade-up 0.45s ease-out both",
         "pulse-ring": "pulse-ring 1.8s ease-out infinite",
       },
@@ -50,9 +56,27 @@ const config: Config = {
           "0%, 100%": { transform: "translateY(0)" },
           "50%": { transform: "translateY(-4px)" },
         },
+        // Slow breathing bob for the idle state — she is alive, not a photo.
+        "avatar-breathe": {
+          "0%, 100%": { transform: "translateY(0) scale(1)" },
+          "50%": { transform: "translateY(-3px) scale(1.012)" },
+        },
+        // Warm pink glow while she speaks — like a face lighting up.
+        "avatar-glow": {
+          "0%, 100%": { boxShadow: "0 0 0 0 rgba(239, 143, 171, 0.45), 0 0 24px 0 rgba(239, 143, 171, 0.25)" },
+          "50%": { boxShadow: "0 0 0 10px rgba(239, 143, 171, 0), 0 0 34px 4px rgba(239, 143, 171, 0.38)" },
+        },
         "avatar-listen": {
           "0%, 100%": { transform: "scale(1)", boxShadow: "0 0 0 0 rgba(139, 99, 194, 0.35)" },
           "50%": { transform: "scale(1.02)", boxShadow: "0 0 0 10px rgba(139, 99, 194, 0)" },
+        },
+        "orb-breathe": {
+          "0%, 100%": { opacity: "0.35", transform: "scale(1)" },
+          "50%": { opacity: "0.7", transform: "scale(1.06)" },
+        },
+        "orb-pulse": {
+          "0%, 100%": { opacity: "0.55", transform: "scale(1)" },
+          "50%": { opacity: "1", transform: "scale(1.12)" },
         },
         "fade-up": {
           from: { opacity: "0", transform: "translateY(8px)" },
