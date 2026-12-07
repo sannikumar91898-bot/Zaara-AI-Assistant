@@ -61,6 +61,12 @@ export default function VideoAvatar({
   const [failed, setFailed] = useState<Partial<Record<VideoKey, boolean>>>({});
   const [active, setActive] = useState<VideoKey>("idle");
   const videoRefs = useRef<Partial<Record<VideoKey, HTMLVideoElement | null>>>({});
+  // Mirror of `active` for the gesture timer (timeouts must not read
+  // stale state, and setState updaters must stay side-effect free).
+  const activeRef = useRef<VideoKey>("idle");
+  useEffect(() => {
+    activeRef.current = active;
+  }, [active]);
 
   const markFailed = useCallback((key: VideoKey) => {
     setFailed((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
@@ -76,23 +82,35 @@ export default function VideoAvatar({
     });
   }, [state, failed]);
 
-  // Hair-tuck gesture: every 12s while she is idle, play hair.mp4 once,
-  // then return to idle. Skipped while she speaks/listens/thinks, and
-  // skipped entirely if the clip was not uploaded.
+  // Hair-tuck gesture: at a RANDOM 8–22s gap while she is idle, play
+  // hair.mp4 once, then return to idle. A fixed 12s timer feels like a
+  // clock; a random gap feels human. Skipped while she speaks/listens/
+  // thinks, and skipped entirely if the clip was not uploaded.
   useEffect(() => {
     if (!motionEnabled || failed.hair) return;
-    const timer = window.setInterval(() => {
-      setActive((current) => {
-        if (current !== "idle") return current;
-        const hair = videoRefs.current.hair;
-        if (hair) {
-          hair.currentTime = 0;
-          void hair.play().catch(() => undefined);
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (cancelled) return;
+      const delay = 8000 + Math.random() * 14000; // 8–22s, random
+      timer = setTimeout(() => {
+        if (cancelled) return;
+        if (activeRef.current === "idle") {
+          const hair = videoRefs.current.hair;
+          if (hair) {
+            hair.currentTime = 0;
+            void hair.play().catch(() => undefined);
+          }
+          setActive("hair");
         }
-        return "hair";
-      });
-    }, 12000);
-    return () => window.clearInterval(timer);
+        schedule();
+      }, delay);
+    };
+    schedule();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [motionEnabled, failed.hair]);
 
   // Hair clip finished → back to idle.
@@ -120,7 +138,8 @@ export default function VideoAvatar({
       {/* Photo base — always rendered, so the avatar is never a black box. */}
       <AvatarBox state={state} motionEnabled={motionEnabled} fluid showState={false} />
       {/* Clips stacked on top of the photo; only the active one is visible,
-          cross-fading with a 0.3s opacity transition (no black flash). */}
+          cross-fading with a 0.4s opacity transition (no black flash).
+          Explicit z-10: no photo, glow or overlay can ever cover a video. */}
       {(Object.keys(VIDEO_SRC) as VideoKey[]).map((key) => (
         <video
           key={key}
@@ -128,7 +147,7 @@ export default function VideoAvatar({
             videoRefs.current[key] = el;
           }}
           src={VIDEO_SRC[key]}
-          className={`absolute inset-0 h-full w-full rounded-full object-cover transition-opacity duration-300 ${
+          className={`absolute inset-0 z-10 h-full w-full rounded-full object-cover transition-opacity duration-[400ms] ${
             !failed[key] && active === key ? "opacity-100" : "opacity-0"
           }`}
           muted
