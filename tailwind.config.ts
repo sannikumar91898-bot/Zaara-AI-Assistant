@@ -42,6 +42,10 @@ const config: Config = {
       animation: {
         "avatar-bob": "avatar-bob 2.4s ease-in-out infinite",
         "avatar-breathe": "avatar-breathe 4.5s ease-in-out infinite",
+        // Talking motion — fast rhythmic bob while she speaks, like a
+        // puppet nodding along with her words. A still photo cannot open
+        // its mouth; this is the closest a photo gets to "talking".
+        "avatar-talk": "avatar-talk 0.55s ease-in-out infinite",
         "avatar-glow": "avatar-glow 1.8s ease-in-out infinite",
         "avatar-listen": "avatar-listen 1.6s ease-in-out infinite",
         // Orb glow around the face (NOVA-style pulse): slow breath while
@@ -55,6 +59,12 @@ const config: Config = {
         "avatar-bob": {
           "0%, 100%": { transform: "translateY(0)" },
           "50%": { transform: "translateY(-10px)" },
+        },
+        // Talking rhythm — quick small bounce, so the face visibly moves
+        // with her words while she speaks.
+        "avatar-talk": {
+          "0%, 100%": { transform: "translateY(0) scale(1)" },
+          "50%": { transform: "translateY(-4px) scale(1.025)" },
         },
         // Slow breathing bob for the idle state — 10px, so the movement is
         // obvious to a human eye, not just measurable. She is alive, not a photo.

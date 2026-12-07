@@ -698,11 +698,12 @@ export default function ChatBox() {
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
               {micMuted ? t("chat.muted") : callStatus}
             </p>
-            {/* Live subtitle — what Zaara just said, in white on dark, like
-                video subtitles. Stays readable with the speaker off too. */}
+            {/* Live subtitle — what Zaara just said, styled like real
+                movie subtitles: plain white text with a soft shadow, no
+                heavy black box, so it reads as her voice, not a chat bubble. */}
             {callCaption && (
-              <div className="mt-4 w-full max-w-md rounded-2xl bg-black/50 px-4 py-3" aria-live="polite">
-                <p className="chat-scroll max-h-44 overflow-y-auto text-center text-[15px] leading-relaxed text-white">
+              <div className="mt-4 w-full max-w-md" aria-live="polite">
+                <p className="chat-scroll max-h-44 overflow-y-auto text-center text-base leading-relaxed text-white [text-shadow:0_1px_10px_rgba(0,0,0,0.95),0_0_3px_rgba(0,0,0,0.9)]">
                   {callCaption}
                 </p>
                 {speaking && (
