@@ -380,9 +380,20 @@ export default function ChatBox() {
     setInCall(true);
     callActiveRef.current = true;
     callArmedRef.current = false;
-    callPhaseRef.current = "listening";
-    beginListening();
-  }, [beginListening, inCall, locale]);
+    // Call karte hi Zaara pehle bolti hai — user ko chupchaap intezaar
+    // nahi karna padta. Greeting bolkar hi sunna shuru karti hai.
+    callPhaseRef.current = "speaking";
+    setSpeaking(true);
+    const rate = profile?.voiceRate ?? 1;
+    const afterGreeting = () => {
+      setSpeaking(false);
+      if (!callActiveRef.current) return;
+      callPhaseRef.current = "listening";
+      beginListening();
+    };
+    const started = speak(ZAARA_GREETING[locale], locale, rate, afterGreeting);
+    if (!started) afterGreeting();
+  }, [beginListening, inCall, locale, profile?.voiceRate]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
   const toggleSpeaker = useCallback(() => {
