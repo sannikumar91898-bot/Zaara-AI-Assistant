@@ -78,7 +78,9 @@
     "share": "Share karein",
     "like": "Pasand",
     "dislike": "Napasan",
-    "menu": "Menu"
+    "menu": "Menu",
+    "micRetry": "Mic on karein",
+    "micUnavailable": "Mic nahi mila — mic on karein"
   },
   "common": {
     "back": "Wapas",

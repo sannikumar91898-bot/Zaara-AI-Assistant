@@ -78,7 +78,9 @@
     "share": "Share",
     "like": "Like",
     "dislike": "Dislike",
-    "menu": "Menu"
+    "menu": "Menu",
+    "micRetry": "Turn mic on",
+    "micUnavailable": "No mic found — turn the mic on"
   },
   "common": {
     "back": "Back",

@@ -55,6 +55,10 @@ export default function ChatBox() {
   // Call controls: speaker on/off (Zaara's voice) and mic muted or live.
   const [speakerOn, setSpeakerOn] = useState(true);
   const [micMuted, setMicMuted] = useState(false);
+  // Mic unavailable: the call still opens (video + greeting + replies)
+  // even when the mic is missing, denied or unsupported — only listening
+  // is off. The mic button retries it. Never a reason to close the call.
+  const [micUnavailable, setMicUnavailable] = useState(false);
   // Live subtitle in a call: the text of what Zaara just said, like the
   // white subtitles in a video — readable even with the speaker off.
   const [callCaption, setCallCaption] = useState("");
@@ -83,6 +87,7 @@ export default function ChatBox() {
   const spokenIdRef = useRef<string | null>(null);
   const speakerOnRef = useRef(true);
   const micMutedRef = useRef(false);
+  const micUnavailableRef = useRef(false);
   const sendRef = useRef<((rawText: string) => Promise<void>) | null>(null);
 
   useEffect(() => {
@@ -376,6 +381,8 @@ export default function ChatBox() {
       speakerOnRef.current = true;
       setMicMuted(false);
       micMutedRef.current = false;
+      setMicUnavailable(false);
+      micUnavailableRef.current = false;
       setThinking(false);
       setCallCaption("");
       callPhaseRef.current = "idle";
@@ -388,9 +395,9 @@ export default function ChatBox() {
     [clearSpeakVisual, locale],
   );
 
-  /** One listening turn of a call. A final transcript goes through send(); silence or a passing hiccup listens again. */
+  /** One listening turn of a call. A final transcript goes through send(); silence or a passing hiccup listens again. A dead mic never ends the call — only listening stops, video and replies keep going. */
   const beginListening = useCallback(() => {
-    if (!callActiveRef.current || callPhaseRef.current !== "listening" || micMutedRef.current) return;
+    if (!callActiveRef.current || callPhaseRef.current !== "listening" || micMutedRef.current || micUnavailableRef.current) return;
     callListenRef.current?.stop();
     callListenRef.current = null;
     setCallListening(true);
@@ -413,13 +420,16 @@ export default function ChatBox() {
         setCallListening(false);
         if (!callActiveRef.current) return;
         if (code === "permission-denied" || code === "not-supported" || code === "no-mic") {
-          endCall(code);
+          // Mic is gone — stay in the call with the video, only listening stops.
+          micUnavailableRef.current = true;
+          setMicUnavailable(true);
+          callPhaseRef.current = "idle";
           return;
         }
         // Silence, network or an unknown hiccup — try listening again shortly.
         if (callRetryRef.current) clearTimeout(callRetryRef.current);
         callRetryRef.current = setTimeout(() => {
-          if (callActiveRef.current && callPhaseRef.current === "listening" && !micMutedRef.current) beginListening();
+          if (callActiveRef.current && callPhaseRef.current === "listening" && !micMutedRef.current && !micUnavailableRef.current) beginListening();
         }, 1200);
       },
       onEnd: () => {
@@ -434,31 +444,23 @@ export default function ChatBox() {
     });
     if (!handle) {
       setCallListening(false);
-      if (callActiveRef.current) endCall("unknown");
+      if (callActiveRef.current) {
+        micUnavailableRef.current = true;
+        setMicUnavailable(true);
+        callPhaseRef.current = "idle";
+      }
       return;
     }
     callListenRef.current = handle;
-  }, [endCall, locale]);
+  }, [locale]);
 
-  /** Start a call: check the mic first, then begin the listen → reply → listen loop. */
+  /** Start a call: the overlay opens immediately — video, greeting and
+      all — and the mic is checked in the background while she greets.
+      A missing, denied or unsupported mic never blocks the call: only
+      listening stays off (video keeps playing), and the mic button
+      retries it. */
   const startCall = useCallback(async () => {
     if (inCall) return;
-    if (!speechRecognitionSupported()) {
-      setNotice("callUnavailable");
-      setNoticeText(voiceMessage("not-supported", locale));
-      return;
-    }
-    const mic = await checkMicrophone();
-    if (mic !== "ok") {
-      setNotice("callUnavailable");
-      setNoticeText(
-        voiceMessage(
-          mic === "no-mic" ? "no-mic" : mic === "permission-denied" ? "permission-denied" : "not-supported",
-          locale,
-        ),
-      );
-      return;
-    }
     stopSpeaking();
     clearSpeakVisual();
     setNotice(null);
@@ -467,9 +469,32 @@ export default function ChatBox() {
     speakerOnRef.current = true;
     setMicMuted(false);
     micMutedRef.current = false;
+    setMicUnavailable(false);
+    micUnavailableRef.current = false;
     setInCall(true);
     callActiveRef.current = true;
     callArmedRef.current = false;
+    // Mic check runs in the background while the greeting speaks. If the
+    // user allows the mic after listening already failed, listening
+    // restarts on its own; if they deny it, the call simply stays
+    // mic-off with the video playing.
+    void (async () => {
+      const result = speechRecognitionSupported() ? await checkMicrophone() : "not-supported";
+      if (!callActiveRef.current) return;
+      if (result === "ok") {
+        if (micUnavailableRef.current) {
+          micUnavailableRef.current = false;
+          setMicUnavailable(false);
+          if (callPhaseRef.current === "idle" && !micMutedRef.current) {
+            callPhaseRef.current = "listening";
+            beginListening();
+          }
+        }
+      } else {
+        micUnavailableRef.current = true;
+        setMicUnavailable(true);
+      }
+    })();
     // Call karte hi Zaara pehle bolti hai — user ko chupchaap intezaar
     // nahi karna padta. Greeting bolkar hi sunna shuru karti hai.
     // The greeting also shows as the first subtitle.
@@ -498,8 +523,24 @@ export default function ChatBox() {
     }
   }, [clearSpeakVisual]);
 
-  /** Mic toggle: muting stops listening for real; unmuting resumes it. */
+  /** Mic toggle: muting stops listening for real; unmuting resumes it.
+      When the mic is unavailable, the same button retries it instead. */
   const toggleMicMuted = useCallback(() => {
+    if (micUnavailableRef.current) {
+      void (async () => {
+        const result = speechRecognitionSupported() ? await checkMicrophone() : "not-supported";
+        if (!callActiveRef.current) return;
+        if (result === "ok") {
+          micUnavailableRef.current = false;
+          setMicUnavailable(false);
+          if (callPhaseRef.current === "idle" || callPhaseRef.current === "listening") {
+            callPhaseRef.current = "listening";
+            beginListening();
+          }
+        }
+      })();
+      return;
+    }
     const next = !micMutedRef.current;
     micMutedRef.current = next;
     setMicMuted(next);
@@ -552,13 +593,15 @@ export default function ChatBox() {
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
   const greeting = ZAARA_GREETING[locale];
   const callStatus = inCall
-    ? callListening
-      ? t("chat.callListening")
-      : thinking
-        ? t("chat.thinking")
-        : speaking
-          ? t("chat.speaking")
-          : t("chat.onCall")
+    ? micUnavailable
+      ? t("chat.micUnavailable")
+      : callListening
+        ? t("chat.callListening")
+        : thinking
+          ? t("chat.thinking")
+          : speaking
+            ? t("chat.speaking")
+            : t("chat.onCall")
     : t("common.tagline");
 
   return (
@@ -746,17 +789,17 @@ export default function ChatBox() {
               <button
                 type="button"
                 onClick={toggleMicMuted}
-                aria-label={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                aria-label={micUnavailable ? t("chat.micRetry") : micMuted ? t("chat.micUnmute") : t("chat.micMute")}
                 aria-pressed={!micMuted}
-                title={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                title={micUnavailable ? t("chat.micRetry") : micMuted ? t("chat.micUnmute") : t("chat.micMute")}
                 className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
-                  micMuted ? "bg-white/5 text-[#b4b4b4] hover:bg-white/10" : "bg-white/10 text-[#ececec] hover:bg-white/20"
+                  micUnavailable || micMuted ? "bg-white/5 text-[#b4b4b4] hover:bg-white/10" : "bg-white/10 text-[#ececec] hover:bg-white/20"
                 }`}
               >
                 <span aria-hidden>🎙️</span>
-                {micMuted && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
+                {(micMuted || micUnavailable) && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
               </button>
-              <span className="text-xs text-[#b4b4b4]">{micMuted ? t("chat.muted") : t("chat.mic")}</span>
+              <span className="text-xs text-[#b4b4b4]">{micUnavailable ? t("chat.micRetry") : micMuted ? t("chat.muted") : t("chat.mic")}</span>
             </div>
             <div className="flex flex-col items-center gap-1.5">
               <button
