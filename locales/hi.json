@@ -1,0 +1,36 @@
+{
+  "appName": "Zaara",
+  "tagline": "Aapki smart personal AI assistant",
+  "home": {
+    "badge": "Version 1 • Hindi & English",
+    "heading": "Zaara se miliye",
+    "subheading": "Ek shaant, samajhdar aur madadgar AI dost jo aapke sawalon ke jawab deti hai aur har kadam par aapka saath deti hai.",
+    "startButton": "Baat Shuru Karein",
+    "features": {
+      "chatTitle": "Aasan Baatcheet",
+      "chatDesc": "Apne man ki baat ya koi bhi sawal aasan Hindi ya English mein puchein.",
+      "calmTitle": "Shaant aur Madadgar",
+      "calmDesc": "Har jawab saaf, seedha aur umeed bhari bhasha mein.",
+      "privateTitle": "Surakshit",
+      "privateDesc": "Aapki baatein aapke aur Zaara ke beech surakshit rehti hain."
+    }
+  },
+  "chat": {
+    "headerTitle": "Zaara",
+    "statusOnline": "Online • Taiyaar hai",
+    "welcomeTitle": "Namaste! Main Zaara hoon.",
+    "welcomeMessage": "Aaj main aapki kya madad kar sakti hoon? Aap mujhse padhai, research, ya kisi bhi vishay par baat kar sakte hain.",
+    "inputPlaceholder": "Zaara se kuch bhi puchein...",
+    "sendButton": "Bhejein",
+    "thinking": "Zaara soch rahi hai...",
+    "clearChat": "Nayi Baat",
+    "copyButton": "Copy",
+    "copiedButton": "Copied!",
+    "errorMessage": "Maaf kijiye, abhi jawab laane mein kuch samasya aa rahi hai. Kripya thodi der baad dobara koshish karein.",
+    "emptyInputWarning": "Kripya pehle kuch likhein."
+  },
+  "nav": {
+    "home": "Home",
+    "switchLanguage": "English"
+  }
+}
