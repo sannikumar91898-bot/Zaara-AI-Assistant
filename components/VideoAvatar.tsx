@@ -1,0 +1,140 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import AvatarBox from "@/components/AvatarBox";
+import type { AvatarState } from "@/lib/types";
+
+/**
+ * Video avatar — Zaara as a real moving video instead of a still photo.
+ *
+ * SANNI generates the clips (free AI image-to-video tools, e.g. Kling /
+ * Hailuo / Vidu) from Zaara's own photo and uploads them to the repo at
+ * public/avatar/videos/ with EXACTLY these names:
+ *   idle.mp4       — shant saans lena, palkein jhapkana (loop)
+ *   hair.mp4       — baal kaan ke peeche karna (ek baar, har ~12s idle me)
+ *   listening.mp4  — dhyaan se sunna, halka sar hilana (loop)
+ *   thinking.mp4   — sochte hue sar jhukana, muskurahat (loop)
+ *   talking.mp4    — bolte hue hoth + haath ke ishaare (loop)
+ * Prompts me har baar: "Seamless loop, start and end pose identical,
+ * consistent lighting and background, static camera" — taaki switch karte
+ * waqt jhatka na lage aur background/roshni har clip me ek jaisi rahe.
+ *
+ * The photo (AvatarBox) is ALWAYS underneath as the base layer, so the
+ * screen is never black: a clip that has not been uploaded yet, or fails
+ * to load, simply leaves the photo visible for that state. Any subset of
+ * the 5 clips works — upload one, and only that state becomes video.
+ * Motion off (profile.avatarMotion) = photo only, no videos at all.
+ */
+const VIDEO_SRC = {
+  idle: "/avatar/videos/idle.mp4",
+  hair: "/avatar/videos/hair.mp4",
+  listening: "/avatar/videos/listening.mp4",
+  thinking: "/avatar/videos/thinking.mp4",
+  talking: "/avatar/videos/talking.mp4",
+} as const;
+
+type VideoKey = keyof typeof VIDEO_SRC;
+
+function stateToVideo(state: AvatarState): VideoKey {
+  if (state === "speaking") return "talking";
+  if (state === "listening") return "listening";
+  if (state === "thinking") return "thinking";
+  return "idle";
+}
+
+export default function VideoAvatar({
+  state,
+  motionEnabled = true,
+  fluid = false,
+}: {
+  state: AvatarState;
+  motionEnabled?: boolean;
+  fluid?: boolean;
+}) {
+  // Clips that failed to load (usually: not uploaded yet) — fall back to
+  // the photo for that state, silently.
+  const [failed, setFailed] = useState<Partial<Record<VideoKey, boolean>>>({});
+  const [active, setActive] = useState<VideoKey>("idle");
+  const videoRefs = useRef<Partial<Record<VideoKey, HTMLVideoElement | null>>>({});
+
+  const markFailed = useCallback((key: VideoKey) => {
+    setFailed((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+  }, []);
+
+  // Switch clip when her state changes (bolna / sunna / sochna / shant).
+  // If the clip for that state is missing, stay on idle (photo shows).
+  useEffect(() => {
+    const target = stateToVideo(state);
+    setActive((current) => {
+      if (current === "hair" && state === "idle") return current; // let the hair gesture finish
+      return failed[target] ? "idle" : target;
+    });
+  }, [state, failed]);
+
+  // Hair-tuck gesture: every 12s while she is idle, play hair.mp4 once,
+  // then return to idle. Skipped while she speaks/listens/thinks, and
+  // skipped entirely if the clip was not uploaded.
+  useEffect(() => {
+    if (!motionEnabled || failed.hair) return;
+    const timer = window.setInterval(() => {
+      setActive((current) => {
+        if (current !== "idle") return current;
+        const hair = videoRefs.current.hair;
+        if (hair) {
+          hair.currentTime = 0;
+          void hair.play().catch(() => undefined);
+        }
+        return "hair";
+      });
+    }, 12000);
+    return () => window.clearInterval(timer);
+  }, [motionEnabled, failed.hair]);
+
+  // Hair clip finished → back to idle.
+  const onHairEnded = useCallback(() => {
+    setActive((current) => (current === "hair" ? "idle" : current));
+  }, []);
+
+  // Only the active clip plays; the rest stay paused (saves data/battery
+  // on mobile). The photo underneath covers any loading gap.
+  useEffect(() => {
+    (Object.keys(VIDEO_SRC) as VideoKey[]).forEach((key) => {
+      const v = videoRefs.current[key];
+      if (!v || failed[key]) return;
+      if (key === active) void v.play().catch(() => undefined);
+      else v.pause();
+    });
+  }, [active, failed]);
+
+  if (!motionEnabled) {
+    return <AvatarBox state={state} motionEnabled={false} fluid showState={false} />;
+  }
+
+  return (
+    <div className={`relative ${fluid ? "h-full w-full" : ""}`}>
+      {/* Photo base — always rendered, so the avatar is never a black box. */}
+      <AvatarBox state={state} motionEnabled={motionEnabled} fluid showState={false} />
+      {/* Clips stacked on top of the photo; only the active one is visible,
+          cross-fading with a 0.3s opacity transition (no black flash). */}
+      {(Object.keys(VIDEO_SRC) as VideoKey[]).map((key) => (
+        <video
+          key={key}
+          ref={(el) => {
+            videoRefs.current[key] = el;
+          }}
+          src={VIDEO_SRC[key]}
+          className={`absolute inset-0 h-full w-full rounded-full object-cover transition-opacity duration-300 ${
+            !failed[key] && active === key ? "opacity-100" : "opacity-0"
+          }`}
+          muted
+          loop={key !== "hair"}
+          playsInline
+          preload="auto"
+          onError={() => markFailed(key)}
+          onEnded={key === "hair" ? onHairEnded : undefined}
+          aria-hidden
+        />
+      ))}
+    </div>
+  );
+}

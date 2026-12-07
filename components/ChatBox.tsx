@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AvatarBox from "@/components/AvatarBox";
+import VideoAvatar from "@/components/VideoAvatar";
 import AvatarStage from "@/components/AvatarStage";
 import Message from "@/components/Message";
 import ChatSidebar from "@/components/ChatSidebar";
@@ -690,9 +691,13 @@ export default function ChatBox() {
             {/* Hero avatar — Zaara fills most of the call screen, like
                 ChatGPT voice mode. Big round face (up to 400px, sized to
                 the screen), so she is the call screen, not a small photo
-                in it. Orb glow and breathing motion scale with her. */}
+                in it. VideoAvatar plays her real video clips (idle / hair
+                / listening / thinking / talking) when SANNI has uploaded
+                them to public/avatar/videos/; the photo underneath is the
+                fallback for any clip not uploaded yet, so the screen is
+                never black. */}
             <div className="mt-4 aspect-square w-[min(72vw,44dvh,400px)] shrink-0">
-              <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} fluid showState={false} />
+              <VideoAvatar state={avatarState} motionEnabled={profile.avatarMotion} fluid />
             </div>
             <p className="mt-4 text-2xl font-semibold text-[#ececec]">Zaara</p>
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">

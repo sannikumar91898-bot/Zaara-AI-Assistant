@@ -1,0 +1,14 @@
+# Zaara video avatar clips — upload here
+#
+# SANNI: is folder me Zaara ke 5 video clips upload karo (GitHub web UI se,
+# repo -> public/avatar/videos/ -> Add file -> Upload files). Naam EXACTLY
+# yehi rakho, warna video nahi chalega:
+#   idle.mp4       — shant saans lena, palkein jhapkana (loop)
+#   hair.mp4       — baal kaan ke peeche karna (ek baar, har ~12s idle me)
+#   listening.mp4  — dhyaan se sunna, halka sar hilana (loop)
+#   thinking.mp4   — sochte hue sar jhukana, muskurahat (loop)
+#   talking.mp4    — bolte hue hoth + haath ke ishaare (loop)
+# Har file 25MB se chhoti rakho (GitHub web upload ki limit).
+# Jo clip upload nahi hoga, us state me Zaara ki photo dikhegi — site
+# kabhi kaali screen nahi dikhayegi. Video sirf CALL mode me chalta hai
+# (hero avatar); chat me photo rehta hai taaki data aur speed bache.
