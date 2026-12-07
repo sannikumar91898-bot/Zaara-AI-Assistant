@@ -42,10 +42,11 @@ const config: Config = {
       animation: {
         "avatar-bob": "avatar-bob 2.4s ease-in-out infinite",
         "avatar-breathe": "avatar-breathe 4.5s ease-in-out infinite",
-        // Talking motion — fast rhythmic bob while she speaks, like a
+        // Talking motion — fast rhythmic bounce while she speaks, like a
         // puppet nodding along with her words. A still photo cannot open
         // its mouth; this is the closest a photo gets to "talking".
-        "avatar-talk": "avatar-talk 0.55s ease-in-out infinite",
+        // 0.35s alternate so the bounce is quick and clearly visible.
+        "avatar-talk": "avatar-talk 0.35s ease-in-out infinite alternate",
         "avatar-glow": "avatar-glow 1.8s ease-in-out infinite",
         "avatar-listen": "avatar-listen 1.6s ease-in-out infinite",
         // Orb glow around the face (NOVA-style pulse): slow breath while
@@ -60,12 +61,13 @@ const config: Config = {
           "0%, 100%": { transform: "translateY(0)" },
           "50%": { transform: "translateY(-10px)" },
         },
-        // Talking rhythm — BIG and obvious: a clear nod-bounce with a
-        // slight head tilt, so anyone can see she is talking. The earlier
-        // 4px bounce was too small to see; this one cannot be missed.
+        // Talking rhythm — BIG and obvious: fast alternate bounce with a
+        // slight head tilt, so anyone can see she is talking. 0.35s
+        // alternate, -12px + scale 1.04 (free CSS only, no paid tool).
+        // The earlier 4px bounce was too small to see.
         "avatar-talk": {
-          "0%, 100%": { transform: "translateY(0) scale(1) rotate(0deg)" },
-          "50%": { transform: "translateY(-8px) scale(1.03) rotate(-1.5deg)" },
+          "0%": { transform: "translateY(0) scale(1) rotate(0deg)" },
+          "100%": { transform: "translateY(-12px) scale(1.04) rotate(-1.5deg)" },
         },
         // Slow breathing bob for the idle state — 10px, so the movement is
         // obvious to a human eye, not just measurable. She is alive, not a photo.
