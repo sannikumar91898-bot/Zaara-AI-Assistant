@@ -18,6 +18,8 @@ interface MicButtonProps {
   /** Optional: let the parent surface the error too (e.g. in chat). */
   onError?: (code: VoiceErrorCode, message: string) => void;
   disabled?: boolean;
+  /** Dark (ChatGPT-style) look for the chat screen. Logic is unchanged. */
+  dark?: boolean;
 }
 
 /**
@@ -25,7 +27,7 @@ interface MicButtonProps {
  * Handles no-mic, permission denied and unsupported browsers with a
  * friendly message in the user's language, and can stop listening.
  */
-export default function MicButton({ locale, onTranscript, onListeningChange, disabled, onError }: MicButtonProps) {
+export default function MicButton({ locale, onTranscript, onListeningChange, disabled, onError, dark }: MicButtonProps) {
   const { t } = useLanguage();
   const [listening, setListening] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -116,12 +118,16 @@ export default function MicButton({ locale, onTranscript, onListeningChange, dis
         aria-label={listening ? t("chat.micStop") : t("chat.micStart")}
         aria-pressed={listening}
         title={listening ? t("chat.micStop") : supported ? t("chat.micStart") : voiceMessage("not-supported", locale)}
-        className={`flex h-11 w-11 items-center justify-center rounded-full text-lg transition ${
+        className={`flex h-9 w-9 items-center justify-center rounded-full text-lg transition ${
           listening
             ? "bg-blush-500 text-white shadow-lift animate-pulse-ring"
             : supported
-              ? "border border-zaara-200 bg-white text-zaara-700 hover:bg-zaara-50"
-              : "cursor-not-allowed border border-zaara-200 bg-zaara-50 text-zaara-700/40"
+              ? dark
+                ? "text-[#ececec] hover:bg-white/10"
+                : "border border-zaara-200 bg-white text-zaara-700 hover:bg-zaara-50"
+              : dark
+                ? "cursor-not-allowed text-[#b4b4b4]/40"
+                : "cursor-not-allowed border border-zaara-200 bg-zaara-50 text-zaara-700/40"
         } disabled:opacity-50`}
       >
         🎙️
@@ -130,7 +136,9 @@ export default function MicButton({ locale, onTranscript, onListeningChange, dis
         <span
           role="status"
           aria-live="polite"
-          className="absolute right-0 top-full z-10 mt-2 w-64 rounded-2xl border border-zaara-200 bg-white p-3 text-xs leading-relaxed text-zaara-700 shadow-lift"
+          className={`absolute right-0 top-full z-10 mt-2 w-64 rounded-2xl border p-3 text-xs leading-relaxed shadow-lift ${
+            dark ? "border-white/10 bg-[#2f2f2f] text-[#ececec]" : "border-zaara-200 bg-white text-zaara-700"
+          }`}
         >
           {error}
         </span>

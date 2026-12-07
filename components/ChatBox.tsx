@@ -1,27 +1,35 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import Message from "@/components/Message";
+import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
 import { makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
-import { startSession, upsertSession } from "@/lib/db/chat";
+import { getSession, startSession, upsertSession } from "@/lib/db/chat";
 import { loadActiveSession, loadProfile, saveActiveSessionId } from "@/lib/memory";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
-import { speak, stopSpeaking } from "@/lib/voice";
+import { checkMicrophone, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
+import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
+import { AVATAR } from "@/lib/avatar/config";
 import { useLanguage } from "@/lib/i18n";
 import { ZAARA_GREETING } from "@/lib/persona";
 import type { ChatMessage, ChatSession, UserProfile } from "@/lib/types";
 
 const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as const;
 
-type NoticeKind = "sendFailed" | "stopped" | null;
+type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | null;
 
 /**
  * The heart of Zaara — chat, avatar, voice and memory in one screen.
  * Messages are saved on this device as the conversation grows.
+ *
+ * Dark, ChatGPT-style look, scoped to this screen only: near-black
+ * background, centred content, suggestion chips, and a pill composer
+ * pinned to the bottom. The rest of the site keeps its light theme.
  */
 export default function ChatBox() {
   const { locale, t } = useLanguage();
@@ -33,11 +41,34 @@ export default function ChatBox() {
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [notice, setNotice] = useState<NoticeKind>(null);
+  const [noticeText, setNoticeText] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  // Call mode: a continuous voice conversation — listen, send the
+  // transcript through the same send() path, speak the reply aloud,
+  // then listen again until the user ends the call.
+  const [inCall, setInCall] = useState(false);
+  const [callListening, setCallListening] = useState(false);
+  // Call controls: speaker on/off (Zaara's voice) and mic muted or live.
+  const [speakerOn, setSpeakerOn] = useState(true);
+  const [micMuted, setMicMuted] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   // The in-flight reply: Stop cancels the request for real (not just
   // hides its result) and stops any voice that is already speaking.
   const abortRef = useRef<AbortController | null>(null);
+  // Call loop refs — read inside recognition/speech callbacks so they
+  // never see a stale render.
+  const callActiveRef = useRef(false);
+  const callPhaseRef = useRef<"idle" | "listening" | "waiting" | "speaking">("idle");
+  const callListenRef = useRef<ListeningHandle | null>(null);
+  const callRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Only replies that arrive after the call's first spoken message are
+  // read aloud — a resumed session's old last reply must not be.
+  const callArmedRef = useRef(false);
+  const spokenIdRef = useRef<string | null>(null);
+  const speakerOnRef = useRef(true);
+  const micMutedRef = useRef(false);
+  const sendRef = useRef<((rawText: string) => Promise<void>) | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -49,6 +80,9 @@ export default function ChatBox() {
     setSession(active);
     saveActiveSessionId(active.id);
     return () => {
+      callActiveRef.current = false;
+      if (callRetryRef.current) clearTimeout(callRetryRef.current);
+      callListenRef.current?.stop();
       abortRef.current?.abort();
       stopSpeaking();
     };
@@ -74,6 +108,9 @@ export default function ChatBox() {
 
   const speakReply = useCallback(
     (text: string) => {
+      // During a call the call loop reads replies aloud itself — speaking
+      // here too would read the same reply twice.
+      if (callActiveRef.current) return;
       const current = loadProfile();
       if (!current.voiceEnabled) return;
       setSpeaking(true);
@@ -163,6 +200,10 @@ export default function ChatBox() {
     [fetchReply, locale, persist, session, thinking],
   );
 
+  // The call loop calls send() from recognition callbacks, which must
+  // always reach the newest send — never a stale closure.
+  sendRef.current = send;
+
   /** Ask again for the last user message, replacing the last reply. */
   const regenerate = useCallback(() => {
     if (!session || thinking) return;
@@ -211,178 +252,516 @@ export default function ChatBox() {
     persist({ ...session, messages: [], title: "Chat" });
   }, [persist, session]);
 
+  /** Open a saved chat from the sidebar — the real stored session, not a copy. */
+  const openSession = useCallback(
+    (id: string) => {
+      const found = getSession(id);
+      if (!found) return;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      stopSpeaking();
+      setSpeaking(false);
+      setNotice(null);
+      persist(found);
+      setSidebarOpen(false);
+    },
+    [persist],
+  );
+
+  /** End a call: stop listening, cancel any in-flight reply, stop any voice. */
+  const endCall = useCallback(
+    (errorCode?: VoiceErrorCode) => {
+      callActiveRef.current = false;
+      if (callRetryRef.current) {
+        clearTimeout(callRetryRef.current);
+        callRetryRef.current = null;
+      }
+      callListenRef.current?.stop();
+      callListenRef.current = null;
+      abortRef.current?.abort();
+      abortRef.current = null;
+      stopSpeaking();
+      setSpeaking(false);
+      setCallListening(false);
+      setSpeakerOn(true);
+      speakerOnRef.current = true;
+      setMicMuted(false);
+      micMutedRef.current = false;
+      setThinking(false);
+      callPhaseRef.current = "idle";
+      setInCall(false);
+      if (errorCode) {
+        setNotice("callUnavailable");
+        setNoticeText(voiceMessage(errorCode, locale));
+      }
+    },
+    [locale],
+  );
+
+  /** One listening turn of a call. A final transcript goes through send(); silence or a passing hiccup listens again. */
+  const beginListening = useCallback(() => {
+    if (!callActiveRef.current || callPhaseRef.current !== "listening" || micMutedRef.current) return;
+    callListenRef.current?.stop();
+    callListenRef.current = null;
+    setCallListening(true);
+    // Recognition fires onend after onresult/onerror too — settle once.
+    let settled = false;
+    const handle = startListening(locale, {
+      onResult: (transcript) => {
+        settled = true;
+        callListenRef.current = null;
+        setCallListening(false);
+        if (!callActiveRef.current) return;
+        callPhaseRef.current = "waiting";
+        callArmedRef.current = true;
+        void sendRef.current?.(transcript);
+      },
+      onError: (code) => {
+        if (settled) return;
+        settled = true;
+        callListenRef.current = null;
+        setCallListening(false);
+        if (!callActiveRef.current) return;
+        if (code === "permission-denied" || code === "not-supported" || code === "no-mic") {
+          endCall(code);
+          return;
+        }
+        // Silence, network or an unknown hiccup — try listening again shortly.
+        if (callRetryRef.current) clearTimeout(callRetryRef.current);
+        callRetryRef.current = setTimeout(() => {
+          if (callActiveRef.current && callPhaseRef.current === "listening" && !micMutedRef.current) beginListening();
+        }, 1200);
+      },
+      onEnd: () => {
+        if (settled) return;
+        settled = true;
+        callListenRef.current = null;
+        setCallListening(false);
+        if (!callActiveRef.current) return;
+        // Ended with no final result (silence timeout) — listen again.
+        if (callPhaseRef.current === "listening") beginListening();
+      },
+    });
+    if (!handle) {
+      setCallListening(false);
+      if (callActiveRef.current) endCall("unknown");
+      return;
+    }
+    callListenRef.current = handle;
+  }, [endCall, locale]);
+
+  /** Start a call: check the mic first, then begin the listen → reply → listen loop. */
+  const startCall = useCallback(async () => {
+    if (inCall) return;
+    if (!speechRecognitionSupported()) {
+      setNotice("callUnavailable");
+      setNoticeText(voiceMessage("not-supported", locale));
+      return;
+    }
+    const mic = await checkMicrophone();
+    if (mic !== "ok") {
+      setNotice("callUnavailable");
+      setNoticeText(
+        voiceMessage(
+          mic === "no-mic" ? "no-mic" : mic === "permission-denied" ? "permission-denied" : "not-supported",
+          locale,
+        ),
+      );
+      return;
+    }
+    stopSpeaking();
+    setSpeaking(false);
+    setNotice(null);
+    setNoticeText("");
+    setSpeakerOn(true);
+    speakerOnRef.current = true;
+    setMicMuted(false);
+    micMutedRef.current = false;
+    setInCall(true);
+    callActiveRef.current = true;
+    callArmedRef.current = false;
+    callPhaseRef.current = "listening";
+    beginListening();
+  }, [beginListening, inCall, locale]);
+
+  /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
+  const toggleSpeaker = useCallback(() => {
+    const next = !speakerOnRef.current;
+    speakerOnRef.current = next;
+    setSpeakerOn(next);
+    if (!next) {
+      stopSpeaking();
+      setSpeaking(false);
+    }
+  }, []);
+
+  /** Mic toggle: muting stops listening for real; unmuting resumes it. */
+  const toggleMicMuted = useCallback(() => {
+    const next = !micMutedRef.current;
+    micMutedRef.current = next;
+    setMicMuted(next);
+    if (next) {
+      callListenRef.current?.stop();
+      callListenRef.current = null;
+      if (callRetryRef.current) {
+        clearTimeout(callRetryRef.current);
+        callRetryRef.current = null;
+      }
+      setCallListening(false);
+    } else if (callActiveRef.current && callPhaseRef.current === "listening") {
+      beginListening();
+    }
+  }, [beginListening]);
+
+  // In a call, read every new assistant reply aloud — safety replies and
+  // offline replies included, because they travel the same send() path —
+  // then listen again. speakReply stays silent during a call so the
+  // reply is never read twice.
+  useEffect(() => {
+    if (!inCall || !session) return;
+    const last = session.messages[session.messages.length - 1];
+    if (!last || last.role !== "assistant") return;
+    if (!callArmedRef.current || spokenIdRef.current === last.id) return;
+    spokenIdRef.current = last.id;
+    if (!speakerOnRef.current) {
+      // Speaker off: do not read the reply aloud, just listen again.
+      callPhaseRef.current = "listening";
+      beginListening();
+      return;
+    }
+    callPhaseRef.current = "speaking";
+    setSpeaking(true);
+    const rate = profile?.voiceRate ?? 1;
+    const afterSpeech = () => {
+      setSpeaking(false);
+      if (!callActiveRef.current) return;
+      callPhaseRef.current = "listening";
+      beginListening();
+    };
+    const started = speak(last.text, locale, rate, afterSpeech);
+    if (!started) afterSpeech();
+  }, [beginListening, inCall, locale, profile?.voiceRate, session]);
+
   if (!mounted || !session || !profile) return <Loading />;
 
-  const avatarState = stateFromConversation({ listening, thinking, speaking });
+  const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
   const greeting = ZAARA_GREETING[locale];
   const lastMessage = session.messages[session.messages.length - 1];
   const canRegenerate = !thinking && lastMessage?.role === "assistant";
+  const callStatus = inCall
+    ? callListening
+      ? t("chat.callListening")
+      : thinking
+        ? t("chat.thinking")
+        : speaking
+          ? t("chat.speaking")
+          : t("chat.onCall")
+    : t("common.tagline");
 
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-col gap-4">
-      <div className="flex flex-col items-center gap-2 rounded-3xl border border-zaara-200 bg-white px-4 py-5 shadow-soft">
-        <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} size={160} />
-        <p className="text-center text-sm text-zaara-700">
-          {profile.name ? `${t("common.hello")}, ${profile.name}!` : greeting}
-        </p>
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-xl font-bold text-zaara-900 sm:text-2xl">{t("chat.title")}</h1>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={newChat}
-            aria-label={t("chat.newChat")}
-            className="rounded-full border border-zaara-200 bg-white px-3 py-1.5 text-sm font-medium text-zaara-700 transition hover:bg-zaara-50"
-          >
-            {t("chat.newChat")}
-          </button>
-          <button
-            type="button"
-            onClick={clearChat}
-            disabled={session.messages.length === 0}
-            aria-label={t("chat.clear")}
-            className="rounded-full border border-zaara-200 bg-white px-3 py-1.5 text-sm font-medium text-zaara-700 transition hover:bg-zaara-50 disabled:opacity-50"
-          >
-            {t("chat.clear")}
-          </button>
-        </div>
-      </div>
-
-      <div
-        role="log"
-        aria-live="polite"
-        aria-label={t("chat.title")}
-        className="chat-scroll flex min-h-[320px] max-h-[52vh] flex-col gap-3 overflow-y-auto rounded-3xl border border-zaara-200 bg-zaara-50/60 p-4"
-      >
-        {session.messages.length === 0 ? (
-          <div className="m-auto w-full max-w-md text-center">
-            <p className="text-lg font-semibold text-zaara-800">{t("chat.emptyTitle")}</p>
-            <p className="mt-2 text-sm leading-relaxed text-zaara-700">{t("chat.emptyText")}</p>
-            <p className="mt-5 text-sm font-medium text-zaara-800">{t("chat.exampleTitle")}</p>
-            <div className="mt-2 flex flex-col gap-2">
-              {EXAMPLE_KEYS.map((key) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => void send(t(key))}
-                  className="rounded-2xl border border-zaara-200 bg-white px-4 py-2.5 text-left text-sm text-zaara-700 shadow-soft transition hover:border-zaara-300 hover:bg-zaara-50"
-                >
-                  {t(key)}
-                </button>
-              ))}
-            </div>
-            <p className="mt-4 text-xs text-zaara-700/60">{t("chat.saveNameHint")}</p>
-          </div>
-        ) : (
-          session.messages.map((message: ChatMessage) => (
-            <Message key={message.id} message={message} />
-          ))
-        )}
-        {thinking && (
-          <div className="flex justify-start" role="status">
-            <div className="flex items-center gap-1.5 rounded-3xl rounded-bl-md border border-zaara-200 bg-white px-4 py-3.5 shadow-soft animate-fade-up">
-              <span className="sr-only">{t("chat.thinking")}</span>
-              {[0, 1, 2].map((i) => (
-                <span
-                  key={i}
-                  aria-hidden
-                  className="typing-dot h-2 w-2 rounded-full bg-zaara-500"
-                  style={{ animationDelay: `${i * 0.2}s` }}
-                />
-              ))}
-            </div>
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
-
-      {canRegenerate && (
-        <div className="flex justify-end">
-          <button
-            type="button"
-            onClick={regenerate}
-            aria-label={t("chat.regenerate")}
-            className="rounded-full border border-zaara-200 bg-white px-3 py-1.5 text-sm font-medium text-zaara-700 transition hover:bg-zaara-50"
-          >
-            ↻ {t("chat.regenerate")}
-          </button>
-        </div>
-      )}
-
-      {notice && (
-        <div
-          role={notice === "sendFailed" ? "alert" : "status"}
-          className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-blush-300 bg-blush-100 px-4 py-3 text-sm text-zaara-800"
-        >
-          <p>{notice === "sendFailed" ? t("chat.sendFailed") : t("chat.stopped")}</p>
-          {notice === "sendFailed" && (
+    <div className="-mx-4 -my-8 flex min-h-[calc(100dvh-65px)] w-[calc(100%+2rem)] flex-col bg-[#212121] text-[#ececec]">
+      {/* Top bar: Zaara's face and name on the left, call button on the right. */}
+      <div className="sticky top-[65px] z-20 border-b border-white/10 bg-[#212121]/95 backdrop-blur">
+        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
             <button
               type="button"
-              onClick={regenerate}
-              className="shrink-0 rounded-full bg-zaara-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-zaara-700"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={t("chat.openSidebar")}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
             >
-              {t("common.tryAgain")}
+              <span aria-hidden>☰</span>
             </button>
-          )}
+            <Image
+              src={AVATAR.imageSrc}
+              alt={t("avatar.alt")}
+              width={40}
+              height={40}
+              className={`h-10 w-10 shrink-0 rounded-full object-cover ${
+                inCall ? "ring-2 ring-blush-500" : "ring-1 ring-white/20"
+              }`}
+            />
+            <span className="min-w-0 leading-tight">
+              <span className="flex items-center gap-1.5 text-[15px] font-semibold text-[#ececec]">
+                Zaara
+                {inCall && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />}
+              </span>
+              <span className="block truncate text-xs text-[#b4b4b4]" aria-live="polite">
+                {callStatus}
+              </span>
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={newChat}
+              disabled={inCall}
+              aria-label={t("chat.newChat")}
+              className="rounded-full px-3 py-1.5 text-sm font-medium text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] disabled:opacity-50"
+            >
+              {t("chat.newChat")}
+            </button>
+            <button
+              type="button"
+              onClick={clearChat}
+              disabled={session.messages.length === 0 || inCall}
+              aria-label={t("chat.clear")}
+              className="rounded-full px-3 py-1.5 text-sm font-medium text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] disabled:opacity-50"
+            >
+              {t("chat.clear")}
+            </button>
+            {!inCall && (
+              <button
+                type="button"
+                onClick={() => void startCall()}
+                aria-label={t("chat.call")}
+                title={t("chat.call")}
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#2f2f2f] text-lg text-[#ececec] transition hover:bg-white/10"
+              >
+                <span aria-hidden>📞</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <ChatSidebar
+        open={sidebarOpen}
+        currentSessionId={session.id}
+        onClose={() => setSidebarOpen(false)}
+        onSelectSession={openSession}
+        onNewChat={() => {
+          newChat();
+          setSidebarOpen(false);
+        }}
+      />
+
+      {/* Call card: avatar on top, exactly three controls below — speaker, mic, end call. */}
+      {inCall && (
+        <div className="sticky top-[130px] z-20 px-4 pt-3">
+          <div className="mx-auto w-full max-w-sm rounded-3xl border border-white/10 bg-[#2f2f2f]/95 p-5 text-center shadow-lift backdrop-blur">
+            <div className="flex justify-center">
+              <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} size={96} showState={false} />
+            </div>
+            <p className="mt-3 text-lg font-semibold text-[#ececec]">Zaara</p>
+            <p className="text-sm text-[#b4b4b4]" aria-live="polite">
+              {micMuted ? t("chat.muted") : callStatus}
+            </p>
+            <div className="mt-4 flex items-start justify-center gap-5">
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleSpeaker}
+                  aria-label={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
+                  aria-pressed={speakerOn}
+                  title={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
+                  className={`flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
+                    speakerOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
+                  }`}
+                >
+                  <span aria-hidden>{speakerOn ? "🔊" : "🔇"}</span>
+                </button>
+                <span className="text-xs text-[#b4b4b4]">{t("chat.speaker")}</span>
+              </div>
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={toggleMicMuted}
+                  aria-label={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                  aria-pressed={!micMuted}
+                  title={micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                  className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
+                    micMuted ? "bg-white/5 text-[#b4b4b4] hover:bg-white/10" : "bg-white/10 text-[#ececec] hover:bg-white/20"
+                  }`}
+                >
+                  <span aria-hidden>🎙️</span>
+                  {micMuted && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
+                </button>
+                <span className="text-xs text-[#b4b4b4]">{micMuted ? t("chat.muted") : t("chat.mic")}</span>
+              </div>
+              <div className="flex flex-col items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => endCall()}
+                  aria-label={t("chat.endCall")}
+                  className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500 text-xl text-white transition hover:bg-red-400"
+                >
+                  <span aria-hidden>✕</span>
+                </button>
+                <span className="text-xs text-[#b4b4b4]">{t("chat.endCall")}</span>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      <form
-        className="flex items-end gap-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void send(input);
-        }}
-      >
-        <label htmlFor="chat-input" className="sr-only">
-          {t("chat.placeholder")}
-        </label>
-        <textarea
-          id="chat-input"
-          ref={inputRef}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+      {/* Messages, or the centred empty state with suggestion chips. */}
+      {session.messages.length === 0 ? (
+        <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-10 text-center">
+          <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} size={120} showState={false} />
+          <h1 className="mt-5 text-2xl font-semibold text-[#ececec]">
+            {profile.name ? `${t("common.hello")}, ${profile.name}!` : greeting}
+          </h1>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{t("chat.emptyText")}</p>
+          <p className="mt-6 text-sm font-medium text-[#ececec]">{t("chat.exampleTitle")}</p>
+          <div className="mt-2 flex w-full max-w-md flex-col gap-2">
+            {EXAMPLE_KEYS.map((key) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => void send(t(key))}
+                className="rounded-2xl border border-white/10 px-4 py-3 text-left text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
+              >
+                {t(key)}
+              </button>
+            ))}
+          </div>
+          <p className="mt-4 text-xs text-[#b4b4b4]/70">{t("chat.saveNameHint")}</p>
+        </div>
+      ) : (
+        <div
+          role="log"
+          aria-live="polite"
+          aria-label={t("chat.title")}
+          className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-6"
+        >
+          {session.messages.map((message: ChatMessage) => (
+            <Message key={message.id} message={message} />
+          ))}
+          {thinking && (
+            <div className="flex items-start gap-3 py-1" role="status">
+              <Image
+                src={AVATAR.imageSrc}
+                alt={t("avatar.alt")}
+                width={32}
+                height={32}
+                className="mt-0.5 h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-blush-500/60"
+              />
+              <div className="flex items-center gap-1.5 pt-2">
+                <span className="sr-only">{t("chat.thinking")}</span>
+                {[0, 1, 2].map((i) => (
+                  <span
+                    key={i}
+                    aria-hidden
+                    className="typing-dot h-2 w-2 rounded-full bg-[#b4b4b4]"
+                    style={{ animationDelay: `${i * 0.2}s` }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+      )}
+
+      {/* Regenerate, notices and the composer — pinned to the bottom. */}
+      <div className="sticky bottom-0 z-20 bg-gradient-to-t from-[#212121] via-[#212121] to-transparent px-4 pb-3 pt-8">
+        <div className="mx-auto w-full max-w-3xl">
+          {canRegenerate && (
+            <div className="mb-2 flex justify-center">
+              <button
+                type="button"
+                onClick={regenerate}
+                aria-label={t("chat.regenerate")}
+                className="rounded-full border border-white/10 px-3 py-1.5 text-sm font-medium text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+              >
+                ↻ {t("chat.regenerate")}
+              </button>
+            </div>
+          )}
+
+          {notice && (
+            <div
+              role={notice === "stopped" ? "status" : "alert"}
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#2f2f2f] px-4 py-3 text-sm text-[#ececec]"
+            >
+              <p>
+                {notice === "sendFailed"
+                  ? t("chat.sendFailed")
+                  : notice === "stopped"
+                    ? t("chat.stopped")
+                    : noticeText}
+              </p>
+              {notice === "sendFailed" && (
+                <button
+                  type="button"
+                  onClick={regenerate}
+                  className="shrink-0 rounded-full bg-blush-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400"
+                >
+                  {t("common.tryAgain")}
+                </button>
+              )}
+            </div>
+          )}
+
+          <form
+            className={`flex items-center gap-1 bg-[#2f2f2f] px-2 py-2 focus-within:ring-1 focus-within:ring-white/20 ${
+              input.includes("\n") ? "rounded-[28px]" : "rounded-full"
+            }`}
+            onSubmit={(e) => {
               e.preventDefault();
               void send(input);
-            }
-          }}
-          placeholder={t("chat.placeholder")}
-          rows={1}
-          disabled={thinking}
-          aria-label={t("chat.placeholder")}
-          className="max-h-[160px] min-h-[44px] flex-1 resize-none rounded-3xl border border-zaara-200 bg-white px-4 py-3 text-[15px] outline-none placeholder:text-zaara-700/50 focus:border-zaara-400 focus:ring-2 focus:ring-zaara-100 disabled:opacity-60"
-        />
-        <MicButton
-          locale={locale}
-          disabled={thinking}
-          onListeningChange={setListening}
-          onTranscript={(text) => void send(text)}
-        />
-        {thinking ? (
-          <button
-            type="button"
-            onClick={stopGenerating}
-            aria-label={t("chat.stopGenerating")}
-            className="h-11 shrink-0 rounded-full bg-blush-500 px-5 text-sm font-semibold text-white shadow-soft transition hover:bg-blush-400"
+            }}
           >
-            ■ {t("chat.stopGenerating")}
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!input.trim()}
-            aria-label={t("chat.send")}
-            className="h-11 shrink-0 rounded-full bg-zaara-600 px-5 text-sm font-semibold text-white shadow-soft transition hover:bg-zaara-700 disabled:opacity-50"
-          >
-            {t("chat.send")}
-          </button>
-        )}
-      </form>
-      <p className="text-center text-xs text-zaara-700/60">{t("chat.subtitle")}</p>
+            <label htmlFor="chat-input" className="sr-only">
+              {t("chat.placeholder")}
+            </label>
+            <button
+              type="button"
+              disabled
+              aria-label={t("chat.attach")}
+              title={t("chat.attachmentsSoon")}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xl text-[#b4b4b4] transition hover:bg-white/10 disabled:opacity-50"
+            >
+              +
+            </button>
+            <textarea
+              id="chat-input"
+              ref={inputRef}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  void send(input);
+                }
+              }}
+              placeholder={t("chat.placeholder")}
+              rows={1}
+              disabled={thinking || inCall}
+              aria-label={t("chat.placeholder")}
+              className="max-h-[160px] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-[#ececec] outline-none placeholder:text-[#b4b4b4] disabled:opacity-60"
+            />
+            <MicButton
+              dark
+              locale={locale}
+              disabled={thinking || inCall}
+              onListeningChange={setListening}
+              onTranscript={(text) => void send(text)}
+            />
+            {thinking ? (
+              <button
+                type="button"
+                onClick={stopGenerating}
+                aria-label={t("chat.stopGenerating")}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blush-500 text-sm font-semibold text-white transition hover:bg-blush-400"
+              >
+                ■
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!input.trim() || inCall}
+                aria-label={t("chat.send")}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blush-500 text-base font-semibold text-white transition hover:bg-blush-400 disabled:bg-white/10 disabled:text-[#b4b4b4]"
+              >
+                ↑
+              </button>
+            )}
+          </form>
+          <p className="mt-2 text-center text-xs text-[#b4b4b4]/70">{t("chat.subtitle")}</p>
+        </div>
+      </div>
     </div>
   );
 }

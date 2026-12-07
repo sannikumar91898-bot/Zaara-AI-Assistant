@@ -11,13 +11,15 @@ interface AvatarBoxProps {
   state: AvatarState;
   motionEnabled?: boolean;
   size?: number;
+  /** Hide the state line (and speaking bars) for a clean centered look. Defaults to true. */
+  showState?: boolean;
 }
 
 /**
  * Zaara's face — always the SAME image. State changes only the
  * CSS treatment (expression + gentle motion), never the face itself.
  */
-export default function AvatarBox({ state, motionEnabled = true, size = 192 }: AvatarBoxProps) {
+export default function AvatarBox({ state, motionEnabled = true, size = 192, showState = true }: AvatarBoxProps) {
   const { t } = useLanguage();
   const expression = expressionForState(state);
   const style = expressionStyle(expression);
@@ -54,10 +56,12 @@ export default function AvatarBox({ state, motionEnabled = true, size = 192 }: A
           <span className="absolute inset-0 rounded-full animate-pulse-ring" aria-hidden />
         )}
       </div>
-      <p className="text-sm font-medium text-zaara-700" aria-live="polite">
-        {t(stateKey)}
-      </p>
-      {state === "speaking" && (
+      {showState && (
+        <p className="text-sm font-medium text-zaara-700" aria-live="polite">
+          {t(stateKey)}
+        </p>
+      )}
+      {showState && state === "speaking" && (
         <div className="flex items-end gap-1" aria-hidden>
           {[0, 1, 2, 3, 4].map((i) => (
             <span

@@ -8,6 +8,8 @@ import type { Locale } from "@/lib/types";
 interface VoiceButtonProps {
   text: string;
   locale: Locale;
+  /** Dark (ChatGPT-style) look for the chat screen. Logic is unchanged. */
+  dark?: boolean;
 }
 
 /**
@@ -15,7 +17,7 @@ interface VoiceButtonProps {
  * Stops when tapped again, and also notices when speech ends elsewhere
  * (e.g. a new user message stops it) so the button never stays stuck.
  */
-export default function VoiceButton({ text, locale }: VoiceButtonProps) {
+export default function VoiceButton({ text, locale, dark }: VoiceButtonProps) {
   const { t } = useLanguage();
   const [speaking, setSpeaking] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -63,7 +65,13 @@ export default function VoiceButton({ text, locale }: VoiceButtonProps) {
       aria-pressed={speaking}
       title={speaking ? t("chat.speaking") : t("chat.speakReply")}
       className={`rounded-full px-2 py-0.5 text-xs font-medium transition ${
-        speaking ? "bg-blush-100 text-blush-500" : "text-zaara-600 hover:bg-zaara-50"
+        speaking
+          ? dark
+            ? "bg-blush-500/20 text-blush-400"
+            : "bg-blush-100 text-blush-500"
+          : dark
+            ? "text-[#b4b4b4] hover:bg-white/10"
+            : "text-zaara-600 hover:bg-zaara-50"
       } disabled:opacity-50`}
     >
       {speaking ? `🔊 ${t("chat.speaking")}` : `🔈 ${t("chat.speakReply")}`}

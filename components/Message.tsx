@@ -1,7 +1,9 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { formatTime } from "@/lib/utils";
+import { AVATAR } from "@/lib/avatar/config";
 import { useLanguage } from "@/lib/i18n";
 import VoiceButton from "@/components/VoiceButton";
 import type { ChatMessage } from "@/lib/types";
@@ -49,35 +51,55 @@ export default function Message({ message }: { message: ChatMessage }) {
     timerRef.current = setTimeout(() => setCopied(false), 2000);
   };
 
-  return (
-    <div className={`flex animate-fade-up ${isUser ? "justify-end" : "justify-start"}`}>
-      <div
-        className={`max-w-[85%] rounded-3xl px-4 py-3 shadow-soft sm:max-w-[75%] ${
-          isUser
-            ? "rounded-br-md bg-zaara-600 text-white"
-            : "rounded-bl-md border border-zaara-200 bg-white text-ink"
-        }`}
-      >
-        <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
-        <div className="mt-1.5 flex items-center justify-between gap-3">
-          <span className={`text-xs ${isUser ? "text-white/70" : "text-zaara-700/60"}`}>
-            {formatTime(message.createdAt)}
-          </span>
-          <span className="flex items-center gap-1">
+  // Dark chat look: your messages are right-aligned grey bubbles;
+  // Zaara's replies are plain text on the left with her small face.
+  if (isUser) {
+    return (
+      <div className="flex animate-fade-up justify-end">
+        <div className="max-w-[85%] rounded-3xl rounded-br-md bg-[#2f2f2f] px-4 py-3 text-[#ececec] sm:max-w-[75%]">
+          <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
+          <div className="mt-1.5 flex items-center justify-between gap-3">
+            <span className="text-xs text-[#b4b4b4]/70">{formatTime(message.createdAt)}</span>
             <button
               type="button"
               onClick={() => void onCopy()}
               aria-label={copied ? t("chat.copied") : t("chat.copy")}
               title={copied ? t("chat.copied") : t("chat.copy")}
-              className={`rounded-full px-2 py-0.5 text-xs font-medium transition ${
-                isUser ? "text-white/80 hover:bg-white/10" : "text-zaara-600 hover:bg-zaara-50"
-              }`}
+              className="rounded-full px-2 py-0.5 text-xs font-medium text-white/70 transition hover:bg-white/10"
             >
               <span aria-hidden>{copied ? "✓ " : "⧉ "}</span>
               {copied ? t("chat.copied") : t("chat.copy")}
             </button>
-            {!isUser && <VoiceButton text={message.text} locale={locale} />}
-          </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex animate-fade-up items-start gap-3 py-1">
+      <Image
+        src={AVATAR.imageSrc}
+        alt={t("avatar.alt")}
+        width={32}
+        height={32}
+        className="mt-0.5 h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-blush-500/60"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ececec]">{message.text}</p>
+        <div className="mt-1.5 flex items-center gap-3">
+          <span className="text-xs text-[#b4b4b4]/70">{formatTime(message.createdAt)}</span>
+          <button
+            type="button"
+            onClick={() => void onCopy()}
+            aria-label={copied ? t("chat.copied") : t("chat.copy")}
+            title={copied ? t("chat.copied") : t("chat.copy")}
+            className="rounded-full px-2 py-0.5 text-xs font-medium text-[#b4b4b4] transition hover:bg-white/10"
+          >
+            <span aria-hidden>{copied ? "✓ " : "⧉ "}</span>
+            {copied ? t("chat.copied") : t("chat.copy")}
+          </button>
+          <VoiceButton text={message.text} locale={locale} dark />
         </div>
       </div>
     </div>
