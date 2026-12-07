@@ -1,6 +1,6 @@
 "use client";
 
-import Image from "next/image";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import Message from "@/components/Message";
@@ -14,7 +14,6 @@ import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, support
 import { checkMicrophone, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
-import { AVATAR } from "@/lib/avatar/config";
 import { useLanguage } from "@/lib/i18n";
 import { ZAARA_GREETING } from "@/lib/persona";
 import type { ChatMessage, ChatSession, UserProfile } from "@/lib/types";
@@ -27,7 +26,7 @@ type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | null;
  * The heart of Zaara — chat, avatar, voice and memory in one screen.
  * Messages are saved on this device as the conversation grows.
  *
- * Dark, ChatGPT-style look, scoped to this screen only: near-black
+ * Dark, ChatGPT-app look, scoped to this screen only: pure black
  * background, centred content, suggestion chips, and a pill composer
  * pinned to the bottom. The rest of the site keeps its light theme.
  */
@@ -44,6 +43,7 @@ export default function ChatBox() {
   const [noticeText, setNoticeText] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  const [topMenuOpen, setTopMenuOpen] = useState(false);
   // Call mode: a continuous voice conversation — listen, send the
   // transcript through the same send() path, speak the reply aloud,
   // then listen again until the user ends the call.
@@ -482,8 +482,6 @@ export default function ChatBox() {
 
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
   const greeting = ZAARA_GREETING[locale];
-  const lastMessage = session.messages[session.messages.length - 1];
-  const canRegenerate = !thinking && lastMessage?.role === "assistant";
   const callStatus = inCall
     ? callListening
       ? t("chat.callListening")
@@ -495,68 +493,91 @@ export default function ChatBox() {
     : t("common.tagline");
 
   return (
-    <div className="-mx-4 -my-8 flex min-h-[calc(100dvh-65px)] w-[calc(100%+2rem)] flex-col bg-[#212121] text-[#ececec]">
-      {/* Top bar: Zaara's face and name on the left, call button on the right. */}
-      <div className="sticky top-[65px] z-20 border-b border-white/10 bg-[#212121]/95 backdrop-blur">
+    <div className="-mx-4 -my-8 flex min-h-[calc(100dvh-65px)] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]">
+      {/* Top bar, ChatGPT app style: hamburger on the left, new-chat and
+          a menu on the right. No name or avatar here — the empty state
+          below carries Zaara's face and greeting. */}
+      <div className="sticky top-[65px] z-20 border-b border-white/10 bg-black/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 py-2.5">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={() => setSidebarOpen(true)}
-              aria-label={t("chat.openSidebar")}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
-            >
-              <span aria-hidden>☰</span>
-            </button>
-            <Image
-              src={AVATAR.imageSrc}
-              alt={t("avatar.alt")}
-              width={40}
-              height={40}
-              className={`h-10 w-10 shrink-0 rounded-full object-cover ${
-                inCall ? "ring-2 ring-blush-500" : "ring-1 ring-white/20"
-              }`}
-            />
-            <span className="min-w-0 leading-tight">
-              <span className="flex items-center gap-1.5 text-[15px] font-semibold text-[#ececec]">
-                Zaara
-                {inCall && <span aria-hidden className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />}
-              </span>
-              <span className="block truncate text-xs text-[#b4b4b4]" aria-live="polite">
-                {callStatus}
-              </span>
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(true)}
+            aria-label={t("chat.openSidebar")}
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+          >
+            <span aria-hidden>☰</span>
+          </button>
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
               onClick={newChat}
               disabled={inCall}
               aria-label={t("chat.newChat")}
-              className="rounded-full px-3 py-1.5 text-sm font-medium text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] disabled:opacity-50"
+              title={t("chat.newChat")}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
             >
-              {t("chat.newChat")}
+              <span aria-hidden>✎</span>
             </button>
-            <button
-              type="button"
-              onClick={clearChat}
-              disabled={session.messages.length === 0 || inCall}
-              aria-label={t("chat.clear")}
-              className="rounded-full px-3 py-1.5 text-sm font-medium text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] disabled:opacity-50"
-            >
-              {t("chat.clear")}
-            </button>
-            {!inCall && (
+            <div className="relative">
               <button
                 type="button"
-                onClick={() => void startCall()}
-                aria-label={t("chat.call")}
-                title={t("chat.call")}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#2f2f2f] text-lg text-[#ececec] transition hover:bg-white/10"
+                onClick={() => setTopMenuOpen((v) => !v)}
+                aria-label={t("chat.menu")}
+                aria-expanded={topMenuOpen}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
               >
-                <span aria-hidden>📞</span>
+                <span aria-hidden>⋮</span>
               </button>
-            )}
+              {topMenuOpen && (
+                <>
+                  <button
+                    type="button"
+                    aria-hidden
+                    tabIndex={-1}
+                    onClick={() => setTopMenuOpen(false)}
+                    className="fixed inset-0 z-30 cursor-default"
+                  />
+                  <div className="absolute right-0 top-11 z-40 w-56 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
+                    <button
+                      type="button"
+                      disabled={session.messages.length === 0 || inCall}
+                      onClick={() => {
+                        setTopMenuOpen(false);
+                        clearChat();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                    >
+                      <span aria-hidden>🗑️</span> {t("chat.clear")}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={inCall}
+                      onClick={() => {
+                        setTopMenuOpen(false);
+                        void startCall();
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                    >
+                      <span aria-hidden>📞</span> {t("chat.call")}
+                    </button>
+                    <Link
+                      href="/settings"
+                      onClick={() => setTopMenuOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
+                    >
+                      <span aria-hidden>⚙️</span> {t("settings.title")}
+                    </Link>
+                    <Link
+                      href="/help"
+                      onClick={() => setTopMenuOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
+                    >
+                      <span aria-hidden>❓</span> {t("nav.help")}
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -702,51 +723,35 @@ export default function ChatBox() {
           aria-label={t("chat.title")}
           className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-6"
         >
-          {session.messages.map((message: ChatMessage) => (
-            <Message key={message.id} message={message} />
+          {session.messages.map((message: ChatMessage, i: number) => (
+            <Message
+              key={message.id}
+              message={message}
+              isLast={i === session.messages.length - 1}
+              onRegenerate={regenerate}
+            />
           ))}
           {thinking && (
-            <div className="flex items-start gap-3 py-1" role="status">
-              <Image
-                src={AVATAR.imageSrc}
-                alt={t("avatar.alt")}
-                width={32}
-                height={32}
-                className="mt-0.5 h-8 w-8 shrink-0 rounded-full object-cover ring-1 ring-blush-500/60"
-              />
-              <div className="flex items-center gap-1.5 pt-2">
-                <span className="sr-only">{t("chat.thinking")}</span>
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    aria-hidden
-                    className="typing-dot h-2 w-2 rounded-full bg-[#b4b4b4]"
-                    style={{ animationDelay: `${i * 0.2}s` }}
-                  />
-                ))}
-              </div>
+            <div className="flex items-center gap-1.5 py-1" role="status">
+              <span className="sr-only">{t("chat.thinking")}</span>
+              {[0, 1, 2].map((i) => (
+                <span
+                  key={i}
+                  aria-hidden
+                  className="typing-dot h-2 w-2 rounded-full bg-[#b4b4b4]"
+                  style={{ animationDelay: `${i * 0.2}s` }}
+                />
+              ))}
             </div>
           )}
           <div ref={bottomRef} />
         </div>
       )}
 
-      {/* Regenerate, notices and the composer — pinned to the bottom. */}
-      <div className="sticky bottom-0 z-20 bg-gradient-to-t from-[#212121] via-[#212121] to-transparent px-4 pb-3 pt-8">
+      {/* Notices and the composer — pinned to the bottom. Regenerate now
+          lives in each reply's ⋮ menu, like the ChatGPT app. */}
+      <div className="sticky bottom-0 z-20 bg-gradient-to-t from-black via-black to-transparent px-4 pb-3 pt-8">
         <div className="mx-auto w-full max-w-3xl">
-          {canRegenerate && (
-            <div className="mb-2 flex justify-center">
-              <button
-                type="button"
-                onClick={regenerate}
-                aria-label={t("chat.regenerate")}
-                className="rounded-full border border-white/10 px-3 py-1.5 text-sm font-medium text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
-              >
-                ↻ {t("chat.regenerate")}
-              </button>
-            </div>
-          )}
-
           {notice && (
             <div
               role={notice === "stopped" ? "status" : "alert"}
@@ -851,14 +856,30 @@ export default function ChatBox() {
               >
                 ■
               </button>
-            ) : (
+            ) : input.trim() ? (
               <button
                 type="submit"
-                disabled={!input.trim() || inCall}
+                disabled={inCall}
                 aria-label={t("chat.send")}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blush-500 text-base font-semibold text-white transition hover:bg-blush-400 disabled:bg-white/10 disabled:text-[#b4b4b4]"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base font-semibold text-black transition hover:bg-white/80 disabled:opacity-50"
               >
                 ↑
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void startCall()}
+                disabled={inCall}
+                aria-label={t("chat.call")}
+                title={t("chat.call")}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3a83f7] text-white transition hover:bg-[#2f74e0] disabled:opacity-50"
+              >
+                <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                  <rect x="3" y="9" width="3" height="6" rx="1.5" />
+                  <rect x="8" y="6" width="3" height="12" rx="1.5" />
+                  <rect x="13" y="9" width="3" height="6" rx="1.5" />
+                  <rect x="18" y="6" width="3" height="12" rx="1.5" />
+                </svg>
               </button>
             )}
           </form>

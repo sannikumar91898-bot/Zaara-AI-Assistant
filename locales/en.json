@@ -74,7 +74,11 @@
     "talkingWith": "Talking with Zaara",
     "backToTyping": "Back to typing",
     "startVoice": "Start voice chat",
-    "addFiles": "Add photos & files"
+    "addFiles": "Add photos & files",
+    "share": "Share",
+    "like": "Like",
+    "dislike": "Dislike",
+    "menu": "Menu"
   },
   "common": {
     "back": "Back",
