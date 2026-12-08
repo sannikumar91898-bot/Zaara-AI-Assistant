@@ -81,17 +81,19 @@ export const STORAGE_KEYS = {
 } as const;
 
 /**
- * Rachel's voice (ElevenLabs) for English + Samisha for Hindi — SANNI's
- * picks, 2026-12-08. Samisha is temporary: SANNI will keep looking for a
- * better Hindi voice and swap later. The voice IDs are public (just
- * addresses, not secrets). The API key stays in the server env var
- * ELEVENLABS_API_KEY only — never in code.
- * Free tier is ~10,000 characters/month; without the key the voice route
- * answers 503 and Zaara falls back to the browser voice.
+ * Rachel's voice (ElevenLabs) for English + Meher for Hindi — SANNI's
+ * picks. Meher (2026-12-08) replaces Samisha: Samisha was temporary and her
+ * marketing was thriller/dramatic; Meher is deep + soft, sweet and
+ * melodious, made for heartfelt late-night connection and AI relationship
+ * bots (91k users, #121 Hindi voice). Swap again if SANNI doesn't like her
+ * after listening. The voice IDs are public (just addresses, not secrets).
+ * The API key stays in the server env var ELEVENLABS_API_KEY only — never
+ * in code. Free tier is ~10,000 characters/month; without the key the voice
+ * route answers 503 and Zaara falls back to the browser voice.
  */
 export const ELEVENLABS_CONFIG = {
   voiceId: "6AUOG2nbfr0yFEeI0784",
-  hindiVoiceId: "vzov6y10x6nsGNFg883S",
+  hindiVoiceId: "JS6C6yu2x9Byh4i1a8lX",
   modelId: "eleven_multilingual_v2",
 } as const;
 

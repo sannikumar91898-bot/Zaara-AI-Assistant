@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
 
 /**
  * POST /api/voice { text, locale } -> audio/mpeg — Rachel's voice for
- * English, Samisha's for Hindi (ElevenLabs). The key lives only in the
+ * English, Meher's for Hindi (ElevenLabs). The key lives only in the
  * server env var ELEVENLABS_API_KEY (set it in Vercel, never in code or
  * chat). Without the key this answers 503 and the client falls back to
  * the browser voice. Text is capped at 2000 chars to protect the free

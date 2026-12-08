@@ -1,5 +1,5 @@
 /**
- * Voice — ElevenLabs first (Rachel for English, Samisha for Hindi),
+ * Voice — ElevenLabs first (Rachel for English, Meher for Hindi),
  * browser voice as fallback:
  * SpeechRecognition to listen, Rachel's audio (via /api/voice) to speak
  * when the server key ELEVENLABS_API_KEY is set, otherwise the browser's
