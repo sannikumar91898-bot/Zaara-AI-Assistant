@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CHAT_CONFIG, GEMINI_CONFIG } from "@/lib/config";
+import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 import { isDetailedRequest, systemPromptFor } from "@/lib/persona";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
@@ -154,6 +154,54 @@ async function callGroqOnce(
   }
 }
 
+/** One OpenRouter call — same OpenAI-compatible shape as Groq. */
+async function callOpenRouterOnce(
+  apiKey: string,
+  system: string,
+  history: IncomingMessage[],
+  maxTokens: number,
+  attempt: number,
+): Promise<GroqResult> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), OPENROUTER_CONFIG.timeoutMs);
+  try {
+    const res = await fetch(OPENROUTER_CONFIG.apiUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${apiKey}`,
+        "HTTP-Referer": SITE_URL,
+        "X-Title": "Zaara",
+      },
+      body: JSON.stringify({
+        model: OPENROUTER_CONFIG.model,
+        messages: [{ role: "system", content: system }, ...history],
+        temperature: 0.7,
+        max_tokens: maxTokens,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!res.ok) {
+      const delay = retryDelayMs(res, attempt);
+      const retryable = RETRYABLE_STATUS.has(res.status);
+      return { ok: false, retryable, delayMs: delay } as GroqFailure & { delayMs: number };
+    }
+
+    const data = (await res.json()) as {
+      choices?: { message?: { content?: string } }[];
+    };
+    const reply = data.choices?.[0]?.message?.content?.trim();
+    if (!reply) return { ok: false, retryable: false };
+    return { ok: true, reply };
+  } catch {
+    // Network error / timeout: retryable — the service may just be slow.
+    return { ok: false, retryable: true };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /** One Gemini call (generateContent) with its own 25s timeout. */
 async function callGeminiOnce(
   apiKey: string,
@@ -204,9 +252,10 @@ async function callGeminiOnce(
 
 /**
  * POST /api/chat — Zaara's brain.
- * Provider order: Groq first (if GROQ_API_KEY is set), then Gemini
- * backup (if GEMINI_API_KEY is set), then an honest offline reply.
- * Without either key, or when both stay down: an honest offline/busy
+ * Provider order: Groq first (if GROQ_API_KEY is set), then OpenRouter
+ * (if OPENROUTER_API_KEY is set), then Gemini backup (if GEMINI_API_KEY
+ * is set), then an honest offline reply.
+ * Without any key, or when all stay down: an honest offline/busy
  * reply (never a fake AI answer, never a claim of being live).
  */
 export async function POST(req: NextRequest) {
@@ -273,8 +322,9 @@ export async function POST(req: NextRequest) {
   }
 
   const groqKey = process.env.GROQ_API_KEY;
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
-  if (!groqKey && !geminiKey) {
+  if (!groqKey && !openRouterKey && !geminiKey) {
     return NextResponse.json({ reply: offlineReply(locale), offline: true });
   }
 
@@ -310,7 +360,30 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 2) Gemini backup — e.g. when Groq signup is blocked or Groq stays down.
+  // 2) OpenRouter next — SANNI's key (2026-12-08). This is the model that
+  // can talk romance freely where Gemini's filter refuses.
+  if (openRouterKey) {
+    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+      const result = await callOpenRouterOnce(openRouterKey, system, history, maxTokens, attempt);
+      if (result.ok) {
+        return NextResponse.json({
+          reply: result.reply,
+          offline: false,
+          model: OPENROUTER_CONFIG.model,
+        });
+      }
+      if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
+        break;
+      }
+      const delay =
+        "delayMs" in result && typeof result.delayMs === "number"
+          ? result.delayMs
+          : RETRY_DELAYS_MS[attempt];
+      await sleep(delay);
+    }
+  }
+
+  // 3) Gemini backup — e.g. when Groq signup is blocked or Groq stays down.
   if (geminiKey) {
     const geminiResult = await callGeminiOnce(geminiKey, system, history, maxTokens);
     if (geminiResult.ok) {
@@ -322,6 +395,6 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Both providers failed (or no usable key): honest, calm fallback.
+  // All providers failed (or no usable key): honest, calm fallback.
   return NextResponse.json({ reply: busyReply(locale), offline: true });
 }

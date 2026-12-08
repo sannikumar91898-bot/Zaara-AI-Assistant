@@ -47,6 +47,20 @@ export const GEMINI_CONFIG = {
   timeoutMs: 25_000,
 } as const;
 
+/**
+ * OpenRouter provider — SANNI's key, 2026-12-08. OpenAI-compatible chat
+ * completions, so it shares Groq's call shape. Default model is a free
+ * one (Llama 3.3 70B Instruct, `:free`); SANNI can pick another model by
+ * setting OPENROUTER_MODEL. The key lives in the server env var
+ * OPENROUTER_API_KEY only — never in code, never in chat. This is the
+ * provider that can talk romance freely where Gemini's filter refuses.
+ */
+export const OPENROUTER_CONFIG = {
+  apiUrl: "https://openrouter.ai/api/v1/chat/completions",
+  model: process.env.OPENROUTER_MODEL ?? "meta-llama/llama-3.3-70b-instruct:free",
+  timeoutMs: 25_000,
+} as const;
+
 export const STORAGE_KEYS = {
   profile: "zaara.profile.v1",
   sessions: "zaara.sessions.v1",
