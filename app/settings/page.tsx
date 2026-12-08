@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Loading from "@/components/Loading";
 import { deleteAllSessions } from "@/lib/db/chat";
@@ -8,7 +8,7 @@ import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
 import { clearGmailConnection, loadGmailConnection, type GmailConnection } from "@/lib/gmail";
 import { translate, useLanguage } from "@/lib/i18n";
 import { applyTheme } from "@/lib/theme";
-import type { ThemeMode, UserProfile } from "@/lib/types";
+import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
 function Switch({
@@ -85,6 +85,18 @@ function Row({
   );
 }
 
+function Badge({ tone, children }: { tone: "green" | "gray"; children: ReactNode }) {
+  return (
+    <span
+      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
+        tone === "green" ? "bg-green-500/15 text-green-400" : "bg-white/10 text-[#b4b4b4]"
+      }`}
+    >
+      {children}
+    </span>
+  );
+}
+
 function ModePreview({ mode }: { mode: ThemeMode }) {
   const base = "relative h-16 w-full overflow-hidden rounded-xl border border-white/15";
   if (mode === "light") {
@@ -117,6 +129,8 @@ function ModePreview({ mode }: { mode: ThemeMode }) {
   );
 }
 
+type ExpandedSection = "personality" | "voice" | "theme" | null;
+
 export default function SettingsPage() {
   const { locale, setLocale } = useLanguage();
   // Settings is ALWAYS in English — SANNI's rule, whatever language
@@ -129,32 +143,56 @@ export default function SettingsPage() {
   // only — the site owner never sees them). Loaded from localStorage.
   const [gmail, setGmail] = useState<GmailConnection | null>(null);
   const [gmailNotice, setGmailNotice] = useState("");
+  const [expanded, setExpanded] = useState<ExpandedSection>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [noResults, setNoResults] = useState(false);
+  const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setMounted(true);
     setProfile(loadProfile());
     setGmail(loadGmailConnection());
     // The OAuth callback lands here with ?gmail=connected or ?gmail=error;
-    // show the outcome once, then clean the URL.
+    // show the outcome once, then clean the URL. (It now lands on
+    // /connectors first; this stays for old links.)
     const params = new URLSearchParams(window.location.search);
     const g = params.get("gmail");
     if (g === "connected") setGmailNotice(st("settings.gmailConnectedNote"));
     else if (g === "error") setGmailNotice(st("settings.gmailError"));
     if (g) window.history.replaceState(null, "", window.location.pathname);
+    // Deep links from the chat menu (/settings#voice, /settings#personality)
+    // open that section and land on it.
+    const hash = window.location.hash;
+    if (hash === "#voice" || hash === "#personality") {
+      setExpanded(hash.slice(1) as ExpandedSection);
+      setTimeout(() => {
+        document.querySelector(hash)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Deep links from the chat menu (/settings#voice, /settings#personality)
-  // land on the right section — the page renders after mount, so scroll
-  // once it exists.
+  // Search filters every row by its keywords; groups hide when empty.
+  // While searching, the detail blocks show too, so a match is never
+  // hidden inside a collapsed row.
   useEffect(() => {
-    if (!mounted) return;
-    const hash = window.location.hash;
-    if (!hash) return;
-    const timer = setTimeout(() => {
-      document.querySelector(hash)?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 100);
-    return () => clearTimeout(timer);
-  }, [mounted]);
+    const root = listRef.current;
+    if (!root) return;
+    const q = query.trim().toLowerCase();
+    root.querySelectorAll<HTMLElement>("[data-search]").forEach((el) => {
+      el.hidden = q !== "" && !(el.dataset.search ?? "").includes(q);
+    });
+    let anyVisible = false;
+    root.querySelectorAll<HTMLElement>("[data-search-group]").forEach((group) => {
+      const visible = [...group.querySelectorAll<HTMLElement>("[data-search]")].some(
+        (el) => !el.hidden,
+      );
+      group.hidden = q !== "" && !visible;
+      if (visible) anyVisible = true;
+    });
+    setNoResults(q !== "" && !anyVisible);
+  }, [query]);
 
   if (!mounted || !profile) return <Loading />;
 
@@ -179,187 +217,336 @@ export default function SettingsPage() {
 
   const theme = profile.theme ?? "system";
   const modes: ThemeMode[] = ["light", "dark", "system"];
+  const searching = query.trim() !== "";
+  const voiceName = locale === "hi" ? "ElevenLabs (Samisha)" : "ElevenLabs (Rachel)";
+  const toggleExpanded = (key: Exclude<ExpandedSection, null>) =>
+    setExpanded((v) => (v === key ? null : key));
+
+  const tones: { key: AssistantTone; name: string; text: string }[] = [
+    { key: "warm", name: st("settings.toneWarm"), text: st("settings.toneWarmText") },
+    { key: "playful", name: st("settings.tonePlayful"), text: st("settings.tonePlayfulText") },
+    { key: "calm", name: st("settings.toneCalm"), text: st("settings.toneCalmText") },
+  ];
 
   return (
     <div className="-mx-4 -my-8 min-h-[calc(100dvh-65px)] bg-[#171717] px-4 py-6 text-[#ececec]">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 animate-fade-up">
-        <h1 className="text-center text-xl font-semibold">{st("settings.title")}</h1>
-
-        {/* Who is using Zaara — name from the device, Free because V1 is free-only. */}
-        <div className="flex items-center justify-between rounded-3xl border border-white/10 bg-[#262626] px-4 py-3.5">
-          <span className="min-w-0 truncate text-[16px] font-medium">
-            {profile.name ? profile.name : st("settings.guest")}
-          </span>
-          <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-black">
-            {st("settings.free")}
-          </span>
+      <div ref={listRef} className="mx-auto flex w-full max-w-2xl flex-col gap-5 animate-fade-up">
+        <div className="relative flex items-center justify-center">
+          <Link
+            href="/chat"
+            aria-label="Back to chat"
+            className="absolute left-0 flex h-9 w-9 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+          >
+            <span aria-hidden>←</span>
+          </Link>
+          <h1 className="text-center text-xl font-semibold">{st("settings.title")}</h1>
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((v) => !v);
+              setQuery("");
+            }}
+            aria-label={st("settings.searchSettings")}
+            aria-expanded={searchOpen}
+            className="absolute right-0 flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+          >
+            <span aria-hidden>🔍</span>
+          </button>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <SectionLabel>{st("settings.account")}</SectionLabel>
+        {searchOpen && (
+          <input
+            type="search"
+            autoFocus
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={st("settings.searchSettings")}
+            aria-label={st("settings.searchSettings")}
+            className="w-full rounded-full border border-white/15 bg-[#262626] px-4 py-2.5 text-[15px] text-[#ececec] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
+          />
+        )}
+
+        {noResults && (
+          <p className="py-10 text-center text-sm text-[#9a9a9a]">{st("settings.noSettingsFound")}</p>
+        )}
+
+        {/* Account — who is using Zaara. */}
+        <div data-search-group className="flex flex-col gap-1.5">
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
-            <Row icon="👤" title={st("settings.profile")} href="/profile" />
-            <Row icon="🌐" title={st("settings.languageTitle")} subtitle={st("settings.languageText")}>
-              <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-1" role="group" aria-label={st("settings.languageTitle")}>
-                {(["hi", "en"] as const).map((code) => (
-                  <button
-                    key={code}
-                    type="button"
-                    aria-pressed={locale === code}
-                    onClick={() => setLocale(code)}
-                    className={`rounded-full px-3 py-1 text-sm font-medium transition ${
-                      locale === code ? "bg-[#7448a6] text-white" : "text-[#b4b4b4] hover:text-[#ececec]"
-                    }`}
-                  >
-                    {code === "hi" ? "हिन्दी" : "English"}
-                  </button>
-                ))}
-              </span>
-            </Row>
-            <Row icon="🔒" title={st("settings.privacy")} subtitle={st("settings.privacyText")} />
+            <div data-search="manage account profile name guest">
+              <Row
+                icon="👤"
+                title={st("settings.manageAccount")}
+                subtitle={profile.name ? profile.name : st("settings.guest")}
+                href="/profile"
+              />
+            </div>
+            <div data-search="language hindi english bhasha">
+              <Row icon="🌐" title={st("settings.languageTitle")} subtitle={st("settings.languageText")}>
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-1" role="group" aria-label={st("settings.languageTitle")}>
+                  {(["hi", "en"] as const).map((code) => (
+                    <button
+                      key={code}
+                      type="button"
+                      aria-pressed={locale === code}
+                      onClick={() => setLocale(code)}
+                      className={`rounded-full px-3 py-1 text-sm font-medium transition ${
+                        locale === code ? "bg-[#7448a6] text-white" : "text-[#b4b4b4] hover:text-[#ececec]"
+                      }`}
+                    >
+                      {code === "hi" ? "हिन्दी" : "English"}
+                    </button>
+                  ))}
+                </span>
+              </Row>
+            </div>
           </div>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <SectionLabel>{st("settings.connectedAccounts")}</SectionLabel>
+        {/* Preferences — how Zaara looks, sounds, and talks. */}
+        <div data-search-group className="flex flex-col gap-1.5">
+          <SectionLabel>{st("settings.preferences")}</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
-            <div className="flex items-center gap-3 px-4 py-3.5">
-              <span aria-hidden className="w-6 shrink-0 text-center text-xl">
-                📧
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[16px]">{st("settings.gmailTitle")}</span>
-                <span className="mt-0.5 block truncate text-sm text-[#9a9a9a]">
-                  {gmail
-                    ? `${st("settings.gmailConnectedAs")} ${gmail.email}`
-                    : st("settings.gmailText")}
+            <div data-search="avatar motion face">
+              <Row icon="🖼️" title={st("settings.avatarTitle")} subtitle={st("settings.avatarText")}>
+                <Switch
+                  checked={profile.avatarMotion}
+                  onChange={(v) => update({ avatarMotion: v })}
+                  label={st("settings.avatarMotion")}
+                />
+              </Row>
+            </div>
+            <div data-search="persona manager personality tone warm playful calm" id="personality" className="scroll-mt-20">
+              <button
+                type="button"
+                onClick={() => toggleExpanded("personality")}
+                aria-expanded={expanded === "personality"}
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/5"
+              >
+                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                  💖
                 </span>
-                {gmailNotice && (
-                  <span className="mt-1 block text-sm text-[#b4b4b4]">{gmailNotice}</span>
-                )}
-              </span>
-              {gmail ? (
-                <button
-                  type="button"
-                  onClick={disconnectGmail}
-                  className="shrink-0 rounded-full border border-blush-300 px-3 py-1.5 text-sm font-medium text-blush-300 transition hover:bg-blush-500/10"
-                >
-                  {st("settings.gmailDisconnect")}
-                </button>
-              ) : (
-                <a
-                  href="/api/gmail/auth"
-                  className="shrink-0 rounded-full bg-[#3a83f7] px-3 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
-                >
-                  {st("settings.gmailConnect")}
-                </a>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] text-[#ececec]">{st("settings.personaManager")}</span>
+                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.personalityTitle")}</span>
+                </span>
+                <span aria-hidden className={`shrink-0 text-lg text-[#9a9a9a] transition-transform ${expanded === "personality" ? "rotate-90" : ""}`}>
+                  ›
+                </span>
+              </button>
+              {(expanded === "personality" || searching) && (
+                <div data-search="personality tone warm playful calm" className="border-t border-white/10 px-4 py-3.5">
+                  <p className="text-sm text-[#9a9a9a]">{st("settings.personalityText")}</p>
+                  <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label={st("settings.personalityTitle")}>
+                    {tones.map((option) => {
+                      const selected = (profile.tone ?? "warm") === option.key;
+                      return (
+                        <button
+                          key={option.key}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() => update({ tone: option.key })}
+                          className={`rounded-2xl border px-2.5 py-2.5 text-left transition ${
+                            selected
+                              ? "border-[#3a83f7] bg-[#3a83f7]/15"
+                              : "border-white/10 hover:border-white/25"
+                          }`}
+                        >
+                          <span className={`block text-sm font-medium ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
+                            {option.name}
+                          </span>
+                          <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{option.text}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div data-search="voice elevenlabs rachel samisha speak speed" id="voice" className="scroll-mt-20">
+              <button
+                type="button"
+                onClick={() => toggleExpanded("voice")}
+                aria-expanded={expanded === "voice"}
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/5"
+              >
+                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                  🎙️
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] text-[#ececec]">{st("settings.voiceRow")}</span>
+                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{voiceName}</span>
+                </span>
+                <span aria-hidden className={`shrink-0 text-lg text-[#9a9a9a] transition-transform ${expanded === "voice" ? "rotate-90" : ""}`}>
+                  ›
+                </span>
+              </button>
+              {(expanded === "voice" || searching) && (
+                <div data-search="voice read aloud speed rate" className="border-t border-white/10 px-4 py-3.5">
+                  <div className="flex items-center gap-3">
+                    <span className="min-w-0 flex-1 text-[16px]">{st("settings.voiceAndDictation")}</span>
+                    <Switch
+                      checked={profile.voiceEnabled}
+                      onChange={(v) => update({ voiceEnabled: v })}
+                      label={st("settings.voiceToggle")}
+                    />
+                  </div>
+                  <p className="mt-1 text-sm text-[#9a9a9a]">{st("settings.voiceText")}</p>
+                  <label className="mt-4 block text-sm text-[#b4b4b4]">
+                    {st("settings.voiceRate")}: {profile.voiceRate.toFixed(1)}×
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={1.4}
+                      step={0.1}
+                      value={profile.voiceRate}
+                      onChange={(e) => update({ voiceRate: Number(e.target.value) })}
+                      className="mt-2 w-full accent-[#7448a6]"
+                    />
+                  </label>
+                </div>
+              )}
+            </div>
+            <div data-search="theme light dark system appearance color mode" id="theme" className="scroll-mt-20">
+              <button
+                type="button"
+                onClick={() => toggleExpanded("theme")}
+                aria-expanded={expanded === "theme"}
+                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/5"
+              >
+                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                  🌙
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px] text-[#ececec]">{st("settings.themeRow")}</span>
+                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st(`settings.${theme}`)}</span>
+                </span>
+                <span aria-hidden className={`shrink-0 text-lg text-[#9a9a9a] transition-transform ${expanded === "theme" ? "rotate-90" : ""}`}>
+                  ›
+                </span>
+              </button>
+              {(expanded === "theme" || searching) && (
+                <div data-search="theme light dark system color mode" className="border-t border-white/10 px-4 py-4">
+                  <div className="grid grid-cols-3 gap-3">
+                    {modes.map((mode) => (
+                      <button
+                        key={mode}
+                        type="button"
+                        aria-pressed={theme === mode}
+                        onClick={() => update({ theme: mode })}
+                        className={`rounded-2xl p-1 transition ${
+                          theme === mode ? "ring-2 ring-[#3a83f7]" : "ring-1 ring-white/10 hover:ring-white/25"
+                        }`}
+                      >
+                        <ModePreview mode={mode} />
+                        <span
+                          className={`mt-2 block pb-1 text-center text-sm ${
+                            theme === mode ? "font-medium text-[#6ea8ff]" : "text-[#b4b4b4]"
+                          }`}
+                        >
+                          {st(`settings.${mode}`)}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
             </div>
           </div>
         </div>
 
-        <div className="flex flex-col gap-1.5">
-          <SectionLabel>{st("settings.app")}</SectionLabel>
+        {/* Connectors — only Gmail truly connects today; the rest are
+            honest "Coming soon" rows that open the Connectors page. */}
+        <div data-search-group className="flex flex-col gap-1.5">
+          <SectionLabel>{st("settings.connectors")}</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
-            <Row icon="✨" title={st("settings.capabilities")} href="/about" />
-            <div id="voice" className="scroll-mt-20 px-4 py-3.5">
-              <div className="flex items-center gap-3">
-                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
-                  🎙️
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[16px]">{st("settings.voiceAndDictation")}</span>
-                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.voiceText")}</span>
-                </span>
-                <Switch
-                  checked={profile.voiceEnabled}
-                  onChange={(v) => update({ voiceEnabled: v })}
-                  label={st("settings.voiceToggle")}
-                />
-              </div>
-              <label className="mt-4 block text-sm text-[#b4b4b4]">
-                {st("settings.voiceRate")}: {profile.voiceRate.toFixed(1)}×
-                <input
-                  type="range"
-                  min={0.6}
-                  max={1.4}
-                  step={0.1}
-                  value={profile.voiceRate}
-                  onChange={(e) => update({ voiceRate: Number(e.target.value) })}
-                  className="mt-2 w-full accent-[#7448a6]"
-                />
-              </label>
+            <div data-search="connectors gmail youtube google workspace github telegram whatsapp webhooks">
+              <Row icon="🔌" title={st("settings.connectors")} subtitle={st("settings.connectorsRowText")} href="/connectors" />
             </div>
-            <div id="personality" className="scroll-mt-20 px-4 py-3.5">
-              <div className="flex items-center gap-3">
-                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
-                  💖
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[16px]">{st("settings.personalityTitle")}</span>
-                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.personalityText")}</span>
-                </span>
-              </div>
-              <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label={st("settings.personalityTitle")}>
-                {(
-                  [
-                    { key: "warm", name: st("settings.toneWarm"), text: st("settings.toneWarmText") },
-                    { key: "playful", name: st("settings.tonePlayful"), text: st("settings.tonePlayfulText") },
-                    { key: "calm", name: st("settings.toneCalm"), text: st("settings.toneCalmText") },
-                  ] as const
-                ).map((option) => {
-                  const selected = (profile.tone ?? "warm") === option.key;
-                  return (
-                    <button
-                      key={option.key}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => update({ tone: option.key })}
-                      className={`rounded-2xl border px-2.5 py-2.5 text-left transition ${
-                        selected
-                          ? "border-[#3a83f7] bg-[#3a83f7]/15"
-                          : "border-white/10 hover:border-white/25"
-                      }`}
-                    >
-                      <span className={`block text-sm font-medium ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
-                        {option.name}
-                      </span>
-                      <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{option.text}</span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div data-search="google workspace gmail email calendar connected">
+              <Row icon="📧" title={st("settings.googleWorkspaceGmail")} subtitle={st("settings.googleWorkspaceGmailText")} href="/connectors">
+                {gmail ? (
+                  <Badge tone="green">● {st("settings.connected")}</Badge>
+                ) : (
+                  <Badge tone="gray">{st("settings.notConnected")}</Badge>
+                )}
+              </Row>
             </div>
-            <Row icon="🖼️" title={st("settings.avatarTitle")} subtitle={st("settings.avatarText")}>
-              <Switch
-                checked={profile.avatarMotion}
-                onChange={(v) => update({ avatarMotion: v })}
-                label={st("settings.avatarMotion")}
-              />
-            </Row>
-            <div className="flex items-center gap-3 px-4 py-3.5">
-              <span aria-hidden className="w-6 shrink-0 text-center text-xl">
-                🗑️
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block text-[16px]">{st("settings.memoryTitle")}</span>
-                <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.memoryText")}</span>
-                {notice && <span className="mt-1 block text-sm text-[#b4b4b4]">{notice}</span>}
-              </span>
+            <div data-search="youtube videos playlists watch history">
+              <Row icon="▶️" title={st("settings.youtubeRow")} subtitle={st("settings.youtubeRowText")} href="/connectors">
+                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+              </Row>
+            </div>
+            <div data-search="github code pull requests repos">
+              <Row icon="🐙" title={st("settings.githubRow")} subtitle={st("settings.githubRowText")} href="/connectors">
+                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+              </Row>
+            </div>
+            <div data-search="telegram whatsapp messages alerts">
+              <Row icon="💬" title={st("settings.telegramWhatsapp")} subtitle={st("settings.telegramWhatsappText")} href="/connectors">
+                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+              </Row>
+            </div>
+            <div data-search="custom tools webhooks zapier api">
+              <Row icon="🧩" title={st("settings.customTools")} href="/connectors">
+                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+              </Row>
+            </div>
+          </div>
+          {gmailNotice && (
+            <p role="status" className="px-2 text-sm text-[#b4b4b4]">
+              {gmailNotice}
+            </p>
+          )}
+          {gmail && (
+            <div className="px-2">
               <button
                 type="button"
-                onClick={clearChats}
-                className="shrink-0 rounded-full border border-blush-300 px-3 py-1.5 text-sm font-medium text-blush-300 transition hover:bg-blush-500/10"
+                onClick={disconnectGmail}
+                className="text-sm font-medium text-blush-300 transition hover:text-blush-400"
               >
-                {st("settings.clearChat")}
+                {st("settings.gmailDisconnect")} ({gmail.email})
               </button>
+            </div>
+          )}
+        </div>
+
+        {/* Data & privacy — everything stays on this device. */}
+        <div data-search-group className="flex flex-col gap-1.5">
+          <SectionLabel>{st("settings.dataPrivacy")}</SectionLabel>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            <div data-search="memory clear chats delete">
+              <div className="flex items-center gap-3 px-4 py-3.5">
+                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                  🗑️
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px]">{st("settings.memoryTitle")}</span>
+                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.memoryText")}</span>
+                  {notice && <span className="mt-1 block text-sm text-[#b4b4b4]">{notice}</span>}
+                </span>
+                <button
+                  type="button"
+                  onClick={clearChats}
+                  className="shrink-0 rounded-full border border-blush-300 px-3 py-1.5 text-sm font-medium text-blush-300 transition hover:bg-blush-500/10"
+                >
+                  {st("settings.clearChat")}
+                </button>
+              </div>
+            </div>
+            <div data-search="chat history past chats">
+              <Row icon="🕐" title={st("settings.chatHistory")} href="/chat" />
+            </div>
+            <div data-search="privacy name chats device only">
+              <Row icon="🔒" title={st("settings.privacy")} subtitle={st("settings.privacyText")} />
             </div>
           </div>
         </div>
 
-        <div className="flex flex-col gap-1.5">
+        {/* Appearance — light, dark, or system. */}
+        <div data-search-group id="appearance" className="flex flex-col gap-1.5 scroll-mt-20">
           <SectionLabel>{st("settings.appearance")}</SectionLabel>
-          <div className="rounded-3xl bg-[#262626] px-4 py-4">
+          <div data-search="appearance theme light dark system color mode" className="rounded-3xl bg-[#262626] px-4 py-4">
             <div className="flex items-center gap-3">
               <span aria-hidden className="w-6 shrink-0 text-center text-xl">
                 🌙
@@ -387,6 +574,22 @@ export default function SettingsPage() {
                   </span>
                 </button>
               ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Get support. */}
+        <div data-search-group className="flex flex-col gap-1.5">
+          <SectionLabel>{st("settings.getSupport")}</SectionLabel>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            <div data-search="help support">
+              <Row icon="❓" title={st("nav.help")} href="/help" />
+            </div>
+            <div data-search="report problem issue bug feedback">
+              <Row icon="⚑" title={st("settings.reportProblem")} href="/help" />
+            </div>
+            <div data-search="about zaara">
+              <Row icon="ℹ️" title={st("nav.about")} href="/about" />
             </div>
           </div>
         </div>

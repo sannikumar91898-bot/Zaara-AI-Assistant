@@ -10,13 +10,14 @@ export const dynamic = "force-dynamic";
  * Verifies the state cookie, exchanges the one-time code for tokens
  * server-side, then hands the tokens to the USER's own browser: a tiny
  * HTML page saves them in localStorage and replaces the URL with
- * /settings at once. Tokens are never logged, never written to a file,
- * and never sent anywhere except the browser that just consented.
- * Any failure redirects to /settings?gmail=error (no crash, no details
+ * /connectors at once, where the Connected state shows. Tokens are never
+ * logged, never written to a file, and never sent anywhere except the
+ * browser that just consented.
+ * Any failure redirects to /connectors?gmail=error (no crash, no details
  * leaked).
  */
 export async function GET(req: NextRequest) {
-  const fail = () => NextResponse.redirect(new URL("/settings?gmail=error", req.url));
+  const fail = () => NextResponse.redirect(new URL("/connectors?gmail=error", req.url));
   const code = req.nextUrl.searchParams.get("code");
   const state = req.nextUrl.searchParams.get("state");
   if (req.nextUrl.searchParams.get("error") || !code || !state) return fail();
@@ -39,7 +40,7 @@ export async function GET(req: NextRequest) {
   const payload = JSON.stringify(connection).replace(/</g, "\\u003c");
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Connecting Gmail…</title></head><body><script>
     try { localStorage.setItem(${JSON.stringify(GMAIL_STORAGE_KEY)}, ${payload}); } catch (e) {}
-    location.replace("/settings?gmail=connected");
+    location.replace("/connectors?gmail=connected");
   </script><p>Connecting Gmail…</p></body></html>`;
   const res = new NextResponse(html, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
