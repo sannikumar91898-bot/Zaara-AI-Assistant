@@ -1095,71 +1095,104 @@ export default function ChatBox() {
               </div>
             )}
           </div>
-          {/* Self-view: the user's own front-camera feed, small in the
-              corner like a video call. Only when they turned it on. */}
+          {/* Vision camera feed — the stream runs so Zaara can see the user,
+              but the user NEVER sees their own face: no mirror, no
+              video-call look. The video stays mounted and playing at 1px
+              with opacity-0 (never display:none, never unmounted), so
+              captureVisionFrame() keeps working. Only when the camera is on. */}
           {cameraOn && cameraStream && (
-            <div className="absolute bottom-36 right-4 z-10 h-32 w-24 overflow-hidden rounded-2xl ring-2 ring-white/30" aria-label={ce("chat.camera")}>
-              <video ref={cameraVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
-            </div>
+            <video
+              ref={cameraVideoRef}
+              autoPlay
+              muted
+              playsInline
+              aria-hidden
+              tabIndex={-1}
+              className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
+            />
           )}
-          <div className="flex items-start justify-center gap-6">
-            <div className="flex flex-col items-center gap-1.5">
+          {/* Call controls — premium video-call style: an active control is
+              a solid white circle, an off/muted one is dark glass with a
+              red slash, End call is red. Same handlers, labels and aria
+              as before; only the look changed. */}
+          <div className="flex items-start justify-center gap-4 sm:gap-5">
+            <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
                 onClick={toggleSpeaker}
                 aria-label={speakerOn ? ce("chat.speakerOff") : ce("chat.speakerOn")}
                 aria-pressed={speakerOn}
                 title={speakerOn ? ce("chat.speakerOff") : ce("chat.speakerOn")}
-                className={`flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
-                  speakerOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
+                className={`relative flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${
+                  speakerOn
+                    ? "bg-white text-neutral-900 shadow-lg shadow-black/40"
+                    : "bg-white/10 text-white/85 ring-1 ring-white/15 hover:bg-white/15"
                 }`}
               >
-                <span aria-hidden>{speakerOn ? "🔊" : "🔇"}</span>
+                <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M11 5 6.5 9H3v6h3.5L11 19V5Z" fill="currentColor" stroke="none" />
+                  <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                  <path d="M18 6a8.5 8.5 0 0 1 0 12" />
+                </svg>
+                {!speakerOn && <span aria-hidden className="absolute h-0.5 w-8 rotate-45 rounded bg-red-500" />}
               </button>
-              <span className="text-xs text-[#b4b4b4]">{ce("chat.speaker")}</span>
+              <span className="text-xs text-white/60">{ce("chat.speaker")}</span>
             </div>
-            <div className="flex flex-col items-center gap-1.5">
+            <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
                 onClick={toggleMicMuted}
                 aria-label={micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.micUnmute") : ce("chat.micMute")}
                 aria-pressed={!micMuted}
                 title={micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.micUnmute") : ce("chat.micMute")}
-                className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
-                  micUnavailable || micMuted ? "bg-white/5 text-[#b4b4b4] hover:bg-white/10" : "bg-white/10 text-[#ececec] hover:bg-white/20"
+                className={`relative flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${
+                  micUnavailable || micMuted
+                    ? "bg-white/10 text-white/85 ring-1 ring-white/15 hover:bg-white/15"
+                    : "bg-white text-neutral-900 shadow-lg shadow-black/40"
                 }`}
               >
-                <span aria-hidden>🎙️</span>
-                {(micMuted || micUnavailable) && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
+                <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5 11a7 7 0 0 0 14 0" />
+                  <path d="M12 18v3" />
+                </svg>
+                {(micMuted || micUnavailable) && <span aria-hidden className="absolute h-0.5 w-8 rotate-45 rounded bg-red-500" />}
               </button>
-              <span className="text-xs text-[#b4b4b4]">{micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.muted") : ce("chat.mic")}</span>
+              <span className="text-xs text-white/60">{micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.muted") : ce("chat.mic")}</span>
             </div>
-            <div className="flex flex-col items-center gap-1.5">
+            <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
                 onClick={() => void toggleCamera()}
                 aria-label={cameraOn ? ce("chat.cameraOff") : ce("chat.cameraOn")}
                 aria-pressed={cameraOn}
                 title={cameraOn ? ce("chat.cameraOff") : ce("chat.cameraOn")}
-                className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
-                  cameraOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
+                className={`relative flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${
+                  cameraOn
+                    ? "bg-white text-neutral-900 shadow-lg shadow-black/40"
+                    : "bg-white/10 text-white/85 ring-1 ring-white/15 hover:bg-white/15"
                 }`}
               >
-                <span aria-hidden>📷</span>
-                {!cameraOn && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
+                <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2.5" y="7" width="13" height="10" rx="2.5" />
+                  <path d="m15.5 10.5 6-3.5v10l-6-3.5" />
+                </svg>
+                {!cameraOn && <span aria-hidden className="absolute h-0.5 w-8 rotate-45 rounded bg-red-500" />}
               </button>
-              <span className="text-xs text-[#b4b4b4]">{cameraOn ? ce("chat.cameraLive") : ce("chat.camera")}</span>
+              <span className="text-xs text-white/60">{cameraOn ? ce("chat.cameraLive") : ce("chat.camera")}</span>
             </div>
-            <div className="flex flex-col items-center gap-1.5">
+            <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
                 onClick={() => endCall()}
                 aria-label={ce("chat.endCall")}
-                className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500 text-xl text-white transition hover:bg-red-400"
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-white shadow-lg shadow-red-900/40 transition hover:bg-red-400 active:scale-95"
               >
-                <span aria-hidden>✕</span>
+                <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="rotate-[135deg]">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
+                </svg>
               </button>
-              <span className="text-xs text-[#b4b4b4]">{ce("chat.endCall")}</span>
+              <span className="text-xs text-white/60">{ce("chat.endCall")}</span>
             </div>
           </div>
           {cameraDenied && (
@@ -1167,13 +1200,17 @@ export default function ChatBox() {
               {ce("chat.cameraDenied")}
             </p>
           )}
-          <div className="flex justify-center pb-8 pt-6">
+          <div className="flex justify-center pb-8 pt-5">
             <button
               type="button"
               onClick={() => endCall()}
-              className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2.5 text-sm font-medium text-[#ececec] transition hover:bg-white/20"
+              className="flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-medium text-[#ececec] ring-1 ring-white/15 transition hover:bg-white/15 active:scale-95"
             >
-              <span aria-hidden>⌨️</span> {ce("chat.backToTyping")}
+              <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <rect x="2.5" y="6" width="19" height="12" rx="2" />
+                <path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" />
+              </svg>
+              {ce("chat.backToTyping")}
             </button>
           </div>
         </div>
