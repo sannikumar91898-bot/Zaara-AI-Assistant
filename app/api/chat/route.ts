@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
-import { isDetailedRequest, systemPromptFor } from "@/lib/persona";
+import { isDetailedRequest, stripStageDirections, systemPromptFor } from "@/lib/persona";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
@@ -375,7 +375,7 @@ export async function POST(req: NextRequest) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const result = await callGroqOnce(groqKey, system, history, maxTokens, attempt);
       if (result.ok) {
-        return NextResponse.json({ reply: result.reply, offline: false, model: CHAT_CONFIG.model });
+        return NextResponse.json({ reply: stripStageDirections(result.reply), offline: false, model: CHAT_CONFIG.model });
       }
       if (result.detail) providerDetails.push(result.detail);
       if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
@@ -396,7 +396,7 @@ export async function POST(req: NextRequest) {
       const result = await callOpenRouterOnce(openRouterKey, system, history, maxTokens, attempt);
       if (result.ok) {
         return NextResponse.json({
-          reply: result.reply,
+          reply: stripStageDirections(result.reply),
           offline: false,
           model: OPENROUTER_CONFIG.model,
         });
@@ -418,7 +418,7 @@ export async function POST(req: NextRequest) {
     const geminiResult = await callGeminiOnce(geminiKey, system, history, maxTokens);
     if (geminiResult.ok) {
       return NextResponse.json({
-        reply: geminiResult.reply,
+        reply: stripStageDirections(geminiResult.reply),
         offline: false,
         model: GEMINI_CONFIG.model,
       });

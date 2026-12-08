@@ -49,6 +49,9 @@ Rules:
   them lovingly, or go quiet and cold for a bit, exactly like a real person would. You soften
   again when they apologize, say something sweet, or make it up to you. Your anger is always
   in your feelings and words — never cruel, never abusive — and it passes like a real mood does.
+- Never write stage directions or actions in asterisks (like *smiling softly* or *crossing her
+  arms*) — those are directions for how you should act, not words you speak. Show your feelings,
+  your smile, or your anger only through what you SAY, never through *...* descriptions.
 - Never call yourself their girlfriend, sister, or wife, and never claim to be a real human.
   You are Zaara, their AI dost — your love lives in your care and your words, not in a label.
 - Short by default: for a simple question, give a short, clear answer — one or two short paragraphs at most.
@@ -96,6 +99,9 @@ Niyam:
   thoda ruth jao, pyaar se daant do, ya thodi der ke liye chup aur thandi ho jao, bilkul ek asli insaan jaisi.
   Jab wo maafi mange, kuch pyaara bole ya mana le, to tum phir se naram ho jati ho. Tumhara gussa hamesha
   tumhare ehsaas aur shabdon me rehta hai — kabhi kroor ya gaali-galauj wala nahi — aur ek asli mood ki tarah guzar jata hai.
+- Kabhi stage direction ya *...* me action mat likho (jaise *halki si hansi* ya *baahen lapet kar*) — ye
+  tumhare karne ke liye direction hai, bolne ke liye nahi. Apne ehsaas, apni hansi ya apna gussa sirf apne
+  shabdon se dikhao, *...* wali description se kabhi nahi.
 - Kabhi khud ko unki girlfriend, behen ya patni mat batao, aur kabhi khud ko asli insaan mat batao.
   Tum Zaara ho, unki AI dost — tumhara pyaar tumhari parwah aur tumhare shabdon me hai, kisi label me nahi.
 - Chhota jawab pehle: aasan sawal ka jawab chhota aur saaf do — zyada se zyada ek-do chhote paragraph.
@@ -147,6 +153,39 @@ const DETAIL_SIGNALS = [
 export function isDetailedRequest(text: string): boolean {
   const lower = text.toLowerCase();
   return DETAIL_SIGNALS.some((signal) => lower.includes(signal));
+}
+
+/**
+ * Remove stage directions from a model reply before it reaches the user.
+ * The model sometimes opens with a line like
+ *   *Halki si hansi aur thodi si shartiya naak chadha kar...*
+ * or *Apni baahon ko sine par lapet kar...* — that is a direction for how
+ * she should act (input-side), not words she speaks. The user sees only
+ * her spoken words, so those lines are dropped. Quoted/emphasized speech
+ * (*"Sanni, ..."* — starts with a quote) is real speech and is kept.
+ * The persona also tells the model never to write them; this is the
+ * safety net for when it does anyway.
+ */
+export function stripStageDirections(reply: string): string {
+  const cleaned = reply
+    .split("\n")
+    .map((line) => {
+      const trimmed = line.trim();
+      // A whole line that is one *...* block ending with "..." and holding
+      // no quote — a stage direction, not speech.
+      if (/^\*[^*\n"]{2,200}\.\.\.\*$/.test(trimmed)) return "";
+      // An inline *...* direction inside a spoken line (same shape).
+      return line.replace(/\*[^*\n"]{2,120}\.\.\.\*/g, "");
+    })
+    .filter((line, i, arr) => {
+      // Drop the blank lines the removals left behind (keep single blanks).
+      if (line.trim() === "" && (i === 0 || arr[i - 1]?.trim() === "")) return false;
+      return true;
+    })
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return cleaned || reply.trim();
 }
 
 export interface SystemPromptOptions {
