@@ -129,7 +129,7 @@ function ModePreview({ mode }: { mode: ThemeMode }) {
   );
 }
 
-type ExpandedSection = "personality" | "voice" | "theme" | null;
+type ExpandedSection = "personality" | "voice" | null;
 
 export default function SettingsPage() {
   const { locale, setLocale } = useLanguage();
@@ -404,51 +404,6 @@ export default function SettingsPage() {
                       className="mt-2 w-full accent-[#7448a6]"
                     />
                   </label>
-                </div>
-              )}
-            </div>
-            <div data-search="theme light dark system appearance color mode" id="theme" className="scroll-mt-20">
-              <button
-                type="button"
-                onClick={() => toggleExpanded("theme")}
-                aria-expanded={expanded === "theme"}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/5"
-              >
-                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
-                  🌙
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block text-[16px] text-[#ececec]">{st("settings.themeRow")}</span>
-                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st(`settings.${theme}`)}</span>
-                </span>
-                <span aria-hidden className={`shrink-0 text-lg text-[#9a9a9a] transition-transform ${expanded === "theme" ? "rotate-90" : ""}`}>
-                  ›
-                </span>
-              </button>
-              {(expanded === "theme" || searching) && (
-                <div data-search="theme light dark system color mode" className="border-t border-white/10 px-4 py-4">
-                  <div className="grid grid-cols-3 gap-3">
-                    {modes.map((mode) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        aria-pressed={theme === mode}
-                        onClick={() => update({ theme: mode })}
-                        className={`rounded-2xl p-1 transition ${
-                          theme === mode ? "ring-2 ring-[#3a83f7]" : "ring-1 ring-white/10 hover:ring-white/25"
-                        }`}
-                      >
-                        <ModePreview mode={mode} />
-                        <span
-                          className={`mt-2 block pb-1 text-center text-sm ${
-                            theme === mode ? "font-medium text-[#6ea8ff]" : "text-[#b4b4b4]"
-                          }`}
-                        >
-                          {st(`settings.${mode}`)}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
                 </div>
               )}
             </div>
