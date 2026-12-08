@@ -86,7 +86,9 @@
     "cameraLive": "Camera on",
     "cameraOff": "Turn camera off",
     "cameraOn": "Turn camera on",
-    "callDuration": "Call duration"
+    "callDuration": "Call duration",
+    "gmailConfirmTitle": "Confirm before sending:",
+    "gmailSendIt": "Send it"
   },
   "common": {
     "back": "Back",
@@ -226,6 +228,15 @@
     "colorMode": "Color mode",
     "light": "Light",
     "dark": "Dark",
-    "system": "System"
+    "system": "System",
+    "connectedAccounts": "Connected accounts",
+    "gmailTitle": "Gmail",
+    "gmailText": "Connect your Google account to read and send email in Zaara.",
+    "gmailConnect": "Connect",
+    "gmailConnectedAs": "Connected as",
+    "gmailConnectedNote": "Gmail connected on this device.",
+    "gmailDisconnect": "Disconnect",
+    "gmailDisconnected": "Gmail disconnected from this device.",
+    "gmailError": "Gmail could not be connected. Please try again."
   }
 }

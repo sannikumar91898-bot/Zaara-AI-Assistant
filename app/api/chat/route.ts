@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { CHAT_CONFIG, GEMINI_CONFIG } from "@/lib/config";
 import { isDetailedRequest, systemPromptFor } from "@/lib/persona";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
+import { handleGmailChat } from "@/lib/gmail-actions";
+import type { GmailPendingSend } from "@/lib/gmail";
 import { looksLikeHindi } from "@/lib/utils";
 import hi from "@/locales/hi.json";
 import en from "@/locales/en.json";
@@ -26,6 +28,10 @@ interface ChatRequestBody {
   locale?: "hi" | "en";
   name?: string;
   detailed?: boolean;
+  /** The user's own Gmail access token (from their device), if connected. */
+  gmailToken?: string;
+  /** A send draft the user already confirmed ("haan, bhej do"). */
+  gmailConfirmedSend?: GmailPendingSend;
 }
 
 function offlineReply(locale: "hi" | "en"): string {
@@ -239,6 +245,26 @@ export async function POST(req: NextRequest) {
     }
     if (check.needsSupport) {
       return NextResponse.json({ reply: supportReply(locale), offline: true });
+    }
+  }
+
+  // Voice-first Gmail: "mere naye email dikhao" reads the inbox, "mail
+  // bhejo" drafts and asks "Bhej dun?" — sending only happens after an
+  // explicit yes. No token means an honest "not connected" reply, never
+  // a fake inbox or a fake "sent". Runs before the AI providers, so
+  // Gmail works even when no chat key is set.
+  if (lastUser) {
+    const gmailResult = await handleGmailChat(lastUser.content, locale, {
+      token: body.gmailToken,
+      confirmedSend: body.gmailConfirmedSend,
+    });
+    if (gmailResult) {
+      return NextResponse.json({
+        reply: gmailResult.reply,
+        offline: false,
+        model: "gmail",
+        ...(gmailResult.pendingAction ? { pendingAction: gmailResult.pendingAction } : {}),
+      });
     }
   }
 

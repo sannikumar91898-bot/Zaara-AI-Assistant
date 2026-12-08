@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatRole, Locale } from "@/lib/types";
+import type { GmailPendingSend } from "@/lib/gmail";
 import { newId, titleFromText } from "@/lib/utils";
 import { greetingFor, isDetailedRequest } from "@/lib/persona";
 
@@ -43,11 +44,17 @@ export interface SendChatOptions {
   name?: string;
   /** When aborted, the in-flight request is cancelled for real. */
   signal?: AbortSignal;
+  /** The user's own Gmail access token, when Gmail is connected. */
+  gmailToken?: string;
+  /** A send draft the user already confirmed ("haan, bhej do"). */
+  gmailConfirmedSend?: GmailPendingSend;
 }
 
 export interface SendChatResult {
   reply: string;
   offline: boolean;
+  /** A send draft awaiting the user's explicit confirmation, if any. */
+  pendingAction?: GmailPendingSend;
 }
 
 /**
@@ -56,7 +63,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, signal }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -65,7 +72,14 @@ export async function sendChat({ messages, locale, name, signal }: SendChatOptio
     res = await fetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: toApiTurns(messages), locale, name, detailed }),
+      body: JSON.stringify({
+        messages: toApiTurns(messages),
+        locale,
+        name,
+        detailed,
+        ...(gmailToken ? { gmailToken } : {}),
+        ...(gmailConfirmedSend ? { gmailConfirmedSend } : {}),
+      }),
       signal,
     });
   } catch (error) {
@@ -78,9 +92,9 @@ export async function sendChat({ messages, locale, name, signal }: SendChatOptio
     return { reply: networkErrorReply(locale), offline: true };
   }
 
-  let data: { reply?: string; offline?: boolean };
+  let data: { reply?: string; offline?: boolean; pendingAction?: GmailPendingSend };
   try {
-    data = (await res.json()) as { reply?: string; offline?: boolean };
+    data = (await res.json()) as { reply?: string; offline?: boolean; pendingAction?: GmailPendingSend };
   } catch {
     return { reply: networkErrorReply(locale), offline: true };
   }
@@ -88,6 +102,7 @@ export async function sendChat({ messages, locale, name, signal }: SendChatOptio
   return {
     reply: data.reply ?? networkErrorReply(locale),
     offline: Boolean(data.offline),
+    ...(data.pendingAction ? { pendingAction: data.pendingAction } : {}),
   };
 }
 

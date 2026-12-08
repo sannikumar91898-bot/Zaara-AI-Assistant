@@ -86,7 +86,9 @@
     "cameraLive": "Camera chalu hai",
     "cameraOff": "Camera band karein",
     "cameraOn": "Camera chalu karein",
-    "callDuration": "Call ki avadhi"
+    "callDuration": "Call ki avadhi",
+    "gmailConfirmTitle": "Mail bhejne se pehle confirm karein:",
+    "gmailSendIt": "Bhej do"
   },
   "common": {
     "back": "Wapas",
@@ -226,6 +228,15 @@
     "colorMode": "रंग मोड",
     "light": "हल्का",
     "dark": "गहरा",
-    "system": "सिस्टम"
+    "system": "सिस्टम",
+    "connectedAccounts": "जुड़े हुए अकाउंट",
+    "gmailTitle": "Gmail",
+    "gmailText": "Zaara में ईमेल पढ़ने और भेजने के लिए अपना Google अकाउंट जोड़ें।",
+    "gmailConnect": "जोड़ें",
+    "gmailConnectedAs": "इससे जुड़ा है",
+    "gmailConnectedNote": "Gmail इस डिवाइस पर जुड़ गया।",
+    "gmailDisconnect": "हटाएँ",
+    "gmailDisconnected": "Gmail इस डिवाइस से हटा दिया गया।",
+    "gmailError": "Gmail नहीं जुड़ पाया। कृपया फिर कोशिश करें।"
   }
 }

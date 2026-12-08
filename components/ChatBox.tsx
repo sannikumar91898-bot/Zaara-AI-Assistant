@@ -12,6 +12,9 @@ import Loading from "@/components/Loading";
 import { makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
 import { loadActiveSession, loadProfile, saveActiveSessionId } from "@/lib/memory";
+import { loadGmailConnection } from "@/lib/gmail";
+import type { GmailPendingSend } from "@/lib/gmail";
+import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { checkMicrophone, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
@@ -51,6 +54,10 @@ export default function ChatBox() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
+  // A Gmail send draft awaiting the user's explicit confirmation
+  // ("Bhej dun?") — nothing is sent until they say yes (voice) or tap
+  // "Bhej do". Reading the inbox needs no confirmation.
+  const [pendingGmailSend, setPendingGmailSend] = useState<GmailPendingSend | null>(null);
   // Call mode: a continuous voice conversation — listen, send the
   // transcript through the same send() path, speak the reply aloud,
   // then listen again until the user ends the call.
@@ -216,7 +223,7 @@ export default function ChatBox() {
 
   /** Fetch Zaara's reply for the given messages and append it. */
   const fetchReply = useCallback(
-    async (baseMessages: ChatMessage[]) => {
+    async (baseMessages: ChatMessage[], opts?: { confirmedSend?: GmailPendingSend }) => {
       if (!session) return;
       // A new reply cancels any older in-flight one.
       abortRef.current?.abort();
@@ -230,6 +237,10 @@ export default function ChatBox() {
           locale,
           name: profile?.name || undefined,
           signal: controller.signal,
+          // The user's own Gmail token travels with the chat request, so
+          // a spoken "mere naye email dikhao" can actually read the inbox.
+          gmailToken: loadGmailConnection()?.accessToken,
+          gmailConfirmedSend: opts?.confirmedSend,
         });
         const assistantMessage = makeAssistantMessage(result.reply);
         const nextMessages = [...baseMessages, assistantMessage];
@@ -238,6 +249,9 @@ export default function ChatBox() {
           messages: nextMessages,
           title: sessionTitle(nextMessages),
         });
+        // A send draft is now awaiting confirmation — the "Bhej dun?"
+        // bar shows above the composer until the user says yes or no.
+        setPendingGmailSend(result.pendingAction ?? null);
         if (!result.offline) speakReply(result.reply);
         // The avatar presents the reply — "bol rahi hai" with glow and
         // waveform — even when the device has no voice for it.
@@ -302,9 +316,30 @@ export default function ChatBox() {
         return;
       }
 
+      // A Gmail send is awaiting confirmation ("Bhej dun?").
+      // Voice ("haan, bhej do") and the tap buttons above the composer
+      // both land here — never voice-only, never tap-only.
+      if (pendingGmailSend) {
+        if (isGmailAffirmation(text)) {
+          const confirmed = pendingGmailSend;
+          setPendingGmailSend(null);
+          await fetchReply(withUser.messages, { confirmedSend: confirmed });
+          return;
+        }
+        if (isGmailRefusal(text)) {
+          setPendingGmailSend(null);
+          const reply = gmailCancelledReply(locale);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+        // A new topic — the stale draft is dropped, never sent.
+        setPendingGmailSend(null);
+      }
+
       await fetchReply(withUser.messages);
     },
-    [clearSpeakVisual, fetchReply, locale, persist, session, showSpeakingFor, thinking],
+    [clearSpeakVisual, fetchReply, locale, pendingGmailSend, persist, session, showSpeakingFor, thinking],
   );
 
   // The call loop calls send() from recognition callbacks, which must
@@ -1027,6 +1062,31 @@ export default function ChatBox() {
                   {t("common.tryAgain")}
                 </button>
               )}
+            </div>
+          )}
+
+          {pendingGmailSend && (
+            <div className="mb-2 rounded-2xl border border-white/10 bg-[#2f2f2f] px-4 py-3 text-sm text-[#ececec]">
+              <p className="font-medium">{t("chat.gmailConfirmTitle")}</p>
+              <p className="mt-1 truncate text-[#b4b4b4]">
+                To: {pendingGmailSend.to} · {pendingGmailSend.subject}
+              </p>
+              <div className="mt-3 flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => void send(locale === "hi" ? "Haan, bhej do" : "Yes, send it")}
+                  className="rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                >
+                  {t("chat.gmailSendIt")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void send(locale === "hi" ? "Nahi, mat bhejo" : "No, don't send it")}
+                  className="rounded-full border border-white/20 px-4 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+                >
+                  {t("common.cancel")}
+                </button>
+              </div>
             </div>
           )}
 

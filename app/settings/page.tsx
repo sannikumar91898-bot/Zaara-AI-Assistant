@@ -5,6 +5,7 @@ import Link from "next/link";
 import Loading from "@/components/Loading";
 import { deleteAllSessions } from "@/lib/db/chat";
 import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
+import { clearGmailConnection, loadGmailConnection, type GmailConnection } from "@/lib/gmail";
 import { translate, useLanguage } from "@/lib/i18n";
 import { applyTheme } from "@/lib/theme";
 import type { ThemeMode, UserProfile } from "@/lib/types";
@@ -124,10 +125,22 @@ export default function SettingsPage() {
   const [mounted, setMounted] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [notice, setNotice] = useState("");
+  // Gmail: the user's own connected account (tokens live on this device
+  // only — the site owner never sees them). Loaded from localStorage.
+  const [gmail, setGmail] = useState<GmailConnection | null>(null);
+  const [gmailNotice, setGmailNotice] = useState("");
 
   useEffect(() => {
     setMounted(true);
     setProfile(loadProfile());
+    setGmail(loadGmailConnection());
+    // The OAuth callback lands here with ?gmail=connected or ?gmail=error;
+    // show the outcome once, then clean the URL.
+    const params = new URLSearchParams(window.location.search);
+    const g = params.get("gmail");
+    if (g === "connected") setGmailNotice(st("settings.gmailConnectedNote"));
+    else if (g === "error") setGmailNotice(st("settings.gmailError"));
+    if (g) window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
   if (!mounted || !profile) return <Loading />;
@@ -143,6 +156,12 @@ export default function SettingsPage() {
     deleteAllSessions();
     clearAllMemory();
     setNotice(st("settings.cleared"));
+  };
+
+  const disconnectGmail = () => {
+    clearGmailConnection();
+    setGmail(null);
+    setGmailNotice(st("settings.gmailDisconnected"));
   };
 
   const theme = profile.theme ?? "system";
@@ -185,6 +204,44 @@ export default function SettingsPage() {
               </span>
             </Row>
             <Row icon="🔒" title={st("settings.privacy")} subtitle={st("settings.privacyText")} />
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <SectionLabel>{st("settings.connectedAccounts")}</SectionLabel>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            <div className="flex items-center gap-3 px-4 py-3.5">
+              <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                📧
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[16px]">{st("settings.gmailTitle")}</span>
+                <span className="mt-0.5 block truncate text-sm text-[#9a9a9a]">
+                  {gmail
+                    ? `${st("settings.gmailConnectedAs")} ${gmail.email}`
+                    : st("settings.gmailText")}
+                </span>
+                {gmailNotice && (
+                  <span className="mt-1 block text-sm text-[#b4b4b4]">{gmailNotice}</span>
+                )}
+              </span>
+              {gmail ? (
+                <button
+                  type="button"
+                  onClick={disconnectGmail}
+                  className="shrink-0 rounded-full border border-blush-300 px-3 py-1.5 text-sm font-medium text-blush-300 transition hover:bg-blush-500/10"
+                >
+                  {st("settings.gmailDisconnect")}
+                </button>
+              ) : (
+                <a
+                  href="/api/gmail/auth"
+                  className="shrink-0 rounded-full bg-[#3a83f7] px-3 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                >
+                  {st("settings.gmailConnect")}
+                </a>
+              )}
+            </div>
           </div>
         </div>
 
