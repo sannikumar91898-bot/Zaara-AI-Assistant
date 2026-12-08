@@ -33,20 +33,21 @@ export async function GET(req: NextRequest) {
 }
 
 /**
- * POST /api/voice { text } -> audio/mpeg — Rachel's voice (ElevenLabs)
- * for Zaara's spoken replies. The key lives only in the server env var
- * ELEVENLABS_API_KEY (set it in Vercel, never in code or chat). Without
- * the key this answers 503 and the client falls back to the browser voice.
- * Text is capped at 2000 chars to protect the free quota (~10k chars/month).
+ * POST /api/voice { text, locale } -> audio/mpeg — Rachel's voice for
+ * English, Samisha's for Hindi (ElevenLabs). The key lives only in the
+ * server env var ELEVENLABS_API_KEY (set it in Vercel, never in code or
+ * chat). Without the key this answers 503 and the client falls back to
+ * the browser voice. Text is capped at 2000 chars to protect the free
+ * quota (~10k chars/month).
  */
 export async function POST(req: NextRequest) {
   const key = process.env.ELEVENLABS_API_KEY;
   if (!key) {
     return NextResponse.json({ error: "voice-unavailable" }, { status: 503 });
   }
-  let body: { text?: string };
+  let body: { text?: string; locale?: string };
   try {
-    body = (await req.json()) as { text?: string };
+    body = (await req.json()) as { text?: string; locale?: string };
   } catch {
     return NextResponse.json({ error: "bad-request" }, { status: 400 });
   }
@@ -54,10 +55,12 @@ export async function POST(req: NextRequest) {
   if (!text) {
     return NextResponse.json({ error: "bad-request" }, { status: 400 });
   }
+  const voiceId =
+    body.locale === "hi" ? ELEVENLABS_CONFIG.hindiVoiceId : ELEVENLABS_CONFIG.voiceId;
   let res: Response;
   try {
     res = await fetch(
-      `${ELEVENLABS_TTS_URL}/${ELEVENLABS_CONFIG.voiceId}?output_format=mp3_44100_128`,
+      `${ELEVENLABS_TTS_URL}/${voiceId}?output_format=mp3_44100_128`,
       {
         method: "POST",
         headers: {

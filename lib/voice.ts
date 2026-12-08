@@ -1,5 +1,6 @@
 /**
- * Voice — Rachel (ElevenLabs) first, browser voice as fallback:
+ * Voice — ElevenLabs first (Rachel for English, Samisha for Hindi),
+ * browser voice as fallback:
  * SpeechRecognition to listen, Rachel's audio (via /api/voice) to speak
  * when the server key ELEVENLABS_API_KEY is set, otherwise the browser's
  * free speechSynthesis. No voice is ever cloned — Rachel is ElevenLabs'
@@ -278,6 +279,7 @@ function stopElevenAudio(): void {
  */
 async function speakViaElevenLabs(
   text: string,
+  locale: Locale,
   rate: number,
   gen: number,
   onEnd?: () => void,
@@ -290,7 +292,7 @@ async function speakViaElevenLabs(
     res = await fetch("/api/voice", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: cleaned.slice(0, 2000) }),
+      body: JSON.stringify({ text: cleaned.slice(0, 2000), locale }),
     });
   } catch {
     return false;
@@ -351,7 +353,7 @@ export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void
   speakGen += 1;
   const gen = speakGen;
   stopElevenAudio();
-  void speakViaElevenLabs(text, rate, gen, onEnd).then((handled) => {
+  void speakViaElevenLabs(text, locale, rate, gen, onEnd).then((handled) => {
     if (gen !== speakGen) return;
     if (handled) return;
     const ok = speakViaBrowser(text, locale, rate, onEnd);
