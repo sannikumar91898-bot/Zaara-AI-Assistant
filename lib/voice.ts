@@ -1,7 +1,9 @@
 /**
- * Voice — V1 uses only the browser's free voice:
- * SpeechRecognition to listen, speechSynthesis to speak.
- * No paid voice service, and never a clone of a real person's voice.
+ * Voice — Rachel (ElevenLabs) first, browser voice as fallback:
+ * SpeechRecognition to listen, Rachel's audio (via /api/voice) to speak
+ * when the server key ELEVENLABS_API_KEY is set, otherwise the browser's
+ * free speechSynthesis. No voice is ever cloned — Rachel is ElevenLabs'
+ * public library voice, and the browser fallback uses system voices only.
  *
  * Friendly error messages live here as Hindi/English pairs, keyed by
  * locale — the locale JSON files belong to another worker's area.
@@ -242,7 +244,126 @@ export function warmUpVoices(): void {
 }
 
 export function isSpeaking(): boolean {
+  if (elevenAudio && !elevenAudio.paused && !elevenAudio.ended) return true;
   return speechSynthesisSupported() && window.speechSynthesis.speaking;
+}
+
+/** Rachel (ElevenLabs) audio — at most one plays at a time. */
+let elevenAudio: HTMLAudioElement | null = null;
+/** onEnd waiting on the Rachel audio, if one is playing. */
+let elevenOnEnd: (() => void) | null = null;
+/** null = unknown yet, true = the voice route answered, false = no key (503). */
+let elevenKnown: boolean | null = null;
+/** Generation counter — a new speak() or stopSpeaking() invalidates any
+ *  in-flight Rachel fetch, so a stopped reply never starts playing. */
+let speakGen = 0;
+
+function stopElevenAudio(): void {
+  if (elevenAudio) {
+    elevenAudio.pause();
+    elevenAudio.src = "";
+    elevenAudio = null;
+  }
+  // Mirror browser speech: stopping still resolves the pending onEnd once.
+  const cb = elevenOnEnd;
+  elevenOnEnd = null;
+  cb?.();
+}
+
+/**
+ * Try Rachel (ElevenLabs) for this reply. Returns true when the attempt is
+ * resolved without a fallback (audio playing, or played-and-ended, or
+ * failed after onEnd fired); false means "fall back to the browser voice"
+ * (nothing played and onEnd has NOT fired). onEnd fires exactly once.
+ */
+async function speakViaElevenLabs(
+  text: string,
+  rate: number,
+  gen: number,
+  onEnd?: () => void,
+): Promise<boolean> {
+  if (elevenKnown === false) return false;
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return false;
+  let res: Response;
+  try {
+    res = await fetch("/api/voice", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: cleaned.slice(0, 2000) }),
+    });
+  } catch {
+    return false;
+  }
+  if (gen !== speakGen) return false;
+  if (res.status === 503) {
+    // No key on the server — remember it for this page load, so every
+    // reply does not waste a round trip. (A redeploy + reload retries.)
+    elevenKnown = false;
+    return false;
+  }
+  if (!res.ok) return false;
+  elevenKnown = true;
+  let blob: Blob;
+  try {
+    blob = await res.blob();
+  } catch {
+    return false;
+  }
+  if (gen !== speakGen || !blob.size) return false;
+  const audio = new Audio(URL.createObjectURL(blob));
+  // The Settings speed slider still controls the pace, as with the browser voice.
+  audio.playbackRate = clamp(rate * ZAARA_VOICE_RATE, 0.5, 1.5);
+  elevenAudio = audio;
+  elevenOnEnd = onEnd ?? null;
+  let done = false;
+  const finishOnce = () => {
+    if (done) return;
+    done = true;
+    URL.revokeObjectURL(audio.src);
+    if (elevenAudio === audio) elevenAudio = null;
+    if (elevenOnEnd === onEnd) elevenOnEnd = null;
+    onEnd?.();
+  };
+  audio.onended = finishOnce;
+  audio.onerror = finishOnce;
+  try {
+    await audio.play();
+  } catch {
+    // Play was blocked — resolve here so the caller does NOT fall back
+    // to the browser voice and speak the same reply twice.
+    finishOnce();
+    return true;
+  }
+  return true;
+}
+
+/**
+ * Speak only the given reply text, in the user's language.
+ * Rachel (ElevenLabs) is tried first; any failure falls back to the
+ * browser voice, and if neither can speak, onEnd still fires once so the
+ * call loop never stalls in the "speaking" phase. Returns true when some
+ * voice path may speak, false only when nothing can. A new speak() (or
+ * stopSpeaking) always wins over anything already speaking.
+ */
+export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void): boolean {
+  if (!text.trim()) return false;
+  speakGen += 1;
+  const gen = speakGen;
+  stopElevenAudio();
+  void speakViaElevenLabs(text, rate, gen, onEnd).then((handled) => {
+    if (gen !== speakGen) return;
+    if (handled) return;
+    const ok = speakViaBrowser(text, locale, rate, onEnd);
+    if (!ok) onEnd?.();
+  });
+  return speechSynthesisSupported() || elevenKnown !== false;
+}
+
+export function stopSpeaking(): void {
+  speakGen += 1;
+  stopElevenAudio();
+  if (speechSynthesisSupported()) window.speechSynthesis.cancel();
 }
 
 /** Split a long reply into speakable chunks — long utterances stall in Chrome. */
@@ -266,13 +387,11 @@ function splitForSpeech(text: string): string[] {
 }
 
 /**
- * Speak only the given reply text, in the user's language.
- * Cancels anything already speaking first, so a new reply (or new user
- * input, via stopSpeaking) always wins. Returns false if speech is
- * unavailable or the text is empty. onEnd fires exactly once, when the
- * last chunk finishes or if speaking fails.
+ * Browser-voice fallback (speechSynthesis) — the original speak path.
+ * Same behaviour as before: chunks, female-preferred system voice,
+ * slightly higher pitch. Returns false when speech is unavailable.
  */
-export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void): boolean {
+function speakViaBrowser(text: string, locale: Locale, rate = 1, onEnd?: () => void): boolean {
   if (!speechSynthesisSupported() || !text.trim()) return false;
   const chunks = splitForSpeech(text);
   if (chunks.length === 0) return false;
@@ -308,8 +427,4 @@ export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void
 
   speakNext();
   return true;
-}
-
-export function stopSpeaking(): void {
-  if (speechSynthesisSupported()) window.speechSynthesis.cancel();
 }

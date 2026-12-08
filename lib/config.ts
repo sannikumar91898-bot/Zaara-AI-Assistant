@@ -54,5 +54,17 @@ export const STORAGE_KEYS = {
   language: "zaara.language.v1",
 } as const;
 
+/**
+ * Rachel's voice (ElevenLabs) — SANNI's pick, 2026-12-08.
+ * The voice ID is public (it is just an address, not a secret). The API
+ * key stays in the server env var ELEVENLABS_API_KEY only — never in code.
+ * Free tier is ~10,000 characters/month; without the key the voice route
+ * answers 503 and Zaara falls back to the browser voice.
+ */
+export const ELEVENLABS_CONFIG = {
+  voiceId: "6AUOG2nbfr0yFEeI0784",
+  modelId: "eleven_multilingual_v2",
+} as const;
+
 export const SUPPORTED_LOCALES = ["hi", "en"] as const;
 export const DEFAULT_LOCALE = "hi" as const;

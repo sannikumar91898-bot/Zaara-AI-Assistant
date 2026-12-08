@@ -1,8 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { ELEVENLABS_CONFIG } from "@/lib/config";
 import { VOICE_LANG } from "@/lib/voice";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** ElevenLabs TTS is quick, but give it room on slow networks. */
+export const maxDuration = 30;
+
+const ELEVENLABS_TTS_URL = "https://api.elevenlabs.io/v1/text-to-speech";
 
 /**
  * GET /api/voice?locale=hi — voice settings for the browser voice.
@@ -24,5 +29,60 @@ export async function GET(req: NextRequest) {
     cloning: "never — no real person's voice is copied",
     serverAudio: false,
     note: "Voice is generated in the browser (speechSynthesis / SpeechRecognition). No audio is sent to a server in V1.",
+  });
+}
+
+/**
+ * POST /api/voice { text } -> audio/mpeg — Rachel's voice (ElevenLabs)
+ * for Zaara's spoken replies. The key lives only in the server env var
+ * ELEVENLABS_API_KEY (set it in Vercel, never in code or chat). Without
+ * the key this answers 503 and the client falls back to the browser voice.
+ * Text is capped at 2000 chars to protect the free quota (~10k chars/month).
+ */
+export async function POST(req: NextRequest) {
+  const key = process.env.ELEVENLABS_API_KEY;
+  if (!key) {
+    return NextResponse.json({ error: "voice-unavailable" }, { status: 503 });
+  }
+  let body: { text?: string };
+  try {
+    body = (await req.json()) as { text?: string };
+  } catch {
+    return NextResponse.json({ error: "bad-request" }, { status: 400 });
+  }
+  const text = (body.text ?? "").replace(/\s+/g, " ").trim().slice(0, 2000);
+  if (!text) {
+    return NextResponse.json({ error: "bad-request" }, { status: 400 });
+  }
+  let res: Response;
+  try {
+    res = await fetch(
+      `${ELEVENLABS_TTS_URL}/${ELEVENLABS_CONFIG.voiceId}?output_format=mp3_44100_128`,
+      {
+        method: "POST",
+        headers: {
+          "xi-api-key": key,
+          "Content-Type": "application/json",
+          Accept: "audio/mpeg",
+        },
+        body: JSON.stringify({
+          text,
+          model_id: ELEVENLABS_CONFIG.modelId,
+          voice_settings: { stability: 0.5, similarity_boost: 0.75 },
+        }),
+      },
+    );
+  } catch {
+    return NextResponse.json({ error: "voice-failed" }, { status: 502 });
+  }
+  if (!res.ok) {
+    return NextResponse.json({ error: "voice-failed" }, { status: 502 });
+  }
+  const buf = await res.arrayBuffer();
+  if (!buf.byteLength) {
+    return NextResponse.json({ error: "voice-failed" }, { status: 502 });
+  }
+  return new NextResponse(buf, {
+    headers: { "Content-Type": "audio/mpeg", "Cache-Control": "no-store" },
   });
 }
