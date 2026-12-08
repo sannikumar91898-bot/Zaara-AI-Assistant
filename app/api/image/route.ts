@@ -24,7 +24,10 @@ export async function POST(req: NextRequest) {
   const result = await generateImage(prompt);
   if (!result.ok) {
     return NextResponse.json(
-      { error: "The image could not be made right now. Please try again with a different description." },
+      {
+        error: "The image could not be made right now. Please try again with a different description.",
+        detail: result.detail,
+      },
       { status: 502 },
     );
   }

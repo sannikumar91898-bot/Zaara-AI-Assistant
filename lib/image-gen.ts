@@ -6,7 +6,7 @@
  */
 import { GEMINI_CONFIG, IMAGE_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 
-export type ImageGenResult = { ok: true; image: string } | { ok: false };
+export type ImageGenResult = { ok: true; image: string } | { ok: false; detail: string };
 
 /** One Gemini image call. */
 async function callGeminiImage(apiKey: string, prompt: string): Promise<ImageGenResult> {
@@ -25,7 +25,7 @@ async function callGeminiImage(apiKey: string, prompt: string): Promise<ImageGen
         signal: controller.signal,
       },
     );
-    if (!res.ok) return { ok: false };
+    if (!res.ok) return { ok: false, detail: `gemini:${res.status}` };
     const data = (await res.json()) as {
       candidates?: {
         content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] };
@@ -33,11 +33,11 @@ async function callGeminiImage(apiKey: string, prompt: string): Promise<ImageGen
     };
     const parts = data.candidates?.[0]?.content?.parts ?? [];
     const img = parts.find((p) => p.inlineData?.data);
-    if (!img?.inlineData?.data) return { ok: false };
+    if (!img?.inlineData?.data) return { ok: false, detail: "gemini:no-image" };
     const mime = img.inlineData.mimeType ?? "image/png";
     return { ok: true, image: `data:${mime};base64,${img.inlineData.data}` };
   } catch {
-    return { ok: false };
+    return { ok: false, detail: "gemini:network" };
   } finally {
     clearTimeout(timeout);
   }
@@ -63,15 +63,15 @@ async function callOpenRouterImage(apiKey: string, prompt: string): Promise<Imag
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return { ok: false };
+    if (!res.ok) return { ok: false, detail: `openrouter:${res.status}` };
     const data = (await res.json()) as {
       choices?: { message?: { images?: { image_url?: { url?: string } }[] } }[];
     };
     const url = data.choices?.[0]?.message?.images?.[0]?.image_url?.url;
-    if (!url) return { ok: false };
+    if (!url) return { ok: false, detail: "openrouter:no-image" };
     return { ok: true, image: url };
   } catch {
-    return { ok: false };
+    return { ok: false, detail: "openrouter:network" };
   } finally {
     clearTimeout(timeout);
   }
@@ -83,18 +83,25 @@ async function callOpenRouterImage(apiKey: string, prompt: string): Promise<Imag
  */
 export async function generateImage(prompt: string): Promise<ImageGenResult> {
   const clean = prompt.trim().slice(0, 500);
-  if (!clean) return { ok: false };
+  if (!clean) return { ok: false, detail: "empty-prompt" };
+  const details: string[] = [];
   const geminiKey = process.env.GEMINI_API_KEY;
   if (geminiKey) {
     const result = await callGeminiImage(geminiKey, clean);
     if (result.ok) return result;
+    details.push(result.detail);
+  } else {
+    details.push("gemini:no-key");
   }
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   if (openRouterKey) {
     const result = await callOpenRouterImage(openRouterKey, clean);
     if (result.ok) return result;
+    details.push(result.detail);
+  } else {
+    details.push("openrouter:no-key");
   }
-  return { ok: false };
+  return { ok: false, detail: details.join(" ") };
 }
 
 /** Image nouns (English, Roman Hindi, Devanagari). */
