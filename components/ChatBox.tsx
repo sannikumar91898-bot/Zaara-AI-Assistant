@@ -252,34 +252,6 @@ export default function ChatBox() {
     saveActiveSessionId(next.id);
   }, []);
 
-  /**
-   * Read a reply aloud — audio only. Returns true when speech started.
-   * It does NOT own the visible "bol rahi hai" state: TTS can fail
-   * silently on a device with no voice, and then the speaking state
-   * never appeared at all. showSpeakingFor() owns the visual state.
-   * The onEnd only clears the visual state when real speech ran for
-   * at least 2s — an instant error must not flash the state off.
-   */
-  const speakReply = useCallback(
-    (text: string): boolean => {
-      // During a call the call loop reads replies aloud itself — speaking
-      // here too would read the same reply twice.
-      if (callActiveRef.current) return false;
-      const current = loadProfile();
-      if (!current.voiceEnabled) return false;
-      return speak(text, locale, current.voiceRate, () => {
-        if (Date.now() - speakVisualStartedRef.current >= 2000) {
-          if (speakVisualTimerRef.current) {
-            clearTimeout(speakVisualTimerRef.current);
-            speakVisualTimerRef.current = null;
-          }
-          setSpeaking(false);
-        }
-      });
-    },
-    [locale],
-  );
-
   /** Clear the visual speaking window (new message, Stop, new chat…). */
   const clearSpeakVisual = useCallback(() => {
     if (speakVisualTimerRef.current) {
@@ -400,7 +372,8 @@ export default function ChatBox() {
         // A send draft is now awaiting confirmation — the "Bhej dun?"
         // bar shows above the composer until the user says yes or no.
         setPendingGmailSend(result.pendingAction ?? null);
-        if (!result.offline) speakReply(result.reply);
+        // Typed chat stays silent — the speaker turns on only when the
+        // user taps the speaker icon on a reply, or during a call.
         // The avatar presents the reply — "bol rahi hai" with glow and
         // waveform — even when the device has no voice for it.
         showSpeakingFor(result.reply);
@@ -415,7 +388,7 @@ export default function ChatBox() {
         setThinking(false);
       }
     },
-    [captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.name, session, showSpeakingFor, speakReply],
+    [captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.name, session, showSpeakingFor],
   );
 
   const send = useCallback(
@@ -871,8 +844,8 @@ export default function ChatBox() {
 
   // In a call, read every new assistant reply aloud — safety replies and
   // offline replies included, because they travel the same send() path —
-  // then listen again. speakReply stays silent during a call so the
-  // reply is never read twice.
+  // then listen again. (Typed chat never reads replies aloud — only the
+  // call loop and the per-reply speaker button speak.)
   useEffect(() => {
     if (!inCall || !session) return;
     const last = session.messages[session.messages.length - 1];

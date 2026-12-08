@@ -383,16 +383,7 @@ export default function SettingsPage() {
               </button>
               {(expanded === "voice" || searching) && (
                 <div data-search="voice read aloud speed rate" className="border-t border-white/10 px-4 py-3.5">
-                  <div className="flex items-center gap-3">
-                    <span className="min-w-0 flex-1 text-[16px]">{st("settings.voiceAndDictation")}</span>
-                    <Switch
-                      checked={profile.voiceEnabled}
-                      onChange={(v) => update({ voiceEnabled: v })}
-                      label={st("settings.voiceToggle")}
-                    />
-                  </div>
-                  <p className="mt-1 text-sm text-[#9a9a9a]">{st("settings.voiceText")}</p>
-                  <label className="mt-4 block text-sm text-[#b4b4b4]">
+                  <label className="block text-sm text-[#b4b4b4]">
                     {st("settings.voiceRate")}: {profile.voiceRate.toFixed(1)}×
                     <input
                       type="range"

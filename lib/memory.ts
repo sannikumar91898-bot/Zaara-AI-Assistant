@@ -10,7 +10,7 @@ import { newId } from "@/lib/utils";
 export const DEFAULT_PROFILE: UserProfile = {
   name: "",
   locale: "hi",
-  voiceEnabled: true,
+  voiceEnabled: false,
   voiceRate: 1,
   avatarMotion: true,
   theme: "system",
