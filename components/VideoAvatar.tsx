@@ -128,27 +128,39 @@ export default function VideoAvatar({
     });
   }, [state, failed]);
 
-  // Hair-tuck gesture: at a RANDOM 8–22s gap while she is idle, play
-  // hair.mp4 once, then return to idle. A fixed 12s timer feels like a
-  // clock; a random gap feels human. Skipped while she speaks/listens/
-  // thinks, and skipped entirely if the clip was not uploaded.
+  // Mirror of the `state` prop, so timers always see the current phase
+  // (listening / thinking / speaking / idle) without re-subscribing.
+  const stateRef = useRef<AvatarState>("idle");
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  // Hair-tuck gesture: ONLY during a real idle gap. The timer starts
+  // fresh whenever she becomes idle and is cancelled the moment she
+  // starts listening, thinking, or speaking — so the gesture can never
+  // start mid-sentence, interrupt a reply, or fire on a one-frame idle
+  // flicker between phases. A random 8–22s gap feels human; a fixed
+  // timer would feel like a clock.
   useEffect(() => {
     if (!motionEnabled || failed.hair) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const schedule = () => {
       if (cancelled) return;
+      if (stateRef.current !== "idle") return;
       const delay = 8000 + Math.random() * 14000; // 8–22s, random
       timer = setTimeout(() => {
         if (cancelled) return;
-        if (activeRef.current === "idle") {
-          const hair = videoRefs.current.hair;
-          if (hair) {
-            hair.currentTime = 0;
-            activeRef.current = "hair";
-            setActive("hair");
-            playVideo("hair");
-          }
+        if (stateRef.current !== "idle" || activeRef.current !== "idle") {
+          schedule();
+          return;
+        }
+        const hair = videoRefs.current.hair;
+        if (hair) {
+          hair.currentTime = 0;
+          activeRef.current = "hair";
+          setActive("hair");
+          playVideo("hair");
         }
         schedule();
       }, delay);
@@ -158,7 +170,7 @@ export default function VideoAvatar({
       cancelled = true;
       if (timer) clearTimeout(timer);
     };
-  }, [motionEnabled, failed.hair, playVideo]);
+  }, [motionEnabled, failed.hair, playVideo, state]);
 
   // Hair clip finished → back to idle.
   const onHairEnded = useCallback(() => {
