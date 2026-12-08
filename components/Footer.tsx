@@ -9,8 +9,9 @@ export default function Footer() {
   const pathname = usePathname();
   const year = new Date().getFullYear();
 
-  // No white footer strip on the chat screen — dark edge-to-edge.
-  if (pathname === "/chat") return null;
+  // No white footer strip on the app screens — they end cleanly.
+  // It shows only on the login screen.
+  if (pathname !== "/login") return null;
 
   return (
     <footer className="border-t border-zaara-200 bg-white">

@@ -15,14 +15,21 @@ const NAV_LINKS = [
   { href: "/help", key: "nav.help" },
 ] as const;
 
+/** The header shows only on the login screen — a function call, so the
+ *  pathname type below is not narrowed by the early return. */
+function isLoginPage(pathname: string | null): boolean {
+  return pathname === "/login";
+}
+
 export default function Header() {
   const { t } = useLanguage();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // The chat screen is dark edge-to-edge — no light site header there.
-  // Its own slim top bar (hamburger + New Chat + ⋮) is the only header.
-  if (pathname === "/chat") return null;
+  // The app screens are dark edge-to-edge (chat) or have their own back
+  // arrows (Settings, Profile, Connectors, About, Help) — no light site
+  // header there. It shows only on the login screen.
+  if (!isLoginPage(pathname)) return null;
 
   return (
     <header className="sticky top-0 z-40 border-b border-zaara-200 bg-cream/90 backdrop-blur">

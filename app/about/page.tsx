@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import AvatarBox from "@/components/AvatarBox";
 import { useLanguage } from "@/lib/i18n";
 
@@ -14,6 +15,13 @@ export default function AboutPage() {
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 animate-fade-up">
+      <Link
+        href="/chat"
+        aria-label="Back to chat"
+        className="flex h-9 w-9 items-center justify-center self-start rounded-full text-xl text-zaara-700 transition hover:bg-zaara-100"
+      >
+        <span aria-hidden>←</span>
+      </Link>
       <div className="flex flex-col items-center gap-4 text-center">
         <AvatarBox state="idle" size={180} />
         <h1 className="text-3xl font-bold text-zaara-900">{t("about.title")}</h1>

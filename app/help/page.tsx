@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useLanguage } from "@/lib/i18n";
 
 const FAQS = [
@@ -14,6 +15,13 @@ export default function HelpPage() {
 
   return (
     <div className="mx-auto flex max-w-2xl flex-col gap-6 animate-fade-up">
+      <Link
+        href="/chat"
+        aria-label="Back to chat"
+        className="flex h-9 w-9 items-center justify-center self-start rounded-full text-xl text-zaara-700 transition hover:bg-zaara-100"
+      >
+        <span aria-hidden>←</span>
+      </Link>
       <div>
         <h1 className="text-2xl font-bold text-zaara-900">{t("help.title")}</h1>
         <p className="mt-1 text-sm text-zaara-700">{t("help.subtitle")}</p>

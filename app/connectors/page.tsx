@@ -193,7 +193,7 @@ export default function ConnectorsPage() {
   if (!mounted) return null;
 
   return (
-    <div className="-mx-4 -my-8 min-h-[calc(100dvh-65px)] bg-[#171717] px-4 py-6 text-[#ececec]">
+    <div className="-mx-4 -my-8 min-h-[100dvh] bg-[#171717] px-4 py-6 text-[#ececec]">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 animate-fade-up">
         <div className="relative flex items-center justify-center">
           <Link
