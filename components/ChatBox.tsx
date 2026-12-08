@@ -17,7 +17,7 @@ import { checkMicrophone, speak, speechRecognitionSupported, startListening, sto
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
-import { useLanguage } from "@/lib/i18n";
+import { translate, useLanguage } from "@/lib/i18n";
 import { ZAARA_GREETING } from "@/lib/persona";
 import type { ChatMessage, ChatSession, UserProfile } from "@/lib/types";
 
@@ -35,6 +35,10 @@ type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | null;
  */
 export default function ChatBox() {
   const { locale, t } = useLanguage();
+  // Call-screen chrome is ALWAYS in English — SANNI's rule.
+  // Her spoken words/subtitles stay in the user's language;
+  // only the controls, statuses and labels read English.
+  const ce = (path: string) => translate("en", path);
   const [mounted, setMounted] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [session, setSession] = useState<ChatSession | null>(null);
@@ -655,14 +659,14 @@ export default function ChatBox() {
   const greeting = ZAARA_GREETING[locale];
   const callStatus = inCall
     ? micUnavailable
-      ? t("chat.micUnavailable")
+      ? ce("chat.micUnavailable")
       : callListening
-        ? t("chat.callListening")
+        ? ce("chat.callListening")
         : thinking
-          ? t("chat.thinking")
+          ? ce("chat.thinking")
           : speaking
-            ? t("chat.speaking")
-            : t("chat.onCall")
+            ? ce("chat.speaking")
+            : ce("chat.onCall")
     : t("common.tagline");
 
   return (
@@ -773,7 +777,7 @@ export default function ChatBox() {
             <button
               type="button"
               onClick={() => endCall()}
-              aria-label={t("chat.endCall")}
+              aria-label={ce("chat.endCall")}
               className="flex h-10 w-10 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
             >
               <span aria-hidden>✕</span>
@@ -781,8 +785,8 @@ export default function ChatBox() {
             <button
               type="button"
               onClick={toggleAvatarFullscreen}
-              aria-label={avatarFullscreen ? t("chat.exitFullscreen") : t("chat.fullscreen")}
-              title={avatarFullscreen ? t("chat.exitFullscreen") : t("chat.fullscreen")}
+              aria-label={avatarFullscreen ? ce("chat.exitFullscreen") : ce("chat.fullscreen")}
+              title={avatarFullscreen ? ce("chat.exitFullscreen") : ce("chat.fullscreen")}
               className="flex h-10 w-10 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
             >
               <span aria-hidden>{avatarFullscreen ? "⤡" : "⤢"}</span>
@@ -790,7 +794,7 @@ export default function ChatBox() {
           </div>
           <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-2 text-center">
             <p className="text-sm text-[#b4b4b4]" aria-live="polite">
-              {t("chat.talkingWith")}
+              {ce("chat.talkingWith")}
             </p>
             {/* Hero avatar — Zaara fills most of the call screen, like
                 ChatGPT voice mode. Big round face (up to 400px, sized to
@@ -805,9 +809,9 @@ export default function ChatBox() {
             </div>
             <p className="mt-4 text-2xl font-semibold text-[#ececec]">Zaara</p>
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
-              {micMuted ? t("chat.muted") : callStatus}
+              {micMuted ? ce("chat.muted") : callStatus}
             </p>
-            <p className="mt-1 text-xs tabular-nums text-[#8a8a8a]" aria-label={t("chat.callDuration")}>
+            <p className="mt-1 text-xs tabular-nums text-[#8a8a8a]" aria-label={ce("chat.callDuration")}>
               {callDuration}
             </p>
             {/* Live subtitle — what Zaara just said, styled like real
@@ -827,7 +831,7 @@ export default function ChatBox() {
                         style={{ height: `${8 + ((i * 5) % 10)}px`, animationDelay: `${i * 0.15}s` }}
                       />
                     ))}
-                    <span className="ml-1 text-xs text-[#b4b4b4]">{t("chat.speaking")}</span>
+                    <span className="ml-1 text-xs text-[#b4b4b4]">{ce("chat.speaking")}</span>
                   </div>
                 )}
               </div>
@@ -836,7 +840,7 @@ export default function ChatBox() {
           {/* Self-view: the user's own front-camera feed, small in the
               corner like a video call. Only when they turned it on. */}
           {cameraOn && cameraStream && (
-            <div className="absolute bottom-36 right-4 z-10 h-32 w-24 overflow-hidden rounded-2xl ring-2 ring-white/30" aria-label={t("chat.camera")}>
+            <div className="absolute bottom-36 right-4 z-10 h-32 w-24 overflow-hidden rounded-2xl ring-2 ring-white/30" aria-label={ce("chat.camera")}>
               <video ref={cameraVideoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
             </div>
           )}
@@ -845,24 +849,24 @@ export default function ChatBox() {
               <button
                 type="button"
                 onClick={toggleSpeaker}
-                aria-label={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
+                aria-label={speakerOn ? ce("chat.speakerOff") : ce("chat.speakerOn")}
                 aria-pressed={speakerOn}
-                title={speakerOn ? t("chat.speakerOff") : t("chat.speakerOn")}
+                title={speakerOn ? ce("chat.speakerOff") : ce("chat.speakerOn")}
                 className={`flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
                   speakerOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
                 }`}
               >
                 <span aria-hidden>{speakerOn ? "🔊" : "🔇"}</span>
               </button>
-              <span className="text-xs text-[#b4b4b4]">{t("chat.speaker")}</span>
+              <span className="text-xs text-[#b4b4b4]">{ce("chat.speaker")}</span>
             </div>
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
                 onClick={toggleMicMuted}
-                aria-label={micUnavailable ? t("chat.micRetry") : micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                aria-label={micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.micUnmute") : ce("chat.micMute")}
                 aria-pressed={!micMuted}
-                title={micUnavailable ? t("chat.micRetry") : micMuted ? t("chat.micUnmute") : t("chat.micMute")}
+                title={micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.micUnmute") : ce("chat.micMute")}
                 className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
                   micUnavailable || micMuted ? "bg-white/5 text-[#b4b4b4] hover:bg-white/10" : "bg-white/10 text-[#ececec] hover:bg-white/20"
                 }`}
@@ -870,15 +874,15 @@ export default function ChatBox() {
                 <span aria-hidden>🎙️</span>
                 {(micMuted || micUnavailable) && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
               </button>
-              <span className="text-xs text-[#b4b4b4]">{micUnavailable ? t("chat.micRetry") : micMuted ? t("chat.muted") : t("chat.mic")}</span>
+              <span className="text-xs text-[#b4b4b4]">{micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.muted") : ce("chat.mic")}</span>
             </div>
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => void toggleCamera()}
-                aria-label={cameraOn ? t("chat.cameraOff") : t("chat.cameraOn")}
+                aria-label={cameraOn ? ce("chat.cameraOff") : ce("chat.cameraOn")}
                 aria-pressed={cameraOn}
-                title={cameraOn ? t("chat.cameraOff") : t("chat.cameraOn")}
+                title={cameraOn ? ce("chat.cameraOff") : ce("chat.cameraOn")}
                 className={`relative flex h-12 w-12 items-center justify-center rounded-full text-xl transition ${
                   cameraOn ? "bg-white/10 text-[#ececec] hover:bg-white/20" : "bg-white/5 text-[#b4b4b4] hover:bg-white/10"
                 }`}
@@ -886,23 +890,23 @@ export default function ChatBox() {
                 <span aria-hidden>📷</span>
                 {!cameraOn && <span aria-hidden className="absolute h-0.5 w-7 rotate-45 rounded bg-red-400" />}
               </button>
-              <span className="text-xs text-[#b4b4b4]">{cameraOn ? t("chat.cameraLive") : t("chat.camera")}</span>
+              <span className="text-xs text-[#b4b4b4]">{cameraOn ? ce("chat.cameraLive") : ce("chat.camera")}</span>
             </div>
             <div className="flex flex-col items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => endCall()}
-                aria-label={t("chat.endCall")}
+                aria-label={ce("chat.endCall")}
                 className="flex h-12 w-12 items-center justify-center rounded-full bg-red-500 text-xl text-white transition hover:bg-red-400"
               >
                 <span aria-hidden>✕</span>
               </button>
-              <span className="text-xs text-[#b4b4b4]">{t("chat.endCall")}</span>
+              <span className="text-xs text-[#b4b4b4]">{ce("chat.endCall")}</span>
             </div>
           </div>
           {cameraDenied && (
             <p className="mt-3 text-center text-xs text-red-300" role="alert">
-              {t("chat.cameraDenied")}
+              {ce("chat.cameraDenied")}
             </p>
           )}
           <div className="flex justify-center pb-8 pt-6">
@@ -911,7 +915,7 @@ export default function ChatBox() {
               onClick={() => endCall()}
               className="flex items-center gap-2 rounded-full bg-white/10 px-4 py-2.5 text-sm font-medium text-[#ececec] transition hover:bg-white/20"
             >
-              <span aria-hidden>⌨️</span> {t("chat.backToTyping")}
+              <span aria-hidden>⌨️</span> {ce("chat.backToTyping")}
             </button>
           </div>
         </div>
