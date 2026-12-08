@@ -69,7 +69,7 @@ export const OPENROUTER_CONFIG = {
  */
 export const IMAGE_CONFIG = {
   geminiModel: process.env.GEMINI_IMAGE_MODEL ?? "gemini-2.5-flash-image",
-  openRouterModel: "black-forest-labs/flux-1-schnell:free",
+  openRouterModel: "google/gemini-3.1-flash-lite-image",
   timeoutMs: 25_000,
 } as const;
 
