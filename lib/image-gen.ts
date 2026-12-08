@@ -25,7 +25,10 @@ async function callGeminiImage(apiKey: string, prompt: string): Promise<ImageGen
         signal: controller.signal,
       },
     );
-    if (!res.ok) return { ok: false, detail: `gemini:${res.status}` };
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      return { ok: false, detail: `gemini:${res.status}:${errBody.slice(0, 160)}` };
+    }
     const data = (await res.json()) as {
       candidates?: {
         content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] };
@@ -63,7 +66,10 @@ async function callOpenRouterImage(apiKey: string, prompt: string): Promise<Imag
       }),
       signal: controller.signal,
     });
-    if (!res.ok) return { ok: false, detail: `openrouter:${res.status}` };
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => "");
+      return { ok: false, detail: `openrouter:${res.status}:${errBody.slice(0, 160)}` };
+    }
     const data = (await res.json()) as {
       choices?: { message?: { images?: { image_url?: { url?: string } }[] } }[];
     };
