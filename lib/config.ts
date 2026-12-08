@@ -57,7 +57,7 @@ export const GEMINI_CONFIG = {
  */
 export const OPENROUTER_CONFIG = {
   apiUrl: "https://openrouter.ai/api/v1/chat/completions",
-  model: process.env.OPENROUTER_MODEL ?? "meta-llama/llama-3.3-70b-instruct:free",
+  model: process.env.OPENROUTER_MODEL ?? "google/gemma-4-26b-a4b-it:free",
   timeoutMs: 25_000,
 } as const;
 
