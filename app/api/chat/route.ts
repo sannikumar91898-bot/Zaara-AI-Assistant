@@ -3,6 +3,7 @@ import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/c
 import { isDetailedRequest, systemPromptFor } from "@/lib/persona";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
+import { generateImage, wantsImage } from "@/lib/image-gen";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { looksLikeHindi } from "@/lib/utils";
 import hi from "@/locales/hi.json";
@@ -10,6 +11,8 @@ import en from "@/locales/en.json";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+/** Image generation is slow — allow the full Vercel Hobby window. */
+export const maxDuration = 60;
 
 /** Retryable upstream statuses: rate limit / overload / bad gateway. */
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503]);
@@ -319,6 +322,28 @@ export async function POST(req: NextRequest) {
         ...(gmailResult.pendingAction ? { pendingAction: gmailResult.pendingAction } : {}),
       });
     }
+  }
+
+  // Image creation: "ek tasveer banao" — Gemini image model first, then
+  // OpenRouter FLUX. Runs before the text providers so the request is
+  // answered with a picture, not a paragraph about pictures. A failed
+  // generation gets an honest reply, never a fake claim of an image.
+  if (lastUser && wantsImage(lastUser.content)) {
+    const imageResult = await generateImage(lastUser.content);
+    if (imageResult.ok) {
+      const caption =
+        locale === "hi"
+          ? "Ye lo, tumhari image ban gayi ❤️ Kaisi lagi, batao na?"
+          : "Here you go, your image is ready ❤️ How is it? Tell me!";
+      return NextResponse.json({ reply: caption, offline: false, model: "image", image: imageResult.image });
+    }
+    return NextResponse.json({
+      reply:
+        locale === "hi"
+          ? "Maaf karo, ye image abhi ban nahi payi — kuch aur batao, waisi bana deti hun."
+          : "Sorry, I couldn't make that image right now — tell me something else and I'll make that one.",
+      offline: true,
+    });
   }
 
   const groqKey = process.env.GROQ_API_KEY;

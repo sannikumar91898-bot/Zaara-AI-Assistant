@@ -61,6 +61,18 @@ export const OPENROUTER_CONFIG = {
   timeoutMs: 25_000,
 } as const;
 
+/**
+ * Image creation — Gemini image model (Nano Banana) first, same
+ * GEMINI_API_KEY as chat/vision, so no new setup for SANNI; OpenRouter
+ * FLUX (free) as fallback. 25s per provider — image generation is slower
+ * than text, and the route allows up to 60s in total.
+ */
+export const IMAGE_CONFIG = {
+  geminiModel: process.env.GEMINI_IMAGE_MODEL ?? "gemini-2.5-flash-image",
+  openRouterModel: "black-forest-labs/flux-1-schnell:free",
+  timeoutMs: 25_000,
+} as const;
+
 export const STORAGE_KEYS = {
   profile: "zaara.profile.v1",
   sessions: "zaara.sessions.v1",

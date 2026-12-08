@@ -141,6 +141,22 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
       />
       <div className="min-w-0 flex-1">
         <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ececec]">{message.text}</p>
+        {message.image && (
+          <div className="mt-2">
+            <img
+              src={message.image}
+              alt={locale === "hi" ? "Zaara ki banayi image" : "Image made by Zaara"}
+              className="max-w-full rounded-2xl sm:max-w-[420px]"
+            />
+            <a
+              href={message.image}
+              download="zaara-image.png"
+              className="mt-1 inline-block text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
+            >
+              {locale === "hi" ? "Download karo" : "Download"}
+            </a>
+          </div>
+        )}
         <div className="mt-2 flex items-center gap-1">
           <VoiceButton text={message.text} locale={locale} dark iconOnly />
           <button

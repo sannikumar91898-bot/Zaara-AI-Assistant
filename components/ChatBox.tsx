@@ -362,7 +362,7 @@ export default function ChatBox() {
           gmailToken: loadGmailConnection()?.accessToken,
           gmailConfirmedSend: opts?.confirmedSend,
         });
-        const assistantMessage = makeAssistantMessage(result.reply);
+        const assistantMessage = makeAssistantMessage(result.reply, result.image);
         const nextMessages = [...baseMessages, assistantMessage];
         persist({
           ...session,

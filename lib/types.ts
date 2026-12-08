@@ -12,6 +12,8 @@ export interface ChatMessage {
   id: string;
   role: ChatRole;
   text: string;
+  /** Generated image (data URI) — shown in this chat only, never stored. */
+  image?: string;
   createdAt: number;
 }
 
@@ -48,4 +50,6 @@ export interface ChatApiResponse {
   reply: string;
   offline: boolean;
   model?: string;
+  /** Generated image (data URI) when the user asked for one. */
+  image?: string;
 }

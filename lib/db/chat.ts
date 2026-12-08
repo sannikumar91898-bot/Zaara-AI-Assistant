@@ -17,7 +17,13 @@ export function getSession(id: string): ChatSession | undefined {
 export function upsertSession(session: ChatSession): void {
   const sessions = loadSessions();
   const index = sessions.findIndex((s) => s.id === session.id);
-  const next = { ...session, updatedAt: Date.now() };
+  // Generated images are data URIs (~1MB+) — they stay visible in the
+  // open chat but are never written to localStorage (~5MB quota).
+  const next = {
+    ...session,
+    messages: session.messages.map((m) => ({ ...m, image: undefined })),
+    updatedAt: Date.now(),
+  };
   if (index >= 0) sessions[index] = next;
   else sessions.push(next);
   saveSessions(sessions);

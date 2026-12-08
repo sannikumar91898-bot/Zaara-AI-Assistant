@@ -16,8 +16,14 @@ export function makeUserMessage(text: string): ChatMessage {
   return { id: newId(), role: "user", text: text.trim(), createdAt: Date.now() };
 }
 
-export function makeAssistantMessage(text: string): ChatMessage {
-  return { id: newId(), role: "assistant", text: text.trim(), createdAt: Date.now() };
+export function makeAssistantMessage(text: string, image?: string): ChatMessage {
+  return {
+    id: newId(),
+    role: "assistant",
+    text: text.trim(),
+    ...(image ? { image } : {}),
+    createdAt: Date.now(),
+  };
 }
 
 /**
@@ -57,6 +63,8 @@ export interface SendChatOptions {
 export interface SendChatResult {
   reply: string;
   offline: boolean;
+  /** Generated image (data URI) when the user asked for one. */
+  image?: string;
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
 }
@@ -98,9 +106,9 @@ export async function sendChat({ messages, locale, name, tone, vision, signal, g
     return { reply: networkErrorReply(locale), offline: true };
   }
 
-  let data: { reply?: string; offline?: boolean; pendingAction?: GmailPendingSend };
+  let data: { reply?: string; offline?: boolean; image?: string; pendingAction?: GmailPendingSend };
   try {
-    data = (await res.json()) as { reply?: string; offline?: boolean; pendingAction?: GmailPendingSend };
+    data = (await res.json()) as { reply?: string; offline?: boolean; image?: string; pendingAction?: GmailPendingSend };
   } catch {
     return { reply: networkErrorReply(locale), offline: true };
   }
@@ -108,6 +116,7 @@ export async function sendChat({ messages, locale, name, tone, vision, signal, g
   return {
     reply: data.reply ?? networkErrorReply(locale),
     offline: Boolean(data.offline),
+    ...(data.image ? { image: data.image } : {}),
     ...(data.pendingAction ? { pendingAction: data.pendingAction } : {}),
   };
 }
