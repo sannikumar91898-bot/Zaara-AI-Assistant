@@ -69,6 +69,13 @@ function saveFeedback(id: string, value: Feedback): void {
   }
 }
 
+/** File size for the attachment chip, e.g. 240 KB / 2.1 MB. */
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 interface MessageProps {
   message: ChatMessage;
   /** True for the last message in the chat — only it can be regenerated. */
@@ -111,13 +118,32 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
   };
 
   // ChatGPT app look: your messages are right-aligned dark-gray pills,
-  // text only — nothing else inside the bubble.
+  // text only — nothing else inside the bubble. An uploaded photo or file
+  // sits above the text, right-aligned like the bubble.
   if (isUser) {
     return (
-      <div className="flex animate-fade-up scroll-mt-[240px] justify-end">
-        <div className="max-w-[85%] rounded-3xl bg-[#2f2f2f] px-4 py-3 text-white sm:max-w-[75%]">
-          <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
-        </div>
+      <div className="flex animate-fade-up scroll-mt-[240px] flex-col items-end gap-2">
+        {message.image && (
+          <img
+            src={message.image}
+            alt=""
+            className="max-w-[85%] rounded-2xl sm:max-w-[60%]"
+          />
+        )}
+        {message.fileName && (
+          <div className="flex max-w-[85%] items-center gap-2 rounded-2xl bg-[#2f2f2f] px-4 py-3 text-sm text-[#ececec]">
+            <span aria-hidden>📄</span>
+            <span className="min-w-0 truncate">{message.fileName}</span>
+            {typeof message.fileSize === "number" && (
+              <span className="shrink-0 text-[#b4b4b4]">{formatFileSize(message.fileSize)}</span>
+            )}
+          </div>
+        )}
+        {message.text && (
+          <div className="max-w-[85%] rounded-3xl bg-[#2f2f2f] px-4 py-3 text-white sm:max-w-[75%]">
+            <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
+          </div>
+        )}
       </div>
     );
   }

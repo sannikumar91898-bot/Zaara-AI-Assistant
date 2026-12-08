@@ -9,11 +9,28 @@ export interface ChatTurn {
 }
 
 export function toApiTurns(messages: ChatMessage[]): ChatTurn[] {
-  return messages.map((m) => ({ role: m.role, content: m.text }));
+  return messages.map((m) => ({
+    role: m.role,
+    // The model needs to know a file was shared — the display shows the
+    // file chip, the API turn carries the name as text.
+    content: m.text + (m.fileName ? `\n[Attached file: ${m.fileName}]` : ""),
+  }));
 }
 
-export function makeUserMessage(text: string): ChatMessage {
-  return { id: newId(), role: "user", text: text.trim(), createdAt: Date.now() };
+export function makeUserMessage(
+  text: string,
+  attachment?: { image?: string; fileName?: string; fileSize?: number },
+): ChatMessage {
+  return {
+    id: newId(),
+    role: "user",
+    text: text.trim(),
+    ...(attachment?.image ? { image: attachment.image } : {}),
+    ...(attachment?.fileName
+      ? { fileName: attachment.fileName, fileSize: attachment.fileSize }
+      : {}),
+    createdAt: Date.now(),
+  };
 }
 
 export function makeAssistantMessage(text: string, image?: string): ChatMessage {

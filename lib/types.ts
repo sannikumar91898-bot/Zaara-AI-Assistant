@@ -14,6 +14,9 @@ export interface ChatMessage {
   text: string;
   /** Generated image (data URI) — shown in this chat only, never stored. */
   image?: string;
+  /** Attached file (non-image): shown by name + size, never stored. */
+  fileName?: string;
+  fileSize?: number;
   createdAt: number;
 }
 

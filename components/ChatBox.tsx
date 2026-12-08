@@ -142,6 +142,12 @@ export default function ChatBox() {
   const [noticeText, setNoticeText] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
+  // A photo/file picked from the "+" menu, waiting to be sent with the
+  // next message — shown as a preview chip above the composer.
+  const [pendingImage, setPendingImage] = useState<string | null>(null);
+  const [pendingFile, setPendingFile] = useState<{ name: string; size: number } | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   // A Gmail send draft awaiting the user's explicit confirmation
   // ("Bhej dun?") — nothing is sent until they say yes (voice) or tap
@@ -325,6 +331,59 @@ export default function ChatBox() {
     [],
   );
 
+  /** Shrink an image file to a small JPEG the vision route accepts (<=700k chars). */
+  const downscaleToJpeg = useCallback(async (file: File): Promise<string | null> => {
+    try {
+      const bitmap = await createImageBitmap(file);
+      const maxSide = 1024;
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      let url = canvas.toDataURL("image/jpeg", 0.75);
+      if (url.length > 650_000) url = canvas.toDataURL("image/jpeg", 0.5);
+      return url.length > 690_000 ? null : url;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  /** Read a file as a data URL (fallback when downscaling is unavailable). */
+  const readFileAsDataUrl = useCallback((file: File): Promise<string | null> => {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+      reader.onerror = () => resolve(null);
+      reader.readAsDataURL(file);
+    });
+  }, []);
+
+  /** A picked photo: downscaled JPEG for Zaara to see, else the raw file. */
+  const handlePhotoFile = useCallback(
+    async (file: File) => {
+      const small = await downscaleToJpeg(file);
+      setPendingImage(small ?? (await readFileAsDataUrl(file)));
+      setPendingFile(null);
+    },
+    [downscaleToJpeg, readFileAsDataUrl],
+  );
+
+  /** A picked file: images go through the photo path, the rest attach by name. */
+  const handleGenericFile = useCallback(
+    async (file: File) => {
+      if (file.type.startsWith("image/")) {
+        await handlePhotoFile(file);
+        return;
+      }
+      setPendingFile({ name: file.name, size: file.size });
+      setPendingImage(null);
+    },
+    [handlePhotoFile],
+  );
+
   const fetchReply = useCallback(
     async (baseMessages: ChatMessage[], opts?: { confirmedSend?: GmailPendingSend }) => {
       if (!session) return;
@@ -351,6 +410,22 @@ export default function ChatBox() {
               clearTimeout(visionTimer);
             }
             // Stopped while vision ran — bail out, no reply.
+            if (controller.signal.aborted) return;
+          }
+        } else {
+          // Uploaded photo: describe it so Zaara can talk about what she
+          // sees. Same 4s cap and silent fallback as call vision.
+          const lastUserWithImage = [...baseMessages]
+            .reverse()
+            .find((m) => m.role === "user" && m.image);
+          if (lastUserWithImage?.image) {
+            const visionController = new AbortController();
+            const visionTimer = setTimeout(() => visionController.abort(), 4000);
+            try {
+              vision = await describeVisionFrame(lastUserWithImage.image, visionController.signal);
+            } finally {
+              clearTimeout(visionTimer);
+            }
             if (controller.signal.aborted) return;
           }
         }
@@ -398,13 +473,31 @@ export default function ChatBox() {
   const send = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
-      if (!text || thinking || !session) return;
+      const attachment = pendingImage
+        ? { image: pendingImage }
+        : pendingFile
+          ? { fileName: pendingFile.name, fileSize: pendingFile.size }
+          : undefined;
+      if ((!text && !attachment) || thinking || !session) return;
+      // A photo/file sent without words still needs a caption — for the
+      // chat history and for Zaara to reply to.
+      const caption =
+        text ||
+        (attachment && "image" in attachment
+          ? locale === "hi"
+            ? "Ye photo dekho"
+            : "Look at this photo"
+          : locale === "hi"
+            ? "Ye file dekho"
+            : "Look at this file");
+      setPendingImage(null);
+      setPendingFile(null);
       setInput("");
       setNotice(null);
       stopSpeaking();
       clearSpeakVisual();
 
-      const userMessage = makeUserMessage(text);
+      const userMessage = makeUserMessage(caption, attachment);
       const withUser: ChatSession = {
         ...session,
         messages: [...session.messages, userMessage],
@@ -464,7 +557,7 @@ export default function ChatBox() {
 
       await fetchReply(withUser.messages);
     },
-    [clearSpeakVisual, fetchReply, locale, pendingGmailSend, persist, session, showSpeakingFor, thinking],
+    [clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, session, showSpeakingFor, thinking],
   );
 
   // The call loop calls send() from recognition callbacks, which must
@@ -1359,6 +1452,58 @@ export default function ChatBox() {
             </div>
           )}
 
+          {(pendingImage || pendingFile) && (
+            <div className="mb-2 flex items-center gap-2 rounded-2xl border border-white/10 bg-[#2f2f2f] px-3 py-2">
+              {pendingImage ? (
+                <img src={pendingImage} alt="" className="h-12 w-12 shrink-0 rounded-lg object-cover" />
+              ) : (
+                <span aria-hidden className="text-lg">
+                  📄
+                </span>
+              )}
+              <span className="min-w-0 flex-1 truncate text-sm text-[#ececec]">
+                {pendingImage ? t("chat.uploadPhoto") : pendingFile?.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingImage(null);
+                  setPendingFile(null);
+                }}
+                aria-label={t("common.cancel")}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            aria-hidden
+            tabIndex={-1}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handlePhotoFile(f);
+              e.target.value = "";
+            }}
+          />
+          <input
+            ref={fileInputRef}
+            type="file"
+            className="hidden"
+            aria-hidden
+            tabIndex={-1}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handleGenericFile(f);
+              e.target.value = "";
+            }}
+          />
+
           <form
             className={`flex items-center gap-1 bg-[#2f2f2f] px-2 py-2 focus-within:ring-1 focus-within:ring-white/20 ${
               input.includes("\n") ? "rounded-[28px]" : "rounded-full"
@@ -1397,11 +1542,25 @@ export default function ChatBox() {
                   </button>
                   <button
                     type="button"
-                    disabled
-                    title={t("chat.attachmentsSoon")}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#b4b4b4] opacity-60"
+                    disabled={inCall}
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      photoInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
                   >
-                    <span aria-hidden>🖼️</span> {t("chat.addFiles")} — {t("chat.attachmentsSoon")}
+                    <span aria-hidden>🖼️</span> {t("chat.uploadPhoto")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={inCall}
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <span aria-hidden>📄</span> {t("chat.uploadFile")}
                   </button>
                 </div>
               )}
