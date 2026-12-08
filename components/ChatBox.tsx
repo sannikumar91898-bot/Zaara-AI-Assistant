@@ -832,11 +832,11 @@ export default function ChatBox() {
     : t("common.tagline");
 
   return (
-    <div className="-mx-4 -my-8 flex min-h-[calc(100dvh-65px)] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]">
+    <div className="-mx-4 -my-8 flex min-h-[100dvh] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]">
       {/* Top bar, ChatGPT app style: hamburger + New Chat on the left,
           the ⋮ menu on the right. No name or avatar here — the empty state
           below carries Zaara's face and greeting. */}
-      <div className="sticky top-[65px] z-20 border-b border-white/10 bg-black/95 backdrop-blur">
+      <div className="sticky top-0 z-20 border-b border-white/10 bg-black/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 py-2.5">
           <div className="flex items-center gap-1">
             <button

@@ -1,11 +1,16 @@
 "use client";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useLanguage } from "@/lib/i18n";
 
 export default function Footer() {
   const { t } = useLanguage();
+  const pathname = usePathname();
   const year = new Date().getFullYear();
+
+  // No white footer strip on the chat screen — dark edge-to-edge.
+  if (pathname === "/chat") return null;
 
   return (
     <footer className="border-t border-zaara-200 bg-white">

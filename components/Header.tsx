@@ -20,6 +20,10 @@ export default function Header() {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
 
+  // The chat screen is dark edge-to-edge — no light site header there.
+  // Its own slim top bar (hamburger + New Chat + ⋮) is the only header.
+  if (pathname === "/chat") return null;
+
   return (
     <header className="sticky top-0 z-40 border-b border-zaara-200 bg-cream/90 backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
