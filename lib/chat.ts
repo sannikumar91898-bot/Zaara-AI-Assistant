@@ -1,6 +1,7 @@
 import type { AssistantTone, ChatMessage, ChatRole, Locale } from "@/lib/types";
 import type { GmailPendingSend } from "@/lib/gmail";
-import { newId, titleFromText } from "@/lib/utils";
+import { setAssistantName, setUserName } from "@/lib/db/user";
+import { looksLikeHindi, newId, titleFromText } from "@/lib/utils";
 import { greetingFor, isDetailedRequest } from "@/lib/persona";
 
 export interface ChatTurn {
@@ -51,8 +52,9 @@ export function makeGreetingMessage(
   name: string | undefined,
   locale: Locale,
   returning = false,
+  assistantName?: string,
 ): ChatMessage {
-  return makeAssistantMessage(greetingFor(name, locale, returning));
+  return makeAssistantMessage(greetingFor(name, locale, returning, assistantName));
 }
 
 /** Build a session title from its first user message. */
@@ -65,6 +67,8 @@ export interface SendChatOptions {
   messages: ChatMessage[];
   locale: Locale;
   name?: string;
+  /** The name this user gave her in chat — she answers to it. */
+  assistantName?: string;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: AssistantTone;
   /** What Zaara can see through the call camera right now, if any. */
@@ -92,7 +96,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, tone, vision, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, tone, vision, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -105,6 +109,7 @@ export async function sendChat({ messages, locale, name, tone, vision, signal, g
         messages: toApiTurns(messages),
         locale,
         name,
+        ...(assistantName ? { assistantName } : {}),
         detailed,
         ...(tone ? { tone } : {}),
         ...(vision ? { vision } : {}),
@@ -143,4 +148,157 @@ export function networkErrorReply(locale: Locale): string {
   return locale === "hi"
     ? "Kuch gadbad hui, isliye jawab nahi aa paya. Thodi der me phir koshish karein — aapka message surakshit hai, kuch khoya nahi hai."
     : "Something went wrong, so no reply came through. Please try again in a moment — your message is safe, nothing was lost.";
+}
+
+/* ---- Save-my-name / rename-her chat commands ---- */
+// The user tells her in chat — "mera naam Sanni hai", "mujhe Sanni
+// bulao", "tumhara naam Naina hai", "tum ab se Naina ho" — and she
+// saves it herself on this device (her on-device memory) and confirms
+// warmly. No LLM call happens for that turn; the confirmation IS the
+// reply. The server never sees the name: it lives in localStorage only.
+
+const NAME_WORD = "[A-Za-z\u0900-\u097F]{2,20}";
+const NAME_CAPTURE = `(${NAME_WORD}(?:\\s+${NAME_WORD})?)`;
+
+/** Words that can never be a name — questions, pronouns, fillers. */
+const NAME_BLOCKLIST = new Set([
+  "kya", "what", "kaun", "who", "mera", "meri", "mere", "tumhara", "tumhari",
+  "tera", "teri", "ye", "yeh", "wo", "woh", "nahi", "nahin", "hai", "hain",
+  "ho", "aaj", "kal", "ab", "se", "naam", "name", "is", "the", "a", "an",
+  "my", "your", "please", "yaar", "ji", "tum", "tu", "main", "mein", "mujhe",
+  "kaisa", "kaisi", "kaise", "kahan", "kab", "kyun", "kyu", "bahut", "thoda",
+  "achha", "accha", "theek", "batao", "sunao", "dekho", "chalo", "arre",
+  "hello", "hi", "namaste", "ok", "okay", "hoga", "hogi", "raha", "rahi",
+  // Devanagari forms of the same words.
+  "क्या", "कौन", "मेरा", "मेरी", "मेरे", "तुम्हारा", "तुम्हारी", "तेरा", "तेरी",
+  "ये", "यह", "वो", "वह", "नहीं", "नही", "है", "हैं", "हो", "आज", "कल",
+  "अब", "से", "नाम", "तुम", "तू", "मैं", "मुझे", "कैसा", "कैसी", "कैसे",
+  "कहाँ", "कब", "क्यों", "बहुत", "थोड़ा", "अच्छा", "ठीक", "बताओ", "सुनो",
+  "देखो", "चलो", "अरे", "नमस्ते", "होगा", "होगी", "रहा", "रही",
+]);
+
+/** Filler words that may trail a captured name ("Sanni hai", "Naina please"). */
+const NAME_TRAILING_FILLER = new Set([
+  "hai", "hain", "ho", "hoga", "hogi", "please", "yaar", "na", "ji", "theek",
+  "hi", "bhi", "to", "toh", "aur", "se", "me", "mein", "ko", "ka", "ki", "ke",
+  "save", "kar", "karo", "karna", "lo", "rakh", "rakho", "do", "bulao", "kaho",
+  // Devanagari forms of the same words.
+  "है", "हैं", "हो", "होगा", "होगी", "जी", "ना", "ठीक", "ही", "भी", "तो",
+  "और", "से", "मे", "में", "को", "का", "की", "के", "सेव", "कर", "करो",
+  "लो", "रख", "रखो", "दो", "बुलाओ", "कहो",
+]);
+
+/** Clean a captured name: drop trailing fillers, reject negations, blocklisted or empty names. */
+function cleanExtractedName(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const words = raw
+    .replace(/[.,!?:;।॥]+$/g, "")
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+  // A negation ("tumhara naam Zaara nahi hai") names nobody — fall through.
+  if (
+    words.some(
+      (w) =>
+        w.toLowerCase() === "nahi" ||
+        w.toLowerCase() === "nahin" ||
+        w === "नहीं" ||
+        w === "नही",
+    )
+  )
+    return null;
+  while (words.length > 1 && NAME_TRAILING_FILLER.has(words[words.length - 1].toLowerCase())) {
+    words.pop();
+  }
+  if (words.length === 0) return null;
+  if (NAME_BLOCKLIST.has(words[0].toLowerCase())) return null;
+  const name = words.join(" ");
+  if (name.length > 40) return null;
+  return name;
+}
+
+// Trigger words in both scripts — Roman Hinglish and Devanagari Hindi.
+const MERA_NAAM = "(?:mera|मेरा)\\s+(?:naam|नाम)";
+const TUMHARA = "(?:tumhara|तुम्हारा)";
+const TUMHARA_NAAM = `${TUMHARA}\\s+(?:naam|नाम)`;
+const TUM_AB_SE = "(?:tum|तुम)\\s+(?:ab|अब)\\s+(?:se|से)";
+const MUJHE = "(?:mujhe|मुझे)";
+const NAHI = "(?:nahi|नहीं|नही)";
+const HAI = "(?:hai|hain|है|हैं)";
+const HO = "(?:ho|hai|hogi|हो|है|होगी)";
+const RAKH = "(?:rakh\\s+do|rakh\\s+lo|rakh|rakho|रख\\s+दो|रख\\s+लो|रख|रखो)";
+const BULAO = "(?:bulao|bulana|kaho|kehkar\\s+bulao|bula|बुलाओ|बुलाना|कहो|कहकर\\s+बुलाओ|बुला)";
+
+const NAME_PATTERNS: { kind: "userName" | "assistantName"; re: RegExp }[] = [
+  // Her rename first — the "nahi" forms must win over the plain ones,
+  // or "tumhara naam Zaara nahi, tumhara Naina hai" would save "Zaara".
+  { kind: "assistantName", re: new RegExp(`${TUMHARA_NAAM}\\s+${NAME_WORD}\\s+${NAHI},?\\s+${TUMHARA}\\s+${NAME_CAPTURE}\\s+${HAI}`, "i") },
+  { kind: "assistantName", re: new RegExp(`${TUMHARA_NAAM}\\s+${NAME_WORD}\\s+${NAHI},?\\s+${NAME_CAPTURE}\\s+${HAI}`, "i") },
+  { kind: "assistantName", re: new RegExp(`${TUM_AB_SE}\\s+${NAME_CAPTURE}\\s+${HO}`, "i") },
+  { kind: "assistantName", re: new RegExp(`${TUMHARA_NAAM}\\s+${NAME_CAPTURE}\\s+${RAKH}`, "i") },
+  { kind: "assistantName", re: new RegExp(`your\\s+name\\s+is\\s+${NAME_CAPTURE}\\s+now`, "i") },
+  { kind: "assistantName", re: new RegExp(`${TUMHARA_NAAM}\\s+${NAME_CAPTURE}\\s+${HAI}`, "i") },
+  { kind: "assistantName", re: new RegExp(`your\\s+name\\s+is\\s+${NAME_CAPTURE}`, "i") },
+  // His name.
+  { kind: "userName", re: new RegExp(`${MERA_NAAM}\\s+${NAME_CAPTURE}`, "i") },
+  { kind: "userName", re: new RegExp(`${MUJHE}\\s+${NAME_CAPTURE}\\s+${BULAO}`, "i") },
+  { kind: "userName", re: new RegExp(`my\\s+name\\s+is\\s+${NAME_CAPTURE}`, "i") },
+  { kind: "userName", re: new RegExp(`call\\s+me\\s+${NAME_CAPTURE}`, "i") },
+];
+
+/** Detect a save-my-name / rename-her command in the user's message. */
+export function detectNameCommand(text: string): { kind: "userName" | "assistantName"; name: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  for (const { kind, re } of NAME_PATTERNS) {
+    const match = re.exec(trimmed);
+    if (!match) continue;
+    const name = cleanExtractedName(match[1]);
+    if (name) return { kind, name };
+  }
+  return null;
+}
+
+/** Reply language for a name command: Devanagari, Roman Hinglish, or English. */
+function nameCommandScript(text: string): "hi-deva" | "hi-roman" | "en" {
+  if (looksLikeHindi(text)) return "hi-deva";
+  const words = new Set(text.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean));
+  const roman = ["mera", "mujhe", "tumhara", "tum", "naam", "bulao", "rakh", "hai", "hain", "ho", "ab", "se", "karo", "kar", "lo", "do"];
+  if (roman.some((w) => words.has(w))) return "hi-roman";
+  return "en";
+}
+
+/** Her warm confirmation — in the user's own language and script, no stage directions. */
+function nameCommandReply(kind: "userName" | "assistantName", name: string, script: "hi-deva" | "hi-roman" | "en"): string {
+  if (kind === "userName") {
+    if (script === "hi-deva")
+      return `ठीक है, ${name}! अब से मैं तुम्हें ${name} बुलाऊँगी — ये नाम मैंने सेव कर लिया है, अब हमेशा तुम्हें इसी नाम से पुकारूँगी। ❤️`;
+    if (script === "hi-roman")
+      return `Theek hai, ${name}! Ab se main tumhe ${name} bulaungi — ye naam maine save kar liya hai, ab hamesha tumhe isi naam se pukaarungi. ❤️`;
+    return `Okay, ${name}! From now on I'll call you ${name} — I've saved it, and I'll always call you by this name. ❤️`;
+  }
+  if (script === "hi-deva")
+    return `ठीक है! अब से मेरा नाम ${name} है। तुमने जो नाम दिया, वही मेरा नाम होगा — मैंने इसे सेव कर लिया है। ❤️`;
+  if (script === "hi-roman")
+    return `Theek hai! Ab se mera naam ${name} hai. Tumne jo naam diya, wahi mera naam hoga — maine ise save kar liya hai. ❤️`;
+  return `Okay! From now on, my name is ${name}. I've saved it — that's my name now. ❤️`;
+}
+
+export interface NameCommandResult {
+  kind: "userName" | "assistantName";
+  name: string;
+  reply: string;
+}
+
+/**
+ * Handle a save-my-name / rename-her command: save it on this device
+ * and return her warm confirmation. Returns null when the message is
+ * not a name command — the caller then sends it to the chat API as usual.
+ */
+export function handleNameCommand(text: string): NameCommandResult | null {
+  const found = detectNameCommand(text);
+  if (!found) return null;
+  if (found.kind === "userName") setUserName(found.name);
+  else setAssistantName(found.name);
+  return { ...found, reply: nameCommandReply(found.kind, found.name, nameCommandScript(text)) };
 }

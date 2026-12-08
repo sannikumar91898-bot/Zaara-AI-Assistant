@@ -13,7 +13,7 @@ import Message, { copyText } from "@/components/Message";
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
-import { makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
+import { handleNameCommand, makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
 import { loadActiveSession, loadProfile, saveActiveSessionId } from "@/lib/memory";
 import { loadGmailConnection } from "@/lib/gmail";
@@ -25,7 +25,7 @@ import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
-import { ZAARA_GREETING } from "@/lib/persona";
+import { assistantDisplayName, greetingFor } from "@/lib/persona";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, UserProfile } from "@/lib/types";
 
 const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as const;
@@ -133,6 +133,12 @@ export default function ChatBox() {
   const ce = (path: string) => translate("en", path);
   const [mounted, setMounted] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
+  // The name this user gave her in chat ("tumhara naam Naina hai") —
+  // her real name stays "Zaara"; the nickname is per-user, on-device.
+  const assistantName = assistantDisplayName(profile?.assistantName);
+  /** Swap her name into a fixed UI string ("Message Zaara…", "Zaara is thinking…"). */
+  const zaaraText = (text: string) =>
+    assistantName === "Zaara" ? text : text.replace("Zaara", assistantName);
   const [session, setSession] = useState<ChatSession | null>(null);
   const [input, setInput] = useState("");
   const [thinking, setThinking] = useState(false);
@@ -433,6 +439,7 @@ export default function ChatBox() {
           messages: baseMessages,
           locale,
           name: profile?.name || undefined,
+          assistantName: profile?.assistantName || undefined,
           tone: profile?.tone ?? "warm",
           vision,
           signal: controller.signal,
@@ -467,7 +474,7 @@ export default function ChatBox() {
         setThinking(false);
       }
     },
-    [captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.name, session, showSpeakingFor],
+    [captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.assistantName, profile?.name, session, showSpeakingFor],
   );
 
   const send = useCallback(
@@ -553,6 +560,19 @@ export default function ChatBox() {
         }
         // A new topic — the stale draft is dropped, never sent.
         setPendingGmailSend(null);
+      }
+
+      // A name command ("mera naam Sanni hai" / "tumhara naam Naina hai") —
+      // typed chat only, never in a call. She saves it herself on this
+      // device and confirms warmly; no LLM call for this turn.
+      if (!callActiveRef.current) {
+        const handled = handleNameCommand(text);
+        if (handled) {
+          setProfile(loadProfile());
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(handled.reply)] });
+          showSpeakingFor(handled.reply);
+          return;
+        }
       }
 
       await fetchReply(withUser.messages);
@@ -873,7 +893,8 @@ export default function ChatBox() {
     // Call karte hi Zaara pehle bolti hai — user ko chupchaap intezaar
     // nahi karna padta. Greeting bolkar hi sunna shuru karti hai.
     // The greeting also shows as the first subtitle.
-    setCallCaption(ZAARA_GREETING[locale]);
+    const callGreeting = greetingFor(undefined, locale, false, assistantName);
+    setCallCaption(callGreeting);
     callPhaseRef.current = "speaking";
     setSpeaking(true);
     const rate = profile?.voiceRate ?? 1;
@@ -883,9 +904,9 @@ export default function ChatBox() {
       callPhaseRef.current = "listening";
       beginListening();
     };
-    const started = speak(ZAARA_GREETING[locale], locale, rate, afterGreeting);
+    const started = speak(callGreeting, locale, rate, afterGreeting);
     if (!started) afterGreeting();
-  }, [beginListening, clearSpeakVisual, inCall, locale, profile?.voiceRate, startCamera]);
+  }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, profile?.voiceRate, startCamera]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
   const toggleSpeaker = useCallback(() => {
@@ -983,14 +1004,14 @@ export default function ChatBox() {
     "--ambient-core": ambientTone.core,
     "--ambient-side": ambientTone.side,
   } as CSSProperties;
-  const greeting = ZAARA_GREETING[locale];
+  const greeting = greetingFor(undefined, locale, false, assistantName);
   const callStatus = inCall
     ? micUnavailable
       ? ce("chat.micUnavailable")
       : callListening
         ? ce("chat.callListening")
         : thinking
-          ? ce("chat.thinking")
+          ? zaaraText(ce("chat.thinking"))
           : speaking
             ? ce("chat.speaking")
             : ce("chat.onCall")
@@ -1164,7 +1185,7 @@ export default function ChatBox() {
           </div>
           <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-2 text-center">
             <p className="text-sm text-[#b4b4b4]" aria-live="polite">
-              {ce("chat.talkingWith")}
+              {zaaraText(ce("chat.talkingWith"))}
             </p>
             {/* Hero avatar — Zaara fills most of the call screen, like
                 ChatGPT voice mode. Big round face (up to 400px, sized to
@@ -1188,7 +1209,7 @@ export default function ChatBox() {
               </div>
               <VideoAvatar state={avatarState} motionEnabled={profile.avatarMotion} fluid />
             </div>
-            <p className="mt-4 text-2xl font-semibold text-[#ececec]">Zaara</p>
+            <p className="mt-4 text-2xl font-semibold text-[#ececec]">{assistantName}</p>
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
               {micMuted ? ce("chat.muted") : callStatus}
             </p>
@@ -1346,7 +1367,7 @@ export default function ChatBox() {
           <h1 className="mt-5 text-2xl font-semibold text-[#ececec]">
             {profile.name ? `${t("common.hello")}, ${profile.name}!` : greeting}
           </h1>
-          <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{t("chat.emptyText")}</p>
+          <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{zaaraText(t("chat.emptyText"))}</p>
           <p className="mt-6 text-sm font-medium text-[#ececec]">{t("chat.exampleTitle")}</p>
           <div className="mt-2 flex w-full max-w-md flex-wrap items-center justify-center gap-2">
             {EXAMPLE_KEYS.map((key) => (
@@ -1365,16 +1386,16 @@ export default function ChatBox() {
               </button>
             ))}
           </div>
-          <p className="mt-4 text-xs text-[#b4b4b4]/70">{t("chat.saveNameHint")}</p>
+          <p className="mt-4 text-xs text-[#b4b4b4]/70">{zaaraText(t("chat.saveNameHint"))}</p>
         </div>
       ) : (
         <div
           role="log"
           aria-live="polite"
-          aria-label={t("chat.title")}
+          aria-label={zaaraText(t("chat.title"))}
           className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-6"
         >
-          <AvatarStage state={avatarState} motionEnabled={profile.avatarMotion} />
+          <AvatarStage state={avatarState} motionEnabled={profile.avatarMotion} assistantName={assistantName} />
           {session.messages.map((message: ChatMessage, i: number) => (
             <Message
               key={message.id}
@@ -1385,7 +1406,7 @@ export default function ChatBox() {
           ))}
           {thinking && (
             <div className="flex items-center gap-1.5 py-1" role="status">
-              <span className="sr-only">{t("chat.thinking")}</span>
+              <span className="sr-only">{zaaraText(t("chat.thinking"))}</span>
               {[0, 1, 2].map((i) => (
                 <span
                   key={i}
@@ -1515,7 +1536,7 @@ export default function ChatBox() {
             }}
           >
             <label htmlFor="chat-input" className="sr-only">
-              {t("chat.placeholder")}
+              {zaaraText(t("chat.placeholder"))}
             </label>
             <div className="relative shrink-0">
               <button
@@ -1576,10 +1597,10 @@ export default function ChatBox() {
                   void send(input);
                 }
               }}
-              placeholder={t("chat.placeholder")}
+              placeholder={zaaraText(t("chat.placeholder"))}
               rows={1}
               disabled={thinking || inCall}
-              aria-label={t("chat.placeholder")}
+              aria-label={zaaraText(t("chat.placeholder"))}
               className="max-h-[160px] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-[#ececec] outline-none placeholder:text-[#b4b4b4] disabled:opacity-60"
             />
             <MicButton

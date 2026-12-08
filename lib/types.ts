@@ -36,6 +36,12 @@ export interface UserProfile {
   theme: ThemeMode;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone: AssistantTone;
+  /**
+   * The name this user gave her in chat ("tumhara naam Naina hai") —
+   * a per-user nickname she adopts. Empty/unset means her real name,
+   * "Zaara". Stored on this device only, never on the server.
+   */
+  assistantName?: string;
   createdAt: number;
 }
 

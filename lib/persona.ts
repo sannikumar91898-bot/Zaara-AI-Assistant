@@ -189,8 +189,13 @@ export function stripStageDirections(reply: string): string {
 }
 
 export interface SystemPromptOptions {
-  /** User's display name, when known — used warmly, occasionally. */
+  /** User's display name, when known — she always addresses him by it. */
   name?: string;
+  /**
+   * The name this user gave her in chat — she answers to it as if it
+   * were her own name. Empty/unset means her real name, "Zaara".
+   */
+  assistantName?: string;
   /** True when the user asked for a detailed answer. */
   detailed?: boolean;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
@@ -216,6 +221,12 @@ function toneGuidance(tone: AssistantTone, locale: "hi" | "en"): string {
 
 export function systemPromptFor(locale: "hi" | "en", opts: SystemPromptOptions = {}): string {
   let prompt = locale === "hi" ? ZAARA_PERSONA_HI : ZAARA_PERSONA_EN;
+  // A name the user gave her in chat ("tumhara naam Naina hai") — she
+  // answers to it everywhere, as if it were her own name.
+  const assistantName = assistantDisplayName(opts.assistantName);
+  if (assistantName !== "Zaara") {
+    prompt = prompt.split("Zaara").join(assistantName);
+  }
   const toneLine = toneGuidance(opts.tone ?? "warm", locale);
   if (toneLine) prompt += `\n${toneLine}`;
   const vision = opts.vision?.trim().slice(0, 500);
@@ -232,8 +243,8 @@ export function systemPromptFor(locale: "hi" | "en", opts: SystemPromptOptions =
   if (name) {
     prompt +=
       locale === "hi"
-        ? `\nUser ka naam ${name} hai. Naam ko kabhi-kabhi pyaar se istemal karo, har jawab me nahi.`
-        : `\nThe user's name is ${name}. Use it warmly, occasionally — not in every reply.`;
+        ? `\nUser ka naam ${name} hai. Har jawab me user ko isi naam se pukaaro — pyaar se aur natural tareeke se, jab tum unse baat kar rahi ho (har vaakya me zabardasti nahi).`
+        : `\nThe user's name is ${name}. Always address the user by this name in every reply — warmly and naturally, when you speak to them (not forced into every sentence).`;
   }
   return prompt;
 }
@@ -245,6 +256,23 @@ export const ZAARA_GREETING: Record<"hi" | "en", string> = {
 };
 
 /**
+ * The name she answers to: the nickname this user gave her in chat,
+ * or her real name "Zaara" when none was given.
+ */
+export function assistantDisplayName(assistantName?: string): string {
+  const clean = assistantName?.trim();
+  return clean || "Zaara";
+}
+
+/** Swap her name into a fixed greeting ("Main Zaara hoon" / "I am Zaara"). */
+function withAssistantName(text: string, assistantName: string): string {
+  if (assistantName === "Zaara") return text;
+  return text
+    .replace("Main Zaara hoon", `Main ${assistantName} hoon`)
+    .replace("I am Zaara", `I am ${assistantName}`);
+}
+
+/**
  * Memory-aware greeting: uses the name when provided, and a warmer
  * "welcome back" line when the user already has earlier messages —
  * like meeting an old friend, not starting over.
@@ -253,18 +281,27 @@ export function greetingFor(
   name: string | undefined,
   locale: "hi" | "en",
   returning = false,
+  assistantName?: string,
 ): string {
+  const who = assistantDisplayName(assistantName);
   const clean = name?.trim();
+  let greeting: string;
   if (locale === "hi") {
     if (clean && returning)
-      return `Namaste, ${clean}! Phir se swagat hai — tumne pichli baar jo bataya tha, wo mujhe yaad hai. Aaj kya karte hain?`;
-    if (clean) return `Namaste, ${clean}! Main Zaara hoon — tumhari dost aur smart personal AI assistant. Aaj kya karte hain?`;
-    if (returning) return "Namaste! Phir se swagat hai — baat wahi se aage badhate hain. Aaj kya karte hain?";
-    return ZAARA_GREETING.hi;
+      greeting = `Namaste, ${clean}! Phir se swagat hai — tumne pichli baar jo bataya tha, wo mujhe yaad hai. Aaj kya karte hain?`;
+    else if (clean)
+      greeting = `Namaste, ${clean}! Main Zaara hoon — tumhari dost aur smart personal AI assistant. Aaj kya karte hain?`;
+    else if (returning)
+      greeting = "Namaste! Phir se swagat hai — baat wahi se aage badhate hain. Aaj kya karte hain?";
+    else greeting = ZAARA_GREETING.hi;
+  } else {
+    if (clean && returning)
+      greeting = `Hello, ${clean}! Welcome back — I remember what you told me last time. What shall we do today?`;
+    else if (clean)
+      greeting = `Hello, ${clean}! I am Zaara — your friend and smart personal AI assistant. What shall we do today?`;
+    else if (returning)
+      greeting = "Hello! Welcome back — let's pick up where we left off. What shall we do today?";
+    else greeting = ZAARA_GREETING.en;
   }
-  if (clean && returning)
-    return `Hello, ${clean}! Welcome back — I remember what you told me last time. What shall we do today?`;
-  if (clean) return `Hello, ${clean}! I am Zaara — your friend and smart personal AI assistant. What shall we do today?`;
-  if (returning) return "Hello! Welcome back — let's pick up where we left off. What shall we do today?";
-  return ZAARA_GREETING.en;
+  return withAssistantName(greeting, who);
 }

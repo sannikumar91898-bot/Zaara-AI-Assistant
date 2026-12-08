@@ -30,6 +30,8 @@ interface ChatRequestBody {
   messages?: IncomingMessage[];
   locale?: "hi" | "en";
   name?: string;
+  /** The name this user gave her in chat — she answers to it. */
+  assistantName?: string;
   detailed?: boolean;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: "warm" | "playful" | "calm";
@@ -362,6 +364,7 @@ export async function POST(req: NextRequest) {
   const tone = body.tone === "playful" || body.tone === "calm" ? body.tone : "warm";
   const system = systemPromptFor(locale, {
     name: body.name,
+    assistantName: body.assistantName,
     detailed,
     tone,
     vision: body.vision?.trim().slice(0, 500),
