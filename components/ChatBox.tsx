@@ -489,6 +489,49 @@ export default function ChatBox() {
       A missing, denied or unsupported mic never blocks the call: only
       listening stays off (video keeps playing), and the mic button
       retries it. */
+  /** Camera auto-on (SANNI's rule): call khulte hi front camera apne
+      aap chalu ho jata hai, taaki Zaara ki screen par user dikhe. Browser
+      ek baar permission poochhega; nahi mili to sirf ek chhota note
+      dikhega aur call chalti rahegi — call kabhi nahi tootegi. */
+  const startCamera = useCallback(async () => {
+    if (cameraStreamRef.current) return;
+    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
+      setCameraDenied(true);
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user" },
+        audio: false,
+      });
+      // Tab tak call band ho gayi ho to stream turant band kar do.
+      if (!callActiveRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      cameraStreamRef.current = stream;
+      setCameraStream(stream);
+      setCameraOn(true);
+      setCameraDenied(false);
+    } catch {
+      setCameraDenied(true);
+    }
+  }, []);
+
+  /** Second camera: front camera on/off. Auto-on ke baad bhi 📷 button
+      se band/chalu kar sakte hain; denial sirf note dikhata hai. */
+  const toggleCamera = useCallback(async () => {
+    if (cameraStreamRef.current) {
+      cameraStreamRef.current.getTracks().forEach((track) => track.stop());
+      cameraStreamRef.current = null;
+      setCameraStream(null);
+      setCameraOn(false);
+      setCameraDenied(false);
+      return;
+    }
+    await startCamera();
+  }, [startCamera]);
+
   const startCall = useCallback(async () => {
     if (inCall) return;
     stopSpeaking();
@@ -508,6 +551,11 @@ export default function ChatBox() {
     // user allows the mic after listening already failed, listening
     // restarts on its own; if they deny it, the call simply stays
     // mic-off with the video playing.
+    // Camera apne aap on: call khulte hi front camera chalu ho jata
+    // hai (SANNI ka rule). Permission ka intezaar background me hota
+    // hai — greeting aur video tab tak chalti rehti hai.
+    setCameraDenied(false);
+    void startCamera();
     void (async () => {
       const result = speechRecognitionSupported() ? await checkMicrophone() : "not-supported";
       if (!callActiveRef.current) return;
@@ -540,7 +588,7 @@ export default function ChatBox() {
     };
     const started = speak(ZAARA_GREETING[locale], locale, rate, afterGreeting);
     if (!started) afterGreeting();
-  }, [beginListening, clearSpeakVisual, inCall, locale, profile?.voiceRate]);
+  }, [beginListening, clearSpeakVisual, inCall, locale, profile?.voiceRate, startCamera]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
   const toggleSpeaker = useCallback(() => {
@@ -553,34 +601,6 @@ export default function ChatBox() {
     }
   }, [clearSpeakVisual]);
 
-  /** Second camera: front camera on/off. Asks permission only when the
-      user taps it; a denial just shows a short note and stays off. */
-  const toggleCamera = useCallback(async () => {
-    if (cameraStreamRef.current) {
-      cameraStreamRef.current.getTracks().forEach((track) => track.stop());
-      cameraStreamRef.current = null;
-      setCameraStream(null);
-      setCameraOn(false);
-      setCameraDenied(false);
-      return;
-    }
-    if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
-      setCameraDenied(true);
-      return;
-    }
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "user" },
-        audio: false,
-      });
-      cameraStreamRef.current = stream;
-      setCameraStream(stream);
-      setCameraOn(true);
-      setCameraDenied(false);
-    } catch {
-      setCameraDenied(true);
-    }
-  }, []);
 
   // Attach the camera stream to its preview video when it arrives.
   useEffect(() => {
