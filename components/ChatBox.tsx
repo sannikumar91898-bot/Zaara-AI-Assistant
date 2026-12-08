@@ -7,6 +7,8 @@ import type { CSSProperties } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import VideoAvatar from "@/components/VideoAvatar";
 import AvatarStage from "@/components/AvatarStage";
+import MoodScene from "@/components/MoodScene";
+import { sceneMood, type SceneMood } from "@/lib/mood";
 import Message, { copyText } from "@/components/Message";
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
@@ -31,18 +33,20 @@ const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as cons
 type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | "info" | null;
 
 /** Ambient call background — Zaara's mood, fully automatic. The glow hue
- *  follows her Personality & Tone (warm = rose/gold, playful =
- *  violet/pink, calm = teal/blue); the motion follows her call state
- *  (idle = calm breath, listening = gentle pulse, thinking = slow drift,
- *  speaking = warm rhythmic pulse). There is NO user control for this —
- *  no toggle, no Settings row — it changes by itself. The colours travel
- *  as CSS variables so the hue can crossfade over ~2s (see .ambient-tone
- *  in globals.css); the motion is a slow keyframe animation, never a
- *  flash. prefers-reduced-motion kills the pulsing (static soft glow). */
-const AMBIENT_TONES: Record<AssistantTone, { glow: string; core: string; side: string }> = {
+ *  follows her scene mood (warm = rose/gold, playful =
+ *  violet/pink, calm = teal/blue, angry = ember red); the motion follows
+ *  her call state (idle = calm breath, listening = gentle pulse,
+ *  thinking = slow drift, speaking = warm rhythmic pulse). There is NO
+ *  user control for this — no toggle, no Settings row — it changes by
+ *  itself. The colours travel as CSS variables so the hue can crossfade
+ *  over ~2s (see .ambient-tone in globals.css); the motion is a slow
+ *  keyframe animation, never a flash. prefers-reduced-motion kills the
+ *  pulsing (static soft glow). */
+const AMBIENT_TONES: Record<SceneMood, { glow: string; core: string; side: string }> = {
   warm: { glow: "rgba(244, 114, 182, 0.55)", core: "rgba(251, 191, 36, 0.32)", side: "rgba(244, 114, 182, 0.10)" },
   playful: { glow: "rgba(167, 139, 250, 0.55)", core: "rgba(244, 114, 182, 0.32)", side: "rgba(167, 139, 250, 0.10)" },
   calm: { glow: "rgba(45, 212, 191, 0.50)", core: "rgba(96, 165, 250, 0.32)", side: "rgba(45, 212, 191, 0.10)" },
+  angry: { glow: "rgba(239, 68, 68, 0.55)", core: "rgba(249, 115, 22, 0.32)", side: "rgba(239, 68, 68, 0.12)" },
 };
 
 const AMBIENT_ANIMATION: Record<AvatarState, string> = {
@@ -876,8 +880,11 @@ export default function ChatBox() {
   if (!mounted || !session || !profile) return <Loading />;
 
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
-  // Ambient background colours — driven by Zaara's tone, never by the user.
-  const ambientTone = AMBIENT_TONES[profile.tone ?? "warm"];
+  // The scene mood — her tone, or "angry" while her latest reply is
+  // upset. Drives the background scene AND the avatar glow hue.
+  const scene = sceneMood(session.messages, profile.tone ?? "warm");
+  // Ambient background colours — driven by Zaara's mood, never by the user.
+  const ambientTone = AMBIENT_TONES[scene];
   const ambientVars = {
     "--ambient-glow": ambientTone.glow,
     "--ambient-core": ambientTone.core,
@@ -898,6 +905,9 @@ export default function ChatBox() {
 
   return (
     <div className="-mx-4 -my-8 flex min-h-[100dvh] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]">
+      {/* Mood scene — fills the whole screen behind the chat, including
+          the empty sides on wide screens. CSS only, fully automatic. */}
+      <MoodScene mood={scene} state={avatarState} fixed />
       {/* Top bar, ChatGPT app style: hamburger + New Chat on the left,
           the ⋮ menu on the right. No name or avatar here — the empty state
           below carries Zaara's face and greeting. */}
@@ -1034,19 +1044,12 @@ export default function ChatBox() {
       {/* Call mode: full-screen takeover like ChatGPT voice — big avatar at the top-centre, three controls below, back-to-typing at the bottom. */}
       {inCall && (
         <div ref={callCardRef} style={ambientVars} className="ambient-tone fixed inset-0 z-50 flex flex-col bg-[#212121] text-[#ececec]">
-          {/* Ambient background — Zaara's mood, fully automatic: a faint
-              tint washes the dark sides of the call screen. Hue follows
-              her Personality & Tone, and crossfades over ~2s (see
-              .ambient-tone in globals.css). No user control exists. */}
-          <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-            <div
-              className="absolute inset-0"
-              style={{
-                background:
-                  "radial-gradient(120% 90% at 50% 0%, var(--ambient-side) 0%, transparent 60%), radial-gradient(100% 100% at 50% 100%, var(--ambient-side) 0%, transparent 70%)",
-              }}
-            />
-          </div>
+          {/* Mood scene — Zaara's mood, fully automatic: the whole call
+              screen changes with her (starry calm, golden warm, lively
+              playful, stormy angry), crossfading over ~2s. No user
+              control exists. The avatar glow below still uses the
+              --ambient-* hue vars, keyed to the same mood. */}
+          <MoodScene mood={scene} state={avatarState} />
           <div className="flex items-center justify-between px-4 py-3">
             <button
               type="button"

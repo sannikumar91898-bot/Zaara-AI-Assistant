@@ -99,6 +99,74 @@ body {
     --ambient-side 2s ease;
 }
 
+/* Mood scenes — CSS-only backgrounds that follow Zaara's mood
+   (components/MoodScene.tsx). Slow, soft motion only; the tempo follows
+   her call state through --scene-speed (idle slow, speaking faster).
+   Never fast, never flashing. */
+.scene {
+  --scene-speed: 1;
+}
+.scene[data-state="idle"] {
+  --scene-speed: 1.5;
+}
+.scene[data-state="listening"] {
+  --scene-speed: 1;
+}
+.scene[data-state="thinking"] {
+  --scene-speed: 1.2;
+}
+.scene[data-state="speaking"] {
+  --scene-speed: 0.65;
+}
+@keyframes scene-drift {
+  0%,
+  100% {
+    transform: translate(0, 0) scale(1);
+  }
+  50% {
+    transform: translate(24px, -18px) scale(1.08);
+  }
+}
+@keyframes scene-sway {
+  0%,
+  100% {
+    transform: translateX(-4%) rotate(-2deg);
+  }
+  50% {
+    transform: translateX(4%) rotate(2deg);
+  }
+}
+@keyframes scene-twinkle {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes scene-ember {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+.scene-drift {
+  animation: scene-drift calc(18s * var(--scene-speed, 1)) ease-in-out infinite alternate;
+}
+.scene-sway {
+  animation: scene-sway calc(22s * var(--scene-speed, 1)) ease-in-out infinite alternate;
+}
+.scene-twinkle {
+  animation: scene-twinkle calc(4s * var(--scene-speed, 1)) ease-in-out infinite;
+}
+.scene-ember {
+  animation: scene-ember calc(3s * var(--scene-speed, 1)) ease-in-out infinite;
+}
+
 /* Respect users who prefer less motion. */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -120,6 +188,10 @@ body {
   .animate-ambient-listen,
   .animate-ambient-think,
   .animate-ambient-speak,
+  .scene-drift,
+  .scene-sway,
+  .scene-twinkle,
+  .scene-ember,
   .animate-pulse-ring,
   .animate-fade-up {
     animation: none !important;

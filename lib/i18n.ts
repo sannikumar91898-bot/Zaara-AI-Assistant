@@ -37,8 +37,10 @@ export interface LanguageContextValue {
 export const LanguageContext = createContext<LanguageContextValue>({
   locale: "hi",
   setLocale: () => undefined,
-  t: (path: string) => translate("hi", path),
-  strings: hi,
+  // UI strings are ALWAYS English (SANNI's rule) — the locale only
+  // drives Zaara's chat/voice language (persona, greeting, TTS).
+  t: (path: string) => translate("en", path),
+  strings: en,
 });
 
 export function useLanguage(): LanguageContextValue {
