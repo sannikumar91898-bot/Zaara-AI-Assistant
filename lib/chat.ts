@@ -69,6 +69,8 @@ export interface SendChatOptions {
   name?: string;
   /** The name this user gave her in chat — she answers to it. */
   assistantName?: string;
+  /** Long-term memories from earlier chats (this device only). */
+  memories?: { key: string; value: string }[];
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: AssistantTone;
   /** What Zaara can see through the call camera right now, if any. */
@@ -96,7 +98,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, tone, vision, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -110,6 +112,7 @@ export async function sendChat({ messages, locale, name, assistantName, tone, vi
         locale,
         name,
         ...(assistantName ? { assistantName } : {}),
+        ...(memories?.length ? { memories } : {}),
         detailed,
         ...(tone ? { tone } : {}),
         ...(vision ? { vision } : {}),

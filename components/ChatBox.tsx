@@ -14,6 +14,8 @@ import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
 import { handleNameCommand, makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
+import { handleFactsForMessage } from "@/lib/facts";
+import { recallFactsForPrompt } from "@/lib/db/memory";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
 import { loadActiveSession, loadProfile, saveActiveSessionId } from "@/lib/memory";
 import { loadGmailConnection } from "@/lib/gmail";
@@ -440,6 +442,9 @@ export default function ChatBox() {
           locale,
           name: profile?.name || undefined,
           assistantName: profile?.assistantName || undefined,
+          // Long-term memory travels with every turn — a new chat still
+          // knows what the user told her before.
+          memories: recallFactsForPrompt(),
           tone: profile?.tone ?? "warm",
           vision,
           signal: controller.signal,
@@ -574,6 +579,12 @@ export default function ChatBox() {
           return;
         }
       }
+
+      // Remember what matters: routines, plans, preferences — saved on
+      // this device so a new chat still knows them. Pattern facts save
+      // instantly; the LLM extraction runs in the background and never
+      // delays the reply.
+      handleFactsForMessage(text);
 
       await fetchReply(withUser.messages);
     },

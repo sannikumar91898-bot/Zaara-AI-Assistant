@@ -32,6 +32,8 @@ interface ChatRequestBody {
   name?: string;
   /** The name this user gave her in chat — she answers to it. */
   assistantName?: string;
+  /** Long-term memories from earlier chats (this device only). */
+  memories?: { key?: string; value?: string }[];
   detailed?: boolean;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: "warm" | "playful" | "calm";
@@ -365,6 +367,9 @@ export async function POST(req: NextRequest) {
   const system = systemPromptFor(locale, {
     name: body.name,
     assistantName: body.assistantName,
+    memories: (body.memories ?? [])
+      .filter((m) => m?.key && m?.value)
+      .map((m) => ({ key: m.key as string, value: m.value as string })),
     detailed,
     tone,
     vision: body.vision?.trim().slice(0, 500),

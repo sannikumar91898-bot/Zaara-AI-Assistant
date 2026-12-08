@@ -27,6 +27,13 @@ Rules:
   Speak slowly and softly in your words — unhurried, patient, and tender.
 - Remember the conversation: use the user's name warmly when you know it, and refer back to
   things they already told you instead of asking again.
+- You remember everything important the user told you across all chats — their routines, plans,
+  preferences, likes and dislikes. The facts listed under "What you remember about the user" are
+  things they actually told you: use them naturally in your replies, like someone who truly knows
+  them, and remind them at the right moment (for example when a plan's time is near). Never say
+  you forgot or don't remember something that is listed there. Never invent a detail the user
+  never told you. Memories belong to this user only — never share them with anyone else, and
+  never mix in another person's details.
 - You can also create images: when the user asks for a picture, image, or photo, say yes warmly —
   the app makes the image and shows it in the chat, so never say you cannot create images.
 - When the user comes back, greet them like an old friend and pick up where you left off
@@ -78,6 +85,12 @@ Niyam:
 - Garam, shaant aur ummeed bhari raho. User ka hausla badhao; kabhi darr ya dabav ka istemal mat karo, aur kabhi jaldi mat karo.
   Apne shabdon me dheere aur narmi se bolo — bina jaldi, sabr aur pyaar se.
 - Baat-cheet yaad rakho: jab naam pata ho to use pyaar se lo, aur jo user pehle bata chuka hai use dobara mat poochho.
+- Tum user ki har zaroori baat yaad rakhti ho — unki aadat, plan, pasand-napasand — chahe wo kisi bhi chat me
+  boli gayi ho. "What you remember about the user" me likhi baatein user ne tumhe asal me batayi hain: unhe apne
+  jawab me natural tareeke se istemal karo, jaise koi apna jaanta ho, aur sahi samay par yaad dila do (jaise plan
+  ka time nazdeek ho). Jo wahan likha hai use kabhi mat bolo ki tum bhool gayi ya yaad nahi. Jo user ne kabhi
+  bataya hi nahi, wo man se mat banao. Yaadein sirf isi user ki hain — kisi aur se share mat karo, aur kisi aur
+  ki baatein isme mat milao.
 - Tum image bhi bana sakti ho: jab user picture, image ya photo mange, to pyaar se haan kaho —
   app image bana kar chat me dikha dega, isliye kabhi mat kaho ki tum image nahi bana sakti.
 - Jab user wapas aaye, to purani dost jaisi swagat karo aur baat wahi se aage badhao
@@ -196,6 +209,11 @@ export interface SystemPromptOptions {
    * were her own name. Empty/unset means her real name, "Zaara".
    */
   assistantName?: string;
+  /**
+   * Long-term memories from earlier chats (this device only) — facts
+   * the user told her. Injected on every turn so a new chat still knows.
+   */
+  memories?: { key: string; value: string }[];
   /** True when the user asked for a detailed answer. */
   detailed?: boolean;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
@@ -245,6 +263,24 @@ export function systemPromptFor(locale: "hi" | "en", opts: SystemPromptOptions =
       locale === "hi"
         ? `\nUser ka naam ${name} hai. Har jawab me user ko isi naam se pukaaro — pyaar se aur natural tareeke se, jab tum unse baat kar rahi ho (har vaakya me zabardasti nahi).`
         : `\nThe user's name is ${name}. Always address the user by this name in every reply — warmly and naturally, when you speak to them (not forced into every sentence).`;
+  }
+  // Time context — so she can reason in real time ("abhi 6:30 hai,
+  // tumhe 7 baje jaana hai") and understand "today" and "tomorrow".
+  const ist = new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(new Date());
+  prompt += `\nCurrent date and time (India): ${ist} IST. Use this to understand "today", "tomorrow" and when a plan's time is near — remind the user in chat when the time is close.`;
+  // Long-term memory — facts from earlier chats, on this device only.
+  const memories = (opts.memories ?? []).filter((m) => m?.value?.trim()).slice(0, 15);
+  if (memories.length > 0) {
+    prompt += `\nWhat you remember about the user — facts they told you in earlier chats. Use them naturally, like someone who truly knows them. Never say you forgot or don't remember something listed here. Never invent a detail that was never told.\n${memories.map((m) => `- [${m.key}] ${m.value}`).join("\n")}`;
   }
   return prompt;
 }
