@@ -30,7 +30,7 @@ export default function AvatarStage({
           : "avatar.idle";
 
   return (
-    <div className="sticky top-[122px] z-10 -mx-4 border-b border-white/10 bg-black/40 px-4 py-2.5 backdrop-blur-md">
+    <div className="sticky top-[122px] z-10 -mx-4 border-b border-white/10 bg-transparent px-4 py-2.5 backdrop-blur-md">
       <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
         <AvatarBox state={state} motionEnabled={motionEnabled} size={88} showState={false} />
         <div className="min-w-0">

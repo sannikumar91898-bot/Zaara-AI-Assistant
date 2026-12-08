@@ -166,14 +166,26 @@ export default function VideoAvatar({
   }, []);
 
   // Only the active clip plays; the rest stay paused (saves data/battery
-  // on mobile). The photo underneath covers any loading gap.
+  // on mobile). The photo underneath covers any loading gap. A fresh state
+  // always starts its clip from the opening (neutral) pose — resuming a
+  // paused clip mid-pose is what made the switch feel like a jerk.
+  const prevActiveRef = useRef<VideoKey>("idle");
   useEffect(() => {
     (Object.keys(VIDEO_SRC) as VideoKey[]).forEach((key) => {
       const v = videoRefs.current[key];
       if (!v || failed[key]) return;
-      if (key === active) playVideo(key);
-      else v.pause();
+      if (key === active) {
+        if (prevActiveRef.current !== key) {
+          try {
+            v.currentTime = 0;
+          } catch {
+            // Seeking can throw before data loads — play() retries below.
+          }
+        }
+        playVideo(key);
+      } else v.pause();
     });
+    prevActiveRef.current = active;
   }, [active, failed, playVideo]);
 
   // Autoplay unlock: if the browser blocked play() until the user
@@ -197,7 +209,8 @@ export default function VideoAvatar({
       {/* Photo base — always rendered, so the avatar is never a black box. */}
       <AvatarBox state={state} motionEnabled={motionEnabled} fluid showState={false} />
       {/* Clips stacked on top of the photo; only the active one is visible,
-          cross-fading with a 0.4s opacity transition (no black flash).
+          cross-fading with a slow 0.8s opacity dissolve (no black flash,
+          no hard cut — the eye sees one continuous person, not a switch).
           Explicit z-10: no photo, glow or overlay can ever cover a video. */}
       {(Object.keys(VIDEO_SRC) as VideoKey[]).map((key) => (
         <video
@@ -206,7 +219,7 @@ export default function VideoAvatar({
             videoRefs.current[key] = el;
           }}
           src={VIDEO_SRC[key]}
-          className={`absolute inset-0 z-10 h-full w-full rounded-full object-cover transition-opacity duration-[400ms] ${
+          className={`absolute inset-0 z-10 h-full w-full rounded-full object-cover transition-opacity duration-[800ms] ${
             !failed[key] && active === key ? "opacity-100" : "opacity-0"
           }`}
           muted
