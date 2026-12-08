@@ -124,6 +124,8 @@ export interface SystemPromptOptions {
   detailed?: boolean;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: AssistantTone;
+  /** What Zaara can see through the call camera right now, if any. */
+  vision?: string;
 }
 
 /** Extra tone line, appended to the persona — warm is the base persona itself. */
@@ -145,6 +147,13 @@ export function systemPromptFor(locale: "hi" | "en", opts: SystemPromptOptions =
   let prompt = locale === "hi" ? ZAARA_PERSONA_HI : ZAARA_PERSONA_EN;
   const toneLine = toneGuidance(opts.tone ?? "warm", locale);
   if (toneLine) prompt += `\n${toneLine}`;
+  const vision = opts.vision?.trim().slice(0, 500);
+  if (vision) {
+    prompt +=
+      locale === "hi"
+        ? `\nAbhi tum user ko camera se dekh sakti ho: ${vision}. Jo dikh raha hai use baat-cheet me natural tareeke se bolo — jaise koi saamne baitha insaan bolega (unki smile, wo kahan hain, kya kar rahe hain). Jab ye jaankari maujood ho, kabhi mat bolo ki tum unhe dekh nahi sakti.`
+        : `\nYou can see the user right now through the camera: ${vision}. Mention what you see naturally when it fits — like a person sitting across from them would (their smile, where they seem to be, what they seem to be doing). Never say you cannot see them while this context is present.`;
+  }
   if (opts.detailed) {
     prompt += `\n\n${locale === "hi" ? ZAARA_DETAIL_HI : ZAARA_DETAIL_EN}`;
   }

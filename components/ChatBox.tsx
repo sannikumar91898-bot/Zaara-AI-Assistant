@@ -284,6 +284,48 @@ export default function ChatBox() {
   }, []);
 
   /** Fetch Zaara's reply for the given messages and append it. */
+  /** One small JPEG frame from the call camera, or null. Call-only: the camera stream exists only during a call. */
+  const captureVisionFrame = useCallback((): string | null => {
+    if (!callActiveRef.current) return null;
+    const video = cameraVideoRef.current;
+    const stream = cameraStreamRef.current;
+    if (!video || !stream || !video.videoWidth) return null;
+    try {
+      const maxW = 480;
+      const scale = Math.min(1, maxW / video.videoWidth);
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return null;
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL("image/jpeg", 0.6);
+    } catch {
+      return null;
+    }
+  }, []);
+
+  /** Ask the server what Zaara can see in this frame. Silent failure — the reply just goes without vision. */
+  const describeVisionFrame = useCallback(
+    async (image: string, signal: AbortSignal): Promise<string | undefined> => {
+      try {
+        const res = await fetch("/api/vision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image }),
+          signal,
+        });
+        if (!res.ok) return undefined;
+        const data = (await res.json()) as { description?: string };
+        const description = data.description?.trim();
+        return description ? description : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    [],
+  );
+
   const fetchReply = useCallback(
     async (baseMessages: ChatMessage[], opts?: { confirmedSend?: GmailPendingSend }) => {
       if (!session) return;
@@ -294,11 +336,31 @@ export default function ChatBox() {
       setThinking(true);
       setNotice(null);
       try {
+        // Vision (call-only): one frame from the camera, described by the
+        // server, so Zaara's reply can talk about what she sees. Capped at
+        // 4s — a slow description never delays the reply; it just goes
+        // without vision. The frame is described and dropped, never stored.
+        let vision: string | undefined;
+        if (callActiveRef.current && cameraStreamRef.current) {
+          const frame = captureVisionFrame();
+          if (frame) {
+            const visionController = new AbortController();
+            const visionTimer = setTimeout(() => visionController.abort(), 4000);
+            try {
+              vision = await describeVisionFrame(frame, visionController.signal);
+            } finally {
+              clearTimeout(visionTimer);
+            }
+            // Stopped while vision ran — bail out, no reply.
+            if (controller.signal.aborted) return;
+          }
+        }
         const result = await sendChat({
           messages: baseMessages,
           locale,
           name: profile?.name || undefined,
           tone: profile?.tone ?? "warm",
+          vision,
           signal: controller.signal,
           // The user's own Gmail token travels with the chat request, so
           // a spoken "mere naye email dikhao" can actually read the inbox.
@@ -330,7 +392,7 @@ export default function ChatBox() {
         setThinking(false);
       }
     },
-    [clearSpeakVisual, locale, persist, profile?.name, session, showSpeakingFor, speakReply],
+    [captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.name, session, showSpeakingFor, speakReply],
   );
 
   const send = useCallback(

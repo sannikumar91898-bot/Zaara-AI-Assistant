@@ -30,6 +30,8 @@ interface ChatRequestBody {
   detailed?: boolean;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: "warm" | "playful" | "calm";
+  /** What Zaara can see through the call camera right now, if any. */
+  vision?: string;
   /** The user's own Gmail access token (from their device), if connected. */
   gmailToken?: string;
   /** A send draft the user already confirmed ("haan, bhej do"). */
@@ -281,7 +283,12 @@ export async function POST(req: NextRequest) {
   const detailed =
     body.detailed === true || (lastUser ? isDetailedRequest(lastUser.content) : false);
   const tone = body.tone === "playful" || body.tone === "calm" ? body.tone : "warm";
-  const system = systemPromptFor(locale, { name: body.name, detailed, tone });
+  const system = systemPromptFor(locale, {
+    name: body.name,
+    detailed,
+    tone,
+    vision: body.vision?.trim().slice(0, 500),
+  });
   const history = incoming.slice(-CHAT_CONFIG.maxMessagesSent);
   const maxTokens = detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
 

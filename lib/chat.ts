@@ -44,6 +44,8 @@ export interface SendChatOptions {
   name?: string;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: AssistantTone;
+  /** What Zaara can see through the call camera right now, if any. */
+  vision?: string;
   /** When aborted, the in-flight request is cancelled for real. */
   signal?: AbortSignal;
   /** The user's own Gmail access token, when Gmail is connected. */
@@ -65,7 +67,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, tone, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, tone, vision, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -80,6 +82,7 @@ export async function sendChat({ messages, locale, name, tone, signal, gmailToke
         name,
         detailed,
         ...(tone ? { tone } : {}),
+        ...(vision ? { vision } : {}),
         ...(gmailToken ? { gmailToken } : {}),
         ...(gmailConfirmedSend ? { gmailConfirmedSend } : {}),
       }),
