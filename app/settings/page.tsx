@@ -5,7 +5,7 @@ import Link from "next/link";
 import Loading from "@/components/Loading";
 import { deleteAllSessions } from "@/lib/db/chat";
 import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
-import { useLanguage } from "@/lib/i18n";
+import { translate, useLanguage } from "@/lib/i18n";
 import { applyTheme } from "@/lib/theme";
 import type { ThemeMode, UserProfile } from "@/lib/types";
 
@@ -117,7 +117,10 @@ function ModePreview({ mode }: { mode: ThemeMode }) {
 }
 
 export default function SettingsPage() {
-  const { t, locale, setLocale } = useLanguage();
+  const { locale, setLocale } = useLanguage();
+  // Settings is ALWAYS in English — SANNI's rule, whatever language
+  // the rest of the site uses. `st` reads the English strings directly.
+  const st = (path: string) => translate("en", path);
   const [mounted, setMounted] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [notice, setNotice] = useState("");
@@ -139,7 +142,7 @@ export default function SettingsPage() {
   const clearChats = () => {
     deleteAllSessions();
     clearAllMemory();
-    setNotice(t("settings.cleared"));
+    setNotice(st("settings.cleared"));
   };
 
   const theme = profile.theme ?? "system";
@@ -148,24 +151,24 @@ export default function SettingsPage() {
   return (
     <div className="-mx-4 -my-8 min-h-[calc(100dvh-65px)] bg-[#171717] px-4 py-6 text-[#ececec]">
       <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 animate-fade-up">
-        <h1 className="text-center text-xl font-semibold">{t("settings.title")}</h1>
+        <h1 className="text-center text-xl font-semibold">{st("settings.title")}</h1>
 
         {/* Who is using Zaara — name from the device, Free because V1 is free-only. */}
         <div className="flex items-center justify-between rounded-3xl border border-white/10 bg-[#262626] px-4 py-3.5">
           <span className="min-w-0 truncate text-[16px] font-medium">
-            {profile.name ? profile.name : t("settings.guest")}
+            {profile.name ? profile.name : st("settings.guest")}
           </span>
           <span className="shrink-0 rounded-full bg-white px-3 py-1 text-xs font-semibold text-black">
-            {t("settings.free")}
+            {st("settings.free")}
           </span>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <SectionLabel>{t("settings.account")}</SectionLabel>
+          <SectionLabel>{st("settings.account")}</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
-            <Row icon="👤" title={t("settings.profile")} href="/profile" />
-            <Row icon="🌐" title={t("settings.languageTitle")} subtitle={t("settings.languageText")}>
-              <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-1" role="group" aria-label={t("settings.languageTitle")}>
+            <Row icon="👤" title={st("settings.profile")} href="/profile" />
+            <Row icon="🌐" title={st("settings.languageTitle")} subtitle={st("settings.languageText")}>
+              <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-1" role="group" aria-label={st("settings.languageTitle")}>
                 {(["hi", "en"] as const).map((code) => (
                   <button
                     key={code}
@@ -181,31 +184,31 @@ export default function SettingsPage() {
                 ))}
               </span>
             </Row>
-            <Row icon="🔒" title={t("settings.privacy")} subtitle={t("settings.privacyText")} />
+            <Row icon="🔒" title={st("settings.privacy")} subtitle={st("settings.privacyText")} />
           </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <SectionLabel>{t("settings.app")}</SectionLabel>
+          <SectionLabel>{st("settings.app")}</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
-            <Row icon="✨" title={t("settings.capabilities")} href="/about" />
+            <Row icon="✨" title={st("settings.capabilities")} href="/about" />
             <div className="px-4 py-3.5">
               <div className="flex items-center gap-3">
                 <span aria-hidden className="w-6 shrink-0 text-center text-xl">
                   🎙️
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[16px]">{t("settings.voiceAndDictation")}</span>
-                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{t("settings.voiceText")}</span>
+                  <span className="block text-[16px]">{st("settings.voiceAndDictation")}</span>
+                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.voiceText")}</span>
                 </span>
                 <Switch
                   checked={profile.voiceEnabled}
                   onChange={(v) => update({ voiceEnabled: v })}
-                  label={t("settings.voiceToggle")}
+                  label={st("settings.voiceToggle")}
                 />
               </div>
               <label className="mt-4 block text-sm text-[#b4b4b4]">
-                {t("settings.voiceRate")}: {profile.voiceRate.toFixed(1)}×
+                {st("settings.voiceRate")}: {profile.voiceRate.toFixed(1)}×
                 <input
                   type="range"
                   min={0.6}
@@ -217,11 +220,11 @@ export default function SettingsPage() {
                 />
               </label>
             </div>
-            <Row icon="🖼️" title={t("settings.avatarTitle")} subtitle={t("settings.avatarText")}>
+            <Row icon="🖼️" title={st("settings.avatarTitle")} subtitle={st("settings.avatarText")}>
               <Switch
                 checked={profile.avatarMotion}
                 onChange={(v) => update({ avatarMotion: v })}
-                label={t("settings.avatarMotion")}
+                label={st("settings.avatarMotion")}
               />
             </Row>
             <div className="flex items-center gap-3 px-4 py-3.5">
@@ -229,8 +232,8 @@ export default function SettingsPage() {
                 🗑️
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[16px]">{t("settings.memoryTitle")}</span>
-                <span className="mt-0.5 block text-sm text-[#9a9a9a]">{t("settings.memoryText")}</span>
+                <span className="block text-[16px]">{st("settings.memoryTitle")}</span>
+                <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.memoryText")}</span>
                 {notice && <span className="mt-1 block text-sm text-[#b4b4b4]">{notice}</span>}
               </span>
               <button
@@ -238,20 +241,20 @@ export default function SettingsPage() {
                 onClick={clearChats}
                 className="shrink-0 rounded-full border border-blush-300 px-3 py-1.5 text-sm font-medium text-blush-300 transition hover:bg-blush-500/10"
               >
-                {t("settings.clearChat")}
+                {st("settings.clearChat")}
               </button>
             </div>
           </div>
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <SectionLabel>{t("settings.appearance")}</SectionLabel>
+          <SectionLabel>{st("settings.appearance")}</SectionLabel>
           <div className="rounded-3xl bg-[#262626] px-4 py-4">
             <div className="flex items-center gap-3">
               <span aria-hidden className="w-6 shrink-0 text-center text-xl">
                 🌙
               </span>
-              <span className="text-[16px]">{t("settings.colorMode")}</span>
+              <span className="text-[16px]">{st("settings.colorMode")}</span>
             </div>
             <div className="mt-4 grid grid-cols-3 gap-3">
               {modes.map((mode) => (
@@ -270,7 +273,7 @@ export default function SettingsPage() {
                       theme === mode ? "font-medium text-[#6ea8ff]" : "text-[#b4b4b4]"
                     }`}
                   >
-                    {t(`settings.${mode}`)}
+                    {st(`settings.${mode}`)}
                   </span>
                 </button>
               ))}
