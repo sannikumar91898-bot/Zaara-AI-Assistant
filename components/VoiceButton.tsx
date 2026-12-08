@@ -10,6 +10,8 @@ interface VoiceButtonProps {
   locale: Locale;
   /** Dark (ChatGPT-style) look for the chat screen. Logic is unchanged. */
   dark?: boolean;
+  /** Icon-only round button, matching the message action row. */
+  iconOnly?: boolean;
 }
 
 /**
@@ -17,7 +19,7 @@ interface VoiceButtonProps {
  * Stops when tapped again, and also notices when speech ends elsewhere
  * (e.g. a new user message stops it) so the button never stays stuck.
  */
-export default function VoiceButton({ text, locale, dark }: VoiceButtonProps) {
+export default function VoiceButton({ text, locale, dark, iconOnly }: VoiceButtonProps) {
   const { t } = useLanguage();
   const [speaking, setSpeaking] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -55,6 +57,24 @@ export default function VoiceButton({ text, locale, dark }: VoiceButtonProps) {
     const started = speak(text, locale, 1, () => setSpeaking(false));
     if (started) setSpeaking(true);
   };
+
+  if (iconOnly) {
+    return (
+      <button
+        type="button"
+        onClick={toggle}
+        disabled={!canSpeak && !speaking}
+        aria-label={speaking ? t("chat.speaking") : t("chat.speakReply")}
+        aria-pressed={speaking}
+        title={speaking ? t("chat.speaking") : t("chat.speakReply")}
+        className={`flex h-9 w-9 items-center justify-center rounded-full text-lg transition hover:bg-white/10 ${
+          speaking ? "bg-white/10 text-[#ececec]" : "text-[#b4b4b4] hover:text-[#ececec]"
+        } disabled:opacity-50`}
+      >
+        <span aria-hidden>{speaking ? "🔊" : "🔈"}</span>
+      </button>
+    );
+  }
 
   return (
     <button

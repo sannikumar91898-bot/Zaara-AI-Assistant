@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import VoiceButton from "@/components/VoiceButton";
@@ -108,115 +109,127 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
     saveFeedback(message.id, value);
   };
 
-  // ChatGPT app look: your messages are right-aligned dark-blue pills,
+  // ChatGPT app look: your messages are right-aligned dark-gray pills,
   // text only — nothing else inside the bubble.
   if (isUser) {
     return (
       <div className="flex animate-fade-up scroll-mt-[240px] justify-end">
-        <div className="max-w-[85%] rounded-3xl rounded-br-md bg-[#1e2a5a] px-4 py-3 text-white sm:max-w-[75%]">
+        <div className="max-w-[85%] rounded-3xl bg-[#2f2f2f] px-4 py-3 text-white sm:max-w-[75%]">
           <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
         </div>
       </div>
     );
   }
 
-  // Zaara's replies are plain text on the left, no avatar — with the
-  // action row below, like the ChatGPT app: copy, like, dislike,
-  // read aloud, share, more.
+  // Zaara's replies are plain text with her face beside them, like the
+  // ChatGPT app: small round avatar on the left, action row below —
+  // read aloud, copy, regenerate, more. Like/dislike/share live in the
+  // more menu, so nothing is lost, only tidied.
   const actionBtn =
     "flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]";
   const actionBtnActive = "bg-white/10 text-[#ececec]";
 
   return (
-    <div className="animate-fade-up scroll-mt-[240px] py-1">
-      <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ececec]">{message.text}</p>
-      <div className="mt-2 flex items-center gap-1">
-        <button
-          type="button"
-          onClick={() => void onCopy()}
-          aria-label={copied ? t("chat.copied") : t("chat.copy")}
-          title={copied ? t("chat.copied") : t("chat.copy")}
-          className={actionBtn}
-        >
-          <span aria-hidden>{copied ? "✓" : "⧉"}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => toggleFeedback("up")}
-          aria-label={t("chat.like")}
-          aria-pressed={feedback === "up"}
-          title={t("chat.like")}
-          className={`${actionBtn} ${feedback === "up" ? actionBtnActive : ""}`}
-        >
-          <span aria-hidden>👍</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => toggleFeedback("down")}
-          aria-label={t("chat.dislike")}
-          aria-pressed={feedback === "down"}
-          title={t("chat.dislike")}
-          className={`${actionBtn} ${feedback === "down" ? actionBtnActive : ""}`}
-        >
-          <span aria-hidden>👎</span>
-        </button>
-        <VoiceButton text={message.text} locale={locale} dark />
-        <button
-          type="button"
-          onClick={() => void onShare()}
-          aria-label={t("chat.share")}
-          title={copied ? t("chat.copied") : t("chat.share")}
-          className={actionBtn}
-        >
-          <span aria-hidden>⤴</span>
-        </button>
-        <div className="relative">
+    <div className="flex animate-fade-up scroll-mt-[240px] gap-3 py-1">
+      <Image
+        src="/avatar/zaara-face.webp"
+        alt=""
+        width={36}
+        height={36}
+        className="mt-0.5 h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-sky-300/80"
+      />
+      <div className="min-w-0 flex-1">
+        <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ececec]">{message.text}</p>
+        <div className="mt-2 flex items-center gap-1">
+          <VoiceButton text={message.text} locale={locale} dark iconOnly />
           <button
             type="button"
-            onClick={() => setMoreOpen((v) => !v)}
-            aria-label={t("chat.menu")}
-            aria-expanded={moreOpen}
+            onClick={() => void onCopy()}
+            aria-label={copied ? t("chat.copied") : t("chat.copy")}
+            title={copied ? t("chat.copied") : t("chat.copy")}
             className={actionBtn}
           >
-            <span aria-hidden>⋮</span>
+            <span aria-hidden>{copied ? "✓" : "⧉"}</span>
           </button>
-          {moreOpen && (
-            <>
-              <button
-                type="button"
-                aria-hidden
-                tabIndex={-1}
-                onClick={() => setMoreOpen(false)}
-                className="fixed inset-0 z-30 cursor-default"
-              />
-              <div className="absolute bottom-10 left-0 z-40 w-48 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
+          {isLast && onRegenerate && (
+            <button
+              type="button"
+              onClick={onRegenerate}
+              aria-label={t("chat.regenerate")}
+              title={t("chat.regenerate")}
+              className={actionBtn}
+            >
+              <span aria-hidden>↻</span>
+            </button>
+          )}
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMoreOpen((v) => !v)}
+              aria-label={t("chat.menu")}
+              aria-expanded={moreOpen}
+              className={actionBtn}
+            >
+              <span aria-hidden>⋮</span>
+            </button>
+            {moreOpen && (
+              <>
                 <button
                   type="button"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    void onCopy();
-                  }}
-                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
-                >
-                  <span aria-hidden>⧉</span> {t("chat.copy")}
-                </button>
-                {isLast && onRegenerate && (
+                  aria-hidden
+                  tabIndex={-1}
+                  onClick={() => setMoreOpen(false)}
+                  className="fixed inset-0 z-30 cursor-default"
+                />
+                <div className="absolute bottom-10 left-0 z-40 w-48 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
                   <button
                     type="button"
                     onClick={() => {
                       setMoreOpen(false);
-                      onRegenerate();
+                      toggleFeedback("up");
+                    }}
+                    aria-pressed={feedback === "up"}
+                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 ${feedback === "up" ? actionBtnActive : ""}`}
+                  >
+                    <span aria-hidden>👍</span> {t("chat.like")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      toggleFeedback("down");
+                    }}
+                    aria-pressed={feedback === "down"}
+                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 ${feedback === "down" ? actionBtnActive : ""}`}
+                  >
+                    <span aria-hidden>👎</span> {t("chat.dislike")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void onShare();
                     }}
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
                   >
-                    <span aria-hidden>↻</span> {t("chat.regenerate")}
+                    <span aria-hidden>⤴</span> {t("chat.share")}
                   </button>
-                )}
-              </div>
-            </>
-          )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void onCopy();
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
+                  >
+                    <span aria-hidden>⧉</span> {t("chat.copy")}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+          {copied && <span className="ml-1 text-xs text-[#b4b4b4]">{t("chat.copied")}</span>}
         </div>
-        {copied && <span className="ml-1 text-xs text-[#b4b4b4]">{t("chat.copied")}</span>}
       </div>
     </div>
   );

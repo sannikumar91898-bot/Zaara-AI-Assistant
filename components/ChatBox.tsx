@@ -1037,8 +1037,7 @@ export default function ChatBox() {
         </div>
       )}
 
-      {/* Notices and the composer — pinned to the bottom. Regenerate now
-          lives in each reply's ⋮ menu, like the ChatGPT app. */}
+      {/* Notices and the composer — pinned to the bottom. */}
       <div className="sticky bottom-0 z-20 bg-gradient-to-t from-black via-black to-transparent px-4 pb-3 pt-8">
         <div className="mx-auto w-full max-w-3xl">
           {notice && (
@@ -1197,7 +1196,6 @@ export default function ChatBox() {
               </button>
             )}
           </form>
-          <p className="mt-2 text-center text-xs text-[#b4b4b4]/70">{t("chat.subtitle")}</p>
         </div>
       </div>
     </div>
