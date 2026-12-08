@@ -143,6 +143,19 @@ export default function SettingsPage() {
     if (g) window.history.replaceState(null, "", window.location.pathname);
   }, []);
 
+  // Deep links from the chat menu (/settings#voice, /settings#personality)
+  // land on the right section — the page renders after mount, so scroll
+  // once it exists.
+  useEffect(() => {
+    if (!mounted) return;
+    const hash = window.location.hash;
+    if (!hash) return;
+    const timer = setTimeout(() => {
+      document.querySelector(hash)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [mounted]);
+
   if (!mounted || !profile) return <Loading />;
 
   const update = (patch: Partial<UserProfile>) => {
@@ -249,7 +262,7 @@ export default function SettingsPage() {
           <SectionLabel>{st("settings.app")}</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
             <Row icon="✨" title={st("settings.capabilities")} href="/about" />
-            <div className="px-4 py-3.5">
+            <div id="voice" className="scroll-mt-20 px-4 py-3.5">
               <div className="flex items-center gap-3">
                 <span aria-hidden className="w-6 shrink-0 text-center text-xl">
                   🎙️
@@ -276,6 +289,46 @@ export default function SettingsPage() {
                   className="mt-2 w-full accent-[#7448a6]"
                 />
               </label>
+            </div>
+            <div id="personality" className="scroll-mt-20 px-4 py-3.5">
+              <div className="flex items-center gap-3">
+                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                  💖
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[16px]">{st("settings.personalityTitle")}</span>
+                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.personalityText")}</span>
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-3 gap-2" role="group" aria-label={st("settings.personalityTitle")}>
+                {(
+                  [
+                    { key: "warm", name: st("settings.toneWarm"), text: st("settings.toneWarmText") },
+                    { key: "playful", name: st("settings.tonePlayful"), text: st("settings.tonePlayfulText") },
+                    { key: "calm", name: st("settings.toneCalm"), text: st("settings.toneCalmText") },
+                  ] as const
+                ).map((option) => {
+                  const selected = (profile.tone ?? "warm") === option.key;
+                  return (
+                    <button
+                      key={option.key}
+                      type="button"
+                      aria-pressed={selected}
+                      onClick={() => update({ tone: option.key })}
+                      className={`rounded-2xl border px-2.5 py-2.5 text-left transition ${
+                        selected
+                          ? "border-[#3a83f7] bg-[#3a83f7]/15"
+                          : "border-white/10 hover:border-white/25"
+                      }`}
+                    >
+                      <span className={`block text-sm font-medium ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
+                        {option.name}
+                      </span>
+                      <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{option.text}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
             <Row icon="🖼️" title={st("settings.avatarTitle")} subtitle={st("settings.avatarText")}>
               <Switch

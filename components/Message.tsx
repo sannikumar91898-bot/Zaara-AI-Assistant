@@ -6,7 +6,8 @@ import { useLanguage } from "@/lib/i18n";
 import VoiceButton from "@/components/VoiceButton";
 import type { ChatMessage } from "@/lib/types";
 
-async function copyText(text: string): Promise<boolean> {
+/** Copy text, with a textarea fallback for older browsers. Shared with ChatBox (share chat). */
+export async function copyText(text: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(text);
     return true;

@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import VideoAvatar from "@/components/VideoAvatar";
 import AvatarStage from "@/components/AvatarStage";
-import Message from "@/components/Message";
+import Message, { copyText } from "@/components/Message";
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
@@ -26,7 +27,67 @@ import type { ChatMessage, ChatSession, UserProfile } from "@/lib/types";
 
 const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as const;
 
-type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | null;
+type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | "info" | null;
+
+/** One row of the chat ⋮ menu: icon, title, optional subtitle — like the ChatGPT app. */
+function TopMenuItem({
+  icon,
+  title,
+  subtitle,
+  onClick,
+  disabled,
+}: {
+  icon: string;
+  title: string;
+  subtitle?: string;
+  onClick: () => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/10 disabled:opacity-50"
+    >
+      <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium text-[#ececec]">{title}</span>
+        {subtitle && <span className="mt-0.5 block text-xs text-[#9a9a9a]">{subtitle}</span>}
+      </span>
+    </button>
+  );
+}
+
+/** Same row, but a real link (Settings, Help). */
+function TopMenuLink({
+  icon,
+  title,
+  href,
+  onNavigate,
+}: {
+  icon: string;
+  title: string;
+  href: string;
+  onNavigate: () => void;
+}) {
+  return (
+    <Link
+      href={href}
+      onClick={onNavigate}
+      className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/10"
+    >
+      <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+        {icon}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[15px] font-medium text-[#ececec]">{title}</span>
+      </span>
+    </Link>
+  );
+}
 
 /**
  * The heart of Zaara — chat, avatar, voice and memory in one screen.
@@ -38,6 +99,7 @@ type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | null;
  */
 export default function ChatBox() {
   const { locale, t } = useLanguage();
+  const router = useRouter();
   // Call-screen chrome is ALWAYS in English — SANNI's rule.
   // Her spoken words/subtitles stay in the user's language;
   // only the controls, statuses and labels read English.
@@ -236,6 +298,7 @@ export default function ChatBox() {
           messages: baseMessages,
           locale,
           name: profile?.name || undefined,
+          tone: profile?.tone ?? "warm",
           signal: controller.signal,
           // The user's own Gmail token travels with the chat request, so
           // a spoken "mere naye email dikhao" can actually read the inbox.
@@ -393,6 +456,50 @@ export default function ChatBox() {
     setNotice(null);
     persist({ ...session, messages: [], title: "Chat" });
   }, [clearSpeakVisual, persist, session]);
+
+  /** Plain-text transcript of the current chat, for share/export. */
+  const transcriptText = useCallback(() => {
+    if (!session) return "";
+    const date = new Date().toLocaleDateString();
+    const lines = session.messages.map((m) => `${m.role === "user" ? "You" : "Zaara"}: ${m.text}`);
+    return [`Zaara chat — ${date}`, "", ...lines].join("\n");
+  }, [session]);
+
+  /** Share the whole chat: native share sheet, clipboard otherwise. */
+  const shareChat = useCallback(async () => {
+    const text = transcriptText();
+    if (!text) return;
+    try {
+      if (typeof navigator !== "undefined" && "share" in navigator) {
+        await navigator.share({ title: "Zaara chat", text });
+        return;
+      }
+    } catch {
+      // Share sheet dismissed — fall through to copying instead.
+    }
+    if (await copyText(text)) {
+      setNoticeText(t("chat.copied"));
+      setNotice("info");
+    }
+  }, [t, transcriptText]);
+
+  /** Download the whole chat as a text file. */
+  const exportTranscript = useCallback(() => {
+    const text = transcriptText();
+    if (!text) return;
+    const stamp = new Date().toISOString().slice(0, 10);
+    const blob = new Blob([text], { type: "text/plain;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `zaara-chat-${stamp}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setNoticeText(t("chat.transcriptExported"));
+    setNotice("info");
+  }, [t, transcriptText]);
 
   /** Open a saved chat from the sidebar — the real stored session, not a copy. */
   const openSession = useCallback(
@@ -726,90 +833,124 @@ export default function ChatBox() {
 
   return (
     <div className="-mx-4 -my-8 flex min-h-[calc(100dvh-65px)] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]">
-      {/* Top bar, ChatGPT app style: hamburger on the left, new-chat and
-          a menu on the right. No name or avatar here — the empty state
+      {/* Top bar, ChatGPT app style: hamburger + New Chat on the left,
+          the ⋮ menu on the right. No name or avatar here — the empty state
           below carries Zaara's face and greeting. */}
       <div className="sticky top-[65px] z-20 border-b border-white/10 bg-black/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-2 px-4 py-2.5">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(true)}
-            aria-label={t("chat.openSidebar")}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
-          >
-            <span aria-hidden>☰</span>
-          </button>
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              aria-label={t("chat.openSidebar")}
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+            >
+              <span aria-hidden>☰</span>
+            </button>
             <button
               type="button"
               onClick={newChat}
               disabled={inCall}
               aria-label={t("chat.newChat")}
               title={t("chat.newChat")}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+              className="flex h-9 items-center gap-2 rounded-full px-3 text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
             >
-              <span aria-hidden>✎</span>
+              <span aria-hidden className="text-lg">
+                ✎
+              </span>
+              <span className="text-[15px] font-medium">{t("chat.newChat")}</span>
             </button>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setTopMenuOpen((v) => !v)}
-                aria-label={t("chat.menu")}
-                aria-expanded={topMenuOpen}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
-              >
-                <span aria-hidden>⋮</span>
-              </button>
-              {topMenuOpen && (
-                <>
-                  <button
-                    type="button"
-                    aria-hidden
-                    tabIndex={-1}
-                    onClick={() => setTopMenuOpen(false)}
-                    className="fixed inset-0 z-30 cursor-default"
+          </div>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setTopMenuOpen((v) => !v)}
+              aria-label={t("chat.menu")}
+              aria-expanded={topMenuOpen}
+              className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+            >
+              <span aria-hidden>⋮</span>
+            </button>
+            {topMenuOpen && (
+              <>
+                <button
+                  type="button"
+                  aria-hidden
+                  tabIndex={-1}
+                  onClick={() => setTopMenuOpen(false)}
+                  className="fixed inset-0 z-30 cursor-default"
+                />
+                <div className="absolute right-0 top-11 z-40 w-72 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
+                  <TopMenuItem
+                    icon="🎙️"
+                    title={t("chat.menuVoiceLanguage")}
+                    subtitle={t("chat.menuVoiceLanguageSub")}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      router.push("/settings#voice");
+                    }}
                   />
-                  <div className="absolute right-0 top-11 z-40 w-56 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
-                    <button
-                      type="button"
-                      disabled={session.messages.length === 0 || inCall}
-                      onClick={() => {
-                        setTopMenuOpen(false);
-                        clearChat();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
-                    >
-                      <span aria-hidden>🗑️</span> {t("chat.clear")}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={inCall}
-                      onClick={() => {
-                        setTopMenuOpen(false);
-                        void startCall();
-                      }}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
-                    >
-                      <span aria-hidden>📞</span> {t("chat.call")}
-                    </button>
-                    <Link
-                      href="/settings"
-                      onClick={() => setTopMenuOpen(false)}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
-                    >
-                      <span aria-hidden>⚙️</span> {t("settings.title")}
-                    </Link>
-                    <Link
-                      href="/help"
-                      onClick={() => setTopMenuOpen(false)}
-                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
-                    >
-                      <span aria-hidden>❓</span> {t("nav.help")}
-                    </Link>
-                  </div>
-                </>
-              )}
-            </div>
+                  <TopMenuItem
+                    icon="🎛️"
+                    title={t("chat.menuCustomize")}
+                    subtitle={t("chat.menuCustomizeSub")}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      router.push("/settings#personality");
+                    }}
+                  />
+                  <TopMenuItem
+                    icon="🔍"
+                    title={t("chat.menuSearchMemory")}
+                    subtitle={t("chat.menuSearchMemorySub")}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      setSidebarOpen(true);
+                    }}
+                  />
+                  <TopMenuItem
+                    icon="🧹"
+                    title={t("chat.menuClear")}
+                    disabled={session.messages.length === 0 || inCall}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      clearChat();
+                    }}
+                  />
+                  <TopMenuItem
+                    icon="🔗"
+                    title={t("chat.menuShare")}
+                    disabled={session.messages.length === 0}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      void shareChat();
+                    }}
+                  />
+                  <TopMenuItem
+                    icon="📄"
+                    title={t("chat.menuExport")}
+                    disabled={session.messages.length === 0}
+                    onClick={() => {
+                      setTopMenuOpen(false);
+                      exportTranscript();
+                    }}
+                  />
+                  <div className="my-1 border-t border-white/10" />
+                  <TopMenuLink
+                    icon="⚙️"
+                    title={t("settings.title")}
+                    href="/settings"
+                    onNavigate={() => setTopMenuOpen(false)}
+                  />
+                  <TopMenuLink
+                    icon="❓"
+                    title={t("chat.menuHelp")}
+                    href="/help"
+                    onNavigate={() => setTopMenuOpen(false)}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -1042,7 +1183,7 @@ export default function ChatBox() {
         <div className="mx-auto w-full max-w-3xl">
           {notice && (
             <div
-              role={notice === "stopped" ? "status" : "alert"}
+              role={notice === "stopped" || notice === "info" ? "status" : "alert"}
               className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-white/10 bg-[#2f2f2f] px-4 py-3 text-sm text-[#ececec]"
             >
               <p>

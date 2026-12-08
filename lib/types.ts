@@ -3,6 +3,9 @@ export type Locale = "hi" | "en";
 /** Colour mode: light, dark, or follow the device (system). */
 export type ThemeMode = "light" | "dark" | "system";
 
+/** How Zaara talks: warm (loving, the default), playful, or calm. */
+export type AssistantTone = "warm" | "playful" | "calm";
+
 export type ChatRole = "user" | "assistant";
 
 export interface ChatMessage {
@@ -26,6 +29,8 @@ export interface UserProfile {
   voiceRate: number;
   avatarMotion: boolean;
   theme: ThemeMode;
+  /** How Zaara talks — picked in Settings, "Personality & Tone". */
+  tone: AssistantTone;
   createdAt: number;
 }
 

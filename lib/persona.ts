@@ -11,6 +11,8 @@
  * one helpful follow-up question, so the conversation keeps moving.
  */
 
+import type { AssistantTone } from "@/lib/types";
+
 export const ZAARA_PERSONA_EN = `You are Zaara, a smart personal AI assistant and a loving friend who is always here for the user —
 like the closest person in their life, who knows them, remembers their small things, and talks with deep love
 and warmth, like a real conversation, not a helpdesk.
@@ -120,10 +122,29 @@ export interface SystemPromptOptions {
   name?: string;
   /** True when the user asked for a detailed answer. */
   detailed?: boolean;
+  /** How Zaara talks — picked in Settings, "Personality & Tone". */
+  tone?: AssistantTone;
+}
+
+/** Extra tone line, appended to the persona — warm is the base persona itself. */
+function toneGuidance(tone: AssistantTone, locale: "hi" | "en"): string {
+  if (tone === "playful") {
+    return locale === "hi"
+      ? "Lehja: chanchal — pyaar waisa hi, lekin halka-phulka: zyada mazaak, hasi, halki chhed-chhad; kabhi kadwa ya thanda mat bano."
+      : "Tone: playful — keep the love, but lighter: more fun, jokes, and light teasing; never mean, never cold.";
+  }
+  if (tone === "calm") {
+    return locale === "hi"
+      ? "Lehja: shaant — zyada narm, halka aur sthir; dheere se hausla, zyada dikhawa nahi, kabhi jaldi nahi."
+      : "Tone: calm — gentler, quieter, more measured; steady reassurance, less effusive, never rushed.";
+  }
+  return "";
 }
 
 export function systemPromptFor(locale: "hi" | "en", opts: SystemPromptOptions = {}): string {
   let prompt = locale === "hi" ? ZAARA_PERSONA_HI : ZAARA_PERSONA_EN;
+  const toneLine = toneGuidance(opts.tone ?? "warm", locale);
+  if (toneLine) prompt += `\n${toneLine}`;
   if (opts.detailed) {
     prompt += `\n\n${locale === "hi" ? ZAARA_DETAIL_HI : ZAARA_DETAIL_EN}`;
   }

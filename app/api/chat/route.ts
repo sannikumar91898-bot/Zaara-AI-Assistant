@@ -28,6 +28,8 @@ interface ChatRequestBody {
   locale?: "hi" | "en";
   name?: string;
   detailed?: boolean;
+  /** How Zaara talks — picked in Settings, "Personality & Tone". */
+  tone?: "warm" | "playful" | "calm";
   /** The user's own Gmail access token (from their device), if connected. */
   gmailToken?: string;
   /** A send draft the user already confirmed ("haan, bhej do"). */
@@ -278,7 +280,8 @@ export async function POST(req: NextRequest) {
   // asked for it — either flagged by the client or detected here.
   const detailed =
     body.detailed === true || (lastUser ? isDetailedRequest(lastUser.content) : false);
-  const system = systemPromptFor(locale, { name: body.name, detailed });
+  const tone = body.tone === "playful" || body.tone === "calm" ? body.tone : "warm";
+  const system = systemPromptFor(locale, { name: body.name, detailed, tone });
   const history = incoming.slice(-CHAT_CONFIG.maxMessagesSent);
   const maxTokens = detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
 

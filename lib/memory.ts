@@ -14,6 +14,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   voiceRate: 1,
   avatarMotion: true,
   theme: "system",
+  tone: "warm",
   createdAt: Date.now(),
 };
 
