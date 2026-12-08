@@ -106,6 +106,8 @@ interface GroqSuccess {
 interface GroqFailure {
   ok: false;
   retryable: boolean;
+  /** Upstream status / cause, for the busy-fallback diagnostic. */
+  detail?: string;
 }
 
 type GroqResult = GroqSuccess | GroqFailure;
@@ -140,18 +142,18 @@ async function callGroqOnce(
       // Store the delay before the body is consumed, for the retry loop.
       const delay = retryDelayMs(res, attempt);
       const retryable = RETRYABLE_STATUS.has(res.status);
-      return { ok: false, retryable, delayMs: delay } as GroqFailure & { delayMs: number };
+      return { ok: false, retryable, delayMs: delay, detail: `groq:${res.status}` } as GroqFailure & { delayMs: number };
     }
 
     const data = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
     };
     const reply = data.choices?.[0]?.message?.content?.trim();
-    if (!reply) return { ok: false, retryable: false };
+    if (!reply) return { ok: false, retryable: false, detail: "groq:empty" };
     return { ok: true, reply };
   } catch {
     // Network error / timeout: retryable — the service may just be slow.
-    return { ok: false, retryable: true };
+    return { ok: false, retryable: true, detail: "groq:network" };
   } finally {
     clearTimeout(timeout);
   }
@@ -188,18 +190,18 @@ async function callOpenRouterOnce(
     if (!res.ok) {
       const delay = retryDelayMs(res, attempt);
       const retryable = RETRYABLE_STATUS.has(res.status);
-      return { ok: false, retryable, delayMs: delay } as GroqFailure & { delayMs: number };
+      return { ok: false, retryable, delayMs: delay, detail: `openrouter:${res.status}` } as GroqFailure & { delayMs: number };
     }
 
     const data = (await res.json()) as {
       choices?: { message?: { content?: string } }[];
     };
     const reply = data.choices?.[0]?.message?.content?.trim();
-    if (!reply) return { ok: false, retryable: false };
+    if (!reply) return { ok: false, retryable: false, detail: "openrouter:empty" };
     return { ok: true, reply };
   } catch {
     // Network error / timeout: retryable — the service may just be slow.
-    return { ok: false, retryable: true };
+    return { ok: false, retryable: true, detail: "openrouter:network" };
   } finally {
     clearTimeout(timeout);
   }
@@ -235,7 +237,7 @@ async function callGeminiOnce(
       },
     );
     if (!res.ok) {
-      return { ok: false, retryable: RETRYABLE_STATUS.has(res.status) };
+      return { ok: false, retryable: RETRYABLE_STATUS.has(res.status), detail: `gemini:${res.status}` };
     }
     const data = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
@@ -244,10 +246,10 @@ async function callGeminiOnce(
       ?.map((p) => p.text ?? "")
       .join("")
       .trim();
-    if (!reply) return { ok: false, retryable: false };
+    if (!reply) return { ok: false, retryable: false, detail: "gemini:empty" };
     return { ok: true, reply };
   } catch {
-    return { ok: false, retryable: true };
+    return { ok: false, retryable: true, detail: "gemini:network" };
   } finally {
     clearTimeout(timeout);
   }
@@ -368,12 +370,14 @@ export async function POST(req: NextRequest) {
   const maxTokens = detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
 
   // 1) Groq first, with retry + backoff.
+  const providerDetails: string[] = [];
   if (groqKey) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const result = await callGroqOnce(groqKey, system, history, maxTokens, attempt);
       if (result.ok) {
         return NextResponse.json({ reply: result.reply, offline: false, model: CHAT_CONFIG.model });
       }
+      if (result.detail) providerDetails.push(result.detail);
       if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
         break;
       }
@@ -397,6 +401,7 @@ export async function POST(req: NextRequest) {
           model: OPENROUTER_CONFIG.model,
         });
       }
+      if (result.detail) providerDetails.push(result.detail);
       if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
         break;
       }
@@ -418,8 +423,14 @@ export async function POST(req: NextRequest) {
         model: GEMINI_CONFIG.model,
       });
     }
+    if (geminiResult.detail) providerDetails.push(geminiResult.detail);
   }
 
   // All providers failed (or no usable key): honest, calm fallback.
-  return NextResponse.json({ reply: busyReply(locale), offline: true });
+  // The detail names the failing provider(s) so a failed reply can be diagnosed.
+  return NextResponse.json({
+    reply: busyReply(locale),
+    offline: true,
+    detail: providerDetails.join(" ") || "no-keys",
+  });
 }
