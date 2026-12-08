@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { CSSProperties } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import VideoAvatar from "@/components/VideoAvatar";
 import AvatarStage from "@/components/AvatarStage";
@@ -23,11 +24,33 @@ import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
 import { ZAARA_GREETING } from "@/lib/persona";
-import type { ChatMessage, ChatSession, UserProfile } from "@/lib/types";
+import type { AssistantTone, AvatarState, ChatMessage, ChatSession, UserProfile } from "@/lib/types";
 
 const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as const;
 
 type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | "info" | null;
+
+/** Ambient call background — Zaara's mood, fully automatic. The glow hue
+ *  follows her Personality & Tone (warm = rose/gold, playful =
+ *  violet/pink, calm = teal/blue); the motion follows her call state
+ *  (idle = calm breath, listening = gentle pulse, thinking = slow drift,
+ *  speaking = warm rhythmic pulse). There is NO user control for this —
+ *  no toggle, no Settings row — it changes by itself. The colours travel
+ *  as CSS variables so the hue can crossfade over ~2s (see .ambient-tone
+ *  in globals.css); the motion is a slow keyframe animation, never a
+ *  flash. prefers-reduced-motion kills the pulsing (static soft glow). */
+const AMBIENT_TONES: Record<AssistantTone, { glow: string; core: string; side: string }> = {
+  warm: { glow: "rgba(244, 114, 182, 0.55)", core: "rgba(251, 191, 36, 0.32)", side: "rgba(244, 114, 182, 0.10)" },
+  playful: { glow: "rgba(167, 139, 250, 0.55)", core: "rgba(244, 114, 182, 0.32)", side: "rgba(167, 139, 250, 0.10)" },
+  calm: { glow: "rgba(45, 212, 191, 0.50)", core: "rgba(96, 165, 250, 0.32)", side: "rgba(45, 212, 191, 0.10)" },
+};
+
+const AMBIENT_ANIMATION: Record<AvatarState, string> = {
+  idle: "animate-ambient-idle",
+  listening: "animate-ambient-listen",
+  thinking: "animate-ambient-think",
+  speaking: "animate-ambient-speak",
+};
 
 /** One row of the chat ⋮ menu: icon, title, optional subtitle — like the ChatGPT app. */
 function TopMenuItem({
@@ -880,6 +903,13 @@ export default function ChatBox() {
   if (!mounted || !session || !profile) return <Loading />;
 
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
+  // Ambient background colours — driven by Zaara's tone, never by the user.
+  const ambientTone = AMBIENT_TONES[profile.tone ?? "warm"];
+  const ambientVars = {
+    "--ambient-glow": ambientTone.glow,
+    "--ambient-core": ambientTone.core,
+    "--ambient-side": ambientTone.side,
+  } as CSSProperties;
   const greeting = ZAARA_GREETING[locale];
   const callStatus = inCall
     ? micUnavailable
@@ -1030,7 +1060,20 @@ export default function ChatBox() {
 
       {/* Call mode: full-screen takeover like ChatGPT voice — big avatar at the top-centre, three controls below, back-to-typing at the bottom. */}
       {inCall && (
-        <div ref={callCardRef} className="fixed inset-0 z-50 flex flex-col bg-[#212121] text-[#ececec]">
+        <div ref={callCardRef} style={ambientVars} className="ambient-tone fixed inset-0 z-50 flex flex-col bg-[#212121] text-[#ececec]">
+          {/* Ambient background — Zaara's mood, fully automatic: a faint
+              tint washes the dark sides of the call screen. Hue follows
+              her Personality & Tone, and crossfades over ~2s (see
+              .ambient-tone in globals.css). No user control exists. */}
+          <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  "radial-gradient(120% 90% at 50% 0%, var(--ambient-side) 0%, transparent 60%), radial-gradient(100% 100% at 50% 100%, var(--ambient-side) 0%, transparent 70%)",
+              }}
+            />
+          </div>
           <div className="flex items-center justify-between px-4 py-3">
             <button
               type="button"
@@ -1061,8 +1104,19 @@ export default function ChatBox() {
                 / listening / thinking / talking) when SANNI has uploaded
                 them to public/avatar/videos/; the photo underneath is the
                 fallback for any clip not uploaded yet, so the screen is
-                never black. */}
-            <div className="mt-4 aspect-square w-[min(72vw,44dvh,400px)] shrink-0">
+                never black. A soft ambient glow breathes behind her —
+                hue from her tone, motion from her state — fully
+                automatic, no user control. */}
+            <div className="relative mt-4 aspect-square w-[min(72vw,44dvh,400px)] shrink-0">
+              <div aria-hidden className="pointer-events-none absolute -inset-[15%]">
+                <div
+                  className={`h-full w-full rounded-full ${AMBIENT_ANIMATION[avatarState]}`}
+                  style={{
+                    background:
+                      "radial-gradient(circle, var(--ambient-glow) 0%, var(--ambient-core) 45%, transparent 70%)",
+                  }}
+                />
+              </div>
               <VideoAvatar state={avatarState} motionEnabled={profile.avatarMotion} fluid />
             </div>
             <p className="mt-4 text-2xl font-semibold text-[#ececec]">Zaara</p>

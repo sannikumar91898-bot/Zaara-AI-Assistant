@@ -62,6 +62,14 @@ const config: Config = {
         // listening, faster and brighter while she speaks.
         "orb-breathe": "orb-breathe 3.5s ease-in-out infinite",
         "orb-pulse": "orb-pulse 1.2s ease-in-out infinite",
+        // Ambient call background — Zaara's mood, fully automatic. Slow,
+        // soft motion only: idle breathes calmly, listening pulses
+        // gently, thinking drifts slowly, speaking pulses warmly in
+        // rhythm. Never fast, never flashing.
+        "ambient-idle": "ambient-breathe 6s ease-in-out infinite",
+        "ambient-listen": "ambient-pulse 2.4s ease-in-out infinite",
+        "ambient-think": "ambient-drift 5s ease-in-out infinite",
+        "ambient-speak": "ambient-pulse 1.4s ease-in-out infinite",
         "fade-up": "fade-up 0.45s ease-out both",
         "pulse-ring": "pulse-ring 1.8s ease-out infinite",
       },
@@ -119,6 +127,19 @@ const config: Config = {
         "pulse-ring": {
           "0%": { boxShadow: "0 0 0 0 rgba(229, 106, 142, 0.45)" },
           "100%": { boxShadow: "0 0 0 14px rgba(229, 106, 142, 0)" },
+        },
+        // Ambient call background — slow, soft, low-opacity motion.
+        "ambient-breathe": {
+          "0%, 100%": { opacity: "0.55", transform: "scale(1)" },
+          "50%": { opacity: "0.85", transform: "scale(1.06)" },
+        },
+        "ambient-pulse": {
+          "0%, 100%": { opacity: "0.6", transform: "scale(1)" },
+          "50%": { opacity: "1", transform: "scale(1.12)" },
+        },
+        "ambient-drift": {
+          "0%, 100%": { opacity: "0.5", transform: "translate(0, 0) scale(1)" },
+          "50%": { opacity: "0.8", transform: "translate(14px, -12px) scale(1.05)" },
         },
       },
     },

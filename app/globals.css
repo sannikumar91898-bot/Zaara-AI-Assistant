@@ -74,6 +74,31 @@ body {
   animation: avatar-think 3.2s ease-in-out infinite;
 }
 
+/* Ambient call background — Zaara's mood colours, registered so a tone
+   change crossfades smoothly (~2s) instead of snapping. Older browsers
+   without @property just flip the hue instantly; nothing breaks. */
+@property --ambient-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(244, 114, 182, 0.55);
+}
+@property --ambient-core {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(251, 191, 36, 0.32);
+}
+@property --ambient-side {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(244, 114, 182, 0.1);
+}
+.ambient-tone {
+  transition:
+    --ambient-glow 2s ease,
+    --ambient-core 2s ease,
+    --ambient-side 2s ease;
+}
+
 /* Respect users who prefer less motion. */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -91,6 +116,10 @@ body {
   .animate-avatar-lipsync,
   .animate-orb-breathe,
   .animate-orb-pulse,
+  .animate-ambient-idle,
+  .animate-ambient-listen,
+  .animate-ambient-think,
+  .animate-ambient-speak,
   .animate-pulse-ring,
   .animate-fade-up {
     animation: none !important;
