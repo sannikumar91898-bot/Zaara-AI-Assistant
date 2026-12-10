@@ -73,6 +73,29 @@ export const IMAGE_CONFIG = {
   timeoutMs: 25_000,
 } as const;
 
+/**
+ * fal.ai photo/video generation — SANNI's own fal.ai account (key in
+ * Vercel env `FAL_KEY` only, never in code, never in chat).
+ * Image: PuLID (`fal-ai/pulid`) — same face from the user's own
+ * uploaded photo, new scene from their words. Video: Wan 2.2 5B
+ * image-to-video (`fal-ai/wan/v2.2-5b/image-to-video`) — up to ~5s,
+ * 720p, 24fps. The old Wan Turbo image-to-video endpoint is
+ * deprecated, so it is NOT used. fal.ai bills per generation on
+ * SANNI's own account — Zaara never pays and never charges the user.
+ */
+export const FAL_CONFIG = {
+  imageEndpoint: "fal-ai/pulid",
+  videoEndpoint: "fal-ai/wan/v2.2-5b/image-to-video",
+  /** Alt image model if PuLID ever stops: PuLID Flux (image-to-image). */
+  altImageEndpoint: "fal-ai/flux-pulid",
+  maxPromptChars: 500,
+  /** Uploaded photo data URL cap (client downscales to ~690k chars). */
+  maxImageChars: 1_000_000,
+  /** Queue poll: every 5s, up to ~5 minutes, then an honest timeout. */
+  pollIntervalMs: 5000,
+  pollMaxAttempts: 60,
+} as const;
+
 export const STORAGE_KEYS = {
   profile: "zaara.profile.v1",
   sessions: "zaara.sessions.v1",

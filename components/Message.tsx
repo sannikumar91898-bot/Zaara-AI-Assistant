@@ -309,6 +309,24 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
             </a>
           </div>
         )}
+        {message.video && (
+          <div className="mt-2">
+            <video
+              src={message.video}
+              controls
+              playsInline
+              preload="metadata"
+              className="max-w-full rounded-2xl sm:max-w-[420px]"
+            />
+            <a
+              href={message.video}
+              download="zaara-video.mp4"
+              className="mt-1 inline-block text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
+            >
+              {locale === "hi" ? "Download karo" : "Download"}
+            </a>
+          </div>
+        )}
         {/* Cut-off reply (token limit): never pretend it finished —
             offer "Aage likho" so the user can fetch the rest. */}
         {message.truncated && isLast && onContinue && (

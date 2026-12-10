@@ -35,6 +35,8 @@ import { translate, useLanguage } from "@/lib/i18n";
 import { LANGUAGE_OPTIONS } from "@/lib/language";
 import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/persona";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
+import { detectFalIntent, type FalKind } from "@/lib/fal-intent";
+import { FAL_CONFIG } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
 type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | "info" | null;
@@ -705,14 +707,27 @@ export default function ChatBox() {
     });
   }, []);
 
-  /** A picked photo: downscaled JPEG for Zaara to see, else the raw file. */
+  /**
+   * A picked photo: downscaled JPEG for Zaara to see, else the raw file.
+   * 10 MB cap — bigger photos are refused honestly instead of hanging
+   * the upload or blowing up the request body.
+   */
   const handlePhotoFile = useCallback(
     async (file: File) => {
+      if (file.size > 10 * 1024 * 1024) {
+        setNoticeText(
+          locale === "hi"
+            ? "Photo 10 MB se badi hai — chhoti photo bhejo."
+            : "That photo is over 10 MB — please send a smaller one.",
+        );
+        setNotice("info");
+        return;
+      }
       const small = await downscaleToJpeg(file);
       setPendingImage(small ?? (await readFileAsDataUrl(file)));
       setPendingFile(null);
     },
-    [downscaleToJpeg, readFileAsDataUrl],
+    [downscaleToJpeg, locale, readFileAsDataUrl],
   );
 
   /** A picked file: images go through the photo path, the rest attach by name. */
@@ -1118,6 +1133,154 @@ export default function ChatBox() {
     [attemptStreamReply, captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, session, showSpeakingFor],
   );
 
+  /**
+   * fal.ai generation from the user's OWN attached photo — image
+   * (PuLID, same face, new scene) or video (Wan 2.2, ~5s). The photo
+   * is the user's own selfie; the key lives in Vercel env (FAL_KEY),
+   * never in the browser. Flow: POST /api/fal submits to the fal
+   * queue and returns a request_id at once, then this polls GET
+   * /api/fal every 5s (max ~5 min) — a slow video never hits the
+   * 60s serverless limit, and the progress message stays honest
+   * ("ban raha hai…") instead of a fake image. Stop cancels the
+   * polling for real via abortRef, like every other reply.
+   */
+  const runFalGeneration = useCallback(
+    async (base: ChatSession, imageDataUrl: string, prompt: string, kind: FalKind) => {
+      const hi = locale === "hi" || locale === "mr";
+      const controller = new AbortController();
+      abortRef.current?.abort();
+      abortRef.current = controller;
+      setThinking(true);
+      setNotice(null);
+      const progressText =
+        kind === "video"
+          ? hi
+            ? "⏳ Tumhari photo se video ban raha hai… sirf apni khud ki photo se banati hun. Thoda waqt lagega, fal.ai par ban raha hai."
+            : "⏳ Making a video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
+          : hi
+            ? "⏳ Tumhari photo se image ban rahi hai… sirf apni khud ki photo se banati hun."
+            : "⏳ Making an image from your photo… only from your own photo.";
+      const progressMsg = makeAssistantMessage(progressText);
+      persist({
+        ...base,
+        messages: [...base.messages, progressMsg],
+        title: sessionTitle([...base.messages, progressMsg]),
+      });
+      /** Replace the progress message with the finished reply. */
+      const finish = (final: ChatMessage) => {
+        persist({
+          ...base,
+          messages: [...base.messages, final],
+          title: sessionTitle([...base.messages, final]),
+        });
+        showSpeakingFor(final.text);
+        setThinking(false);
+      };
+      const stoppedText = hi ? "Rok diya — generation band kar di." : "Stopped — generation cancelled.";
+      const failedText = hi
+        ? "Maaf karo, ye abhi ban nahi paya — dobara koshish karo."
+        : "Sorry, that couldn't be made right now — please try again.";
+      try {
+        const submitRes = await fetch("/api/fal", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind, prompt, image: imageDataUrl, locale }),
+          signal: controller.signal,
+        });
+        if (!submitRes.ok) {
+          let detail = "";
+          try {
+            const data = (await submitRes.json()) as { error?: string };
+            detail = data?.error ?? "";
+          } catch {
+            // Keep the generic honest message below.
+          }
+          finish(makeAssistantMessage(submitRes.status === 503 && detail ? detail : failedText));
+          return;
+        }
+        const submitted = (await submitRes.json()) as { requestId?: string };
+        if (!submitted.requestId) {
+          finish(makeAssistantMessage(failedText));
+          return;
+        }
+        for (let i = 0; i < FAL_CONFIG.pollMaxAttempts; i++) {
+          if (controller.signal.aborted) {
+            finish(makeAssistantMessage(stoppedText));
+            return;
+          }
+          await new Promise((r) => setTimeout(r, FAL_CONFIG.pollIntervalMs));
+          if (controller.signal.aborted) {
+            finish(makeAssistantMessage(stoppedText));
+            return;
+          }
+          let poll: Response;
+          try {
+            poll = await fetch(
+              `/api/fal?request_id=${encodeURIComponent(submitted.requestId)}&kind=${kind}`,
+              { signal: controller.signal },
+            );
+          } catch {
+            if (controller.signal.aborted) {
+              finish(makeAssistantMessage(stoppedText));
+              return;
+            }
+            continue;
+          }
+          if (!poll.ok) continue;
+          const data = (await poll.json()) as {
+            status?: string;
+            imageUrl?: string;
+            videoUrl?: string;
+            error?: string;
+          };
+          if (data.status === "done") {
+            const url = kind === "video" ? data.videoUrl : data.imageUrl;
+            if (!url) {
+              finish(makeAssistantMessage(failedText));
+              return;
+            }
+            const caption =
+              kind === "video"
+                ? hi
+                  ? "Ye lo, tumhari photo se video ban gaya ❤️ Kaisa laga?"
+                  : "Here you go, your video from your photo is ready ❤️ How is it?"
+                : hi
+                  ? "Ye lo, tumhari photo se image ban gayi ❤️ Kaisi lagi?"
+                  : "Here you go, your image from your photo is ready ❤️ How is it?";
+            finish({
+              ...progressMsg,
+              text: caption,
+              ...(kind === "video" ? { video: url } : { image: url }),
+            });
+            return;
+          }
+          if (data.status === "failed") {
+            finish(makeAssistantMessage(data.error ?? failedText));
+            return;
+          }
+          // Still processing — keep polling.
+        }
+        finish(
+          makeAssistantMessage(
+            hi
+              ? "Banane me bahut waqt lag gaya — thodi der baad dobara koshish karo."
+              : "That took too long — please try again in a little while.",
+          ),
+        );
+      } catch (error) {
+        if ((error as { name?: string } | null)?.name === "AbortError") {
+          finish(makeAssistantMessage(stoppedText));
+          return;
+        }
+        finish(makeAssistantMessage(failedText));
+      } finally {
+        if (abortRef.current === controller) abortRef.current = null;
+        setThinking(false);
+      }
+    },
+    [locale, persist, showSpeakingFor],
+  );
+
   const send = useCallback(
     async (rawText: string) => {
       const text = rawText.trim();
@@ -1264,9 +1427,20 @@ export default function ChatBox() {
       // delays the reply.
       handleFactsForMessage(text);
 
+      // fal.ai photo/video — a photo is attached AND the words ask to
+      // make a photo/video from it ("meri is photo se video banao").
+      // Only the user's OWN photo; the key lives in Vercel env. This
+      // runs instead of the normal chat reply — never both.
+      const falKind: FalKind | null =
+        attachment && "image" in attachment ? detectFalIntent(text) : null;
+      if (falKind && attachment && "image" in attachment && attachment.image) {
+        await runFalGeneration(withUser, attachment.image, text, falKind);
+        return;
+      }
+
       await fetchReply(withUser.messages);
     },
-    [clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, session, showSpeakingFor, thinking],
+    [clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, runFalGeneration, session, showSpeakingFor, thinking],
   );
 
   // The call loop calls send() from recognition callbacks, which must
@@ -2457,6 +2631,17 @@ export default function ChatBox() {
                 ✕
               </button>
             </div>
+          )}
+
+          {/* fal.ai hint — only when a photo is attached AND the words
+              ask to make something from it. Own photo only; fal.ai
+              credits come from SANNI's own account. */}
+          {pendingImage && detectFalIntent(input) && (
+            <p className="mb-2 text-xs leading-relaxed text-[#b4b4b4]">
+              {locale === "hi"
+                ? "Sirf apni khud ki photo se banega — fal.ai credits tumhare account se katenge."
+                : "Made only from your own photo — fal.ai credits come from your account."}
+            </p>
           )}
 
           <input

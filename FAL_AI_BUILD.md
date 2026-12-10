@@ -1,0 +1,124 @@
+# fal.ai Image + Video Generation — Build Note
+
+Local only, 2026-12-10 ~22:40 IST. **Nothing pushed, nothing deployed.**
+SANNI made a fal.ai account and will put the key in Vercel env himself.
+No key exists anywhere in this repo or conversation — only the
+placeholder `YOUR_API_KEY` from his pasted snippet.
+
+## What was built
+
+1. **Image upload in the chat box** — already existed and was kept:
+   the "+" menu "Photo upload" picks a photo, downscales it to a
+   small JPEG, shows a preview chip above the composer, and sends it
+   with the message. Added: a **10 MB cap** with an honest refusal
+   ("Photo 10 MB se badi hai — chhoti photo bhejo") instead of a
+   hanging upload.
+2. **fal.ai client, server-side only** — `lib/fal.ts` uses exactly
+   SANNI's pasted pattern: `@fal-ai/client`, `fal.subscribe` semantics
+   via the queue API (`fal.queue.submit` → poll `fal.queue.status` →
+   `fal.queue.result`), key from env `FAL_KEY` (fallback `FAL_API_KEY`).
+   The key is read only on the server, never sent to the browser,
+   never logged, never stored in any file. No key → honest 503:
+   "fal.ai ki key nahi mili — Vercel env me FAL_KEY daalo".
+3. **Image from your own photo** — `fal-ai/pulid`: prompt +
+   `reference_images: [{ image_url }]` (the uploaded photo as a data
+   URI), `num_images: 1`, `id_scale: 0.8`. The prompt is prefixed with
+   "The same person as in the reference photo" so the model keeps the
+   uploader's own face. Output: `images[0].url`.
+4. **Video from your own photo** — `fal-ai/wan/v2.2-5b/image-to-video`:
+   `image_url` + prompt, `num_frames: 81` (~5s), 24fps, 720p.
+   Output: `video.url`. The old `fal-ai/wan/turbo/image-to-video` is
+   **deprecated** — deliberately not used.
+5. **Chat integration** — `lib/fal-intent.ts` detects
+   "meri is photo se video banao" (photo attached + generation words;
+   a question like "meri photo kaisi hai" never triggers it; video
+   wins when both nouns appear). `ChatBox.send()` runs the fal flow
+   instead of the normal chat reply: POST `/api/fal` submits to the
+   queue and returns a `request_id` at once, then polls
+   GET `/api/fal?request_id=…` every 5s (max ~5 min) with an honest
+   "ban raha hai…" progress message. The result appears in chat as an
+   image/video with a download link. Stop cancels the polling for
+   real. No fake image, ever.
+6. **Video rendering** — `ChatMessage.video` (new field in
+   `lib/types.ts`); `components/Message.tsx` renders an assistant
+   video with `<video controls>` + download link, same style as images.
+7. **Safety copy** — progress message, result caption and a hint under
+   the pending-photo chip all say: only your OWN photo
+   ("Sirf apni khud ki photo se banega — fal.ai credits tumhare
+   account se katenge"). No face-swap of other people, no
+   celebrity/politician faces, no deceptive media of anyone else.
+   No voice cloning, no payments — fal.ai bills per generation on
+   SANNI's own account.
+
+## Files changed / created
+
+- `lib/config.ts` — `FAL_CONFIG` (endpoint IDs, caps, poll settings).
+- `lib/fal-intent.ts` (new) — pure intent detection, client + server safe.
+- `lib/fal.ts` (new) — server-only fal client (submit + status).
+- `app/api/fal/route.ts` (new) — POST submit (202), GET status poll.
+- `lib/types.ts` — `ChatMessage.video`.
+- `components/Message.tsx` — assistant video block.
+- `components/ChatBox.tsx` — MINIMAL changes only: fal import, 10 MB
+  photo cap, `runFalGeneration` + hookup in `send()`, own-photo hint
+  under the pending-photo chip. `app/api/chat/route.ts` NOT touched
+  (the Menu/Automation/Speed batch was pushing it at the same time).
+- `package.json` + `package-lock.json` — `@fal-ai/client` 1.11.0 added.
+
+## Model IDs — how verified
+
+- `fal-ai/pulid`: fal.ai model page + skill docs — input `prompt` (required),
+  `reference_images` (required, ideally 4, list of `{image_url}`),
+  `id_scale` default 0.8, `num_images`. Output `images[]`.
+- `fal-ai/wan/v2.2-5b/image-to-video`: fal.ai API docs — input
+  `image_url` + `prompt` (required), `num_frames` 17–161 (default 81),
+  `frames_per_second`. Output `video` file. "Up to 5 seconds of video
+  720p at 24FPS".
+- `fal-ai/flux-pulid` (PuLID Flux, image-to-image) is recorded in
+  `FAL_CONFIG.altImageEndpoint` as the fallback if PuLID ever stops;
+  not wired in.
+- Client: `@fal-ai/client` 1.11.0 — `fal.config({credentials})`,
+  `fal.queue.submit/status/result` signatures checked against the
+  installed package's own `.d.ts` files.
+
+## Verification (local)
+
+- `npx tsc --noEmit --incremental false`: **0 errors**.
+- `npm run build`: **PASS**.
+- Intent checks (node, 9 cases): **9/9 pass** — "meri is photo se
+  video banao" → video, "meri photo se ek achhi image banao" →
+  image, "meri photo kaisi hai" → null, Devanagari too.
+- Prod-server smoke test (no key set, as expected here):
+  - POST `/api/fal` valid shape → **503** with the honest Hindi
+    no-key message (`noKey: true`).
+  - POST bad kind → **400**; POST no image → **400**;
+    GET no params → **400**.
+  - `/chat` → **200**.
+
+## What SANNI must do (his side only)
+
+1. Vercel dashboard → Zaara project → Environment Variables → add
+   **`FAL_KEY`** = his fal.ai API key → Redeploy. (Never paste the
+   key in chat.)
+2. fal.ai billing is on his account — each image/video costs fal.ai
+   credits; Zaara shows the cost note in the chat hint.
+
+## Honest limits — NOT live-verified
+
+- **No real generation has run** — there is no key in this
+  environment, so PuLID/Wan outputs, queue timing and the poll loop
+  against live fal.ai are all untested. First live test needs
+  SANNI's key in Vercel + a real photo + "meri is photo se video
+  banao".
+- Client poll loop, progress message and video rendering are
+  implemented but only smoke-tested via the missing-key path, not
+  with a real completed job.
+- Text-only "video banao" with NO photo attached still goes to the
+  normal chat reply (the chat route was deliberately not touched in
+  this batch — the Menu/Automation/Speed push was in flight). A
+  server-side branch answering "photo bhejo" is a small follow-up.
+- The Menu/Automation/Speed push finished while this was built
+  (sync record now 47 entries, latest `a7a00f3b`); this batch's
+  files are local-only and ride on the next push. `ChatBox.tsx`
+  locally already contains that batch's menu fix plus these fal
+  changes — no conflict, but the next push should verify the file
+  hashes again.

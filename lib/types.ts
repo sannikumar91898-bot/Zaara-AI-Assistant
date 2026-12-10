@@ -17,6 +17,8 @@ export interface ChatMessage {
   text: string;
   /** Generated image (data URI) — shown in this chat only, never stored. */
   image?: string;
+  /** Generated video (fal.ai URL) — shown in this chat only, never stored. */
+  video?: string;
   /** Real page preview from open_page (title / summary / links / YouTube video) — the chat UI renders it as a preview card. */
   pagePreview?: PagePreview;
   /** True when this reply was cut off mid-sentence (token limit) — the UI shows an "Aage likho" / Continue button. */
