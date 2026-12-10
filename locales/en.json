@@ -357,6 +357,7 @@
     "githubSteps": "In GitHub Settings → Developer settings → OAuth Apps, create a free OAuth App with callback https://zaara-your-smart-personal-ai-assist.vercel.app/api/github/callback, and add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel env.",
     "calendarConnectText": "To see your calendar, connect Google Account again with Calendar permission.",
     "youtubeScopeOn": "YouTube upload permission is on this device — sign-in done.",
+    "youtubeServerPostNote": "Automatic server-side posting still needs the refresh token in Vercel env — upload permission is on this device, so watching/searching videos from chat works.",
     "driveConnectText": "To see your Drive files, connect Drive with your Google account.",
     "googleNotConfiguredDetail": "Google setup is not done yet — so tapping Connect cannot open Google's sign-in screen. First create a free OAuth client in Google Cloud and add GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET in Vercel, then redeploy. For step-by-step help, ask Zaara in chat.",
     "githubNotConfiguredDetail": "GitHub setup is not done yet — so tapping Connect cannot open GitHub's sign-in screen. First create a free OAuth App on GitHub and add GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET in Vercel, then redeploy. For step-by-step help, ask Zaara in chat.",

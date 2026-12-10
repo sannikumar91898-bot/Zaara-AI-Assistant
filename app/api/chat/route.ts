@@ -4,6 +4,7 @@ import { isDetailedRequest, stripStageDirections, systemPromptFor } from "@/lib/
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
 import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/research";
+import { detectOpenPageIntent, fetchPage } from "@/lib/browse";
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
 import { stockInfo } from "@/lib/tools";
 import { buildContentPack, buildChannelSummary, detectAnalyticsIntent, detectContentIntent, formatContentPack } from "@/lib/content";
@@ -543,6 +544,49 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Open a link (in-app browser power): "ye link kholo" / "YouTube
+  // kholo" / a pasted YouTube video — the page is read server-side
+  // (real title / summary / links, YouTube oEmbed) and returned with
+  // a structured preview for the chat's preview card. Works with NO
+  // provider key, like the stock/digest branches. On failure the
+  // reply says honestly that the page could not be opened — never a
+  // fake summary. Zaara never controls the user's browser: the card's
+  // "Browser me kholo" button opens the link in the user's own tab.
+  if (lastUser) {
+    const openUrl = detectOpenPageIntent(lastUser.content);
+    if (openUrl) {
+      const page = await fetchPage(openUrl);
+      if (page.ok) {
+        const p = page.preview;
+        const head = p.video?.title
+          ? `🎬 YouTube video: ${p.video.title}${p.video.author ? ` — ${p.video.author}` : ""}`
+          : p.title
+            ? `🔗 ${p.title}`
+            : locale === "hi"
+              ? "🔗 Ye link khul gaya:"
+              : "🔗 This link opened:";
+        const body = p.description ?? (p.text ? p.text.slice(0, 600) : "");
+        const reply = body ? `${head}\n${body}` : head;
+        return NextResponse.json({
+          reply,
+          offline: false,
+          model: "browse",
+          mode: "browse",
+          pagePreview: p,
+        });
+      }
+      return NextResponse.json({
+        reply:
+          locale === "hi"
+            ? `Maaf karo, ye link abhi khul nahi paya — ${page.error}. Main page ke baare me andaze se kuch nahi bataungi; link dobara bhej kar koshish karo.`
+            : `Sorry, this link could not be opened right now — ${page.error}. I won't guess what's on the page; send the link again to try once more.`,
+        offline: false,
+        model: "browse",
+        mode: "browse",
+      });
+    }
+  }
+
   // Code assistant (Step 8) — set here so the model path below can
   // use it in the system prompt; local (no-key) cases answer below.
   let codeIntent: CodeIntent | null = lastUser ? detectCodeIntent(lastUser.content) : null;
@@ -1003,6 +1047,8 @@ export async function POST(req: NextRequest) {
       detected,
       maxTokens,
       callModel,
+      // Same-origin base so open_page calls the /api/browse route.
+      browseBaseUrl: new URL(req.url).origin,
     });
     if (orch.ok && orch.reply) {
       const finished = await finishLongReply(
@@ -1019,6 +1065,7 @@ export async function POST(req: NextRequest) {
         turns: orch.turns,
         toolsUsed: orch.toolsUsed,
         language: detected.code,
+        ...(orch.pagePreview ? { pagePreview: orch.pagePreview } : {}),
         ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
       });
     }

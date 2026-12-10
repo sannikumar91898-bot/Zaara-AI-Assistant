@@ -29,6 +29,7 @@ import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
 import { assistantDisplayName, greetingFor } from "@/lib/persona";
+import { extractUrls, extractYouTubeId, type PagePreview } from "@/lib/browse";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, UserProfile } from "@/lib/types";
 
 const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as const;
@@ -127,6 +128,105 @@ function TopMenuLink({
  * background, centred content, suggestion chips, and a pill composer
  * pinned to the bottom. The rest of the site keeps its light theme.
  */
+/* ------------------------------------------------------------------ */
+/* In-app browser preview card                                        */
+/* ------------------------------------------------------------------ */
+
+/**
+ * What Zaara's browser power looks like in chat. A plain website can
+ * never take control of the user's browser or see their tabs — so
+ * this card shows what the server really read from the link (title,
+ * summary, thumbnail) and offers two honest actions:
+ * - "Browser me kholo" opens the URL in the USER's own browser, in a
+ *   new tab (window.open — Zaara never controls it).
+ * - For a YouTube video, an embedded youtube-nocookie player plays
+ *   it right inside Zaara, full-screen allowed.
+ * When the message only carries a pasted YouTube link (no server
+ * preview yet), the card still shows the player + open button — the
+ * player itself shows YouTube's own title/thumbnail.
+ */
+function PagePreviewCard({
+  preview,
+  url,
+  locale,
+}: {
+  preview?: PagePreview;
+  url?: string;
+  locale: "hi" | "en";
+}) {
+  const openUrl = preview?.url ?? url;
+  if (!openUrl) return null;
+  const videoId = preview?.video?.videoId ?? extractYouTubeId(openUrl);
+  const title = preview?.video?.title ?? preview?.title ?? (videoId ? "YouTube video" : openUrl);
+  const summary = preview?.description ?? preview?.text?.slice(0, 220);
+  const thumbnail = preview?.video?.thumbnail;
+  const host = (() => {
+    try {
+      return new URL(openUrl).hostname.replace(/^www\./, "");
+    } catch {
+      return openUrl;
+    }
+  })();
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#1e1e1e]">
+      {videoId ? (
+        <div className="aspect-video w-full">
+          <iframe
+            src={`https://www.youtube-nocookie.com/embed/${videoId}`}
+            title={title}
+            className="h-full w-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowFullScreen
+          />
+        </div>
+      ) : thumbnail ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={thumbnail} alt="" className="aspect-video w-full object-cover" />
+      ) : null}
+      <div className="p-3">
+        <p className="text-sm font-medium leading-snug text-[#ececec]">{title}</p>
+        {summary && <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-[#b4b4b4]">{summary}</p>}
+        <p className="mt-1 truncate text-xs text-[#8a8a8a]">{host}</p>
+        {preview?.links?.length ? (
+          <ul className="mt-2 space-y-1">
+            {preview.links.slice(0, 3).map((l) => (
+              <li key={l.href} className="truncate text-xs">
+                <a
+                  href={l.href}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="text-sky-300 underline hover:text-sky-200"
+                >
+                  {l.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <button
+          type="button"
+          onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}
+          className="mt-3 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+        >
+          {locale === "hi" ? "🌐 Browser me kholo" : "🌐 Open in browser"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** The preview card for one chat message: its open_page result, or a YouTube link inside its text. */
+function MessagePagePreview({ message, locale }: { message: ChatMessage; locale: "hi" | "en" }) {
+  if (message.pagePreview) {
+    return <PagePreviewCard preview={message.pagePreview} locale={locale} />;
+  }
+  const urls = extractUrls(message.text ?? "");
+  const ytUrl = urls.find((u) => extractYouTubeId(u));
+  if (!ytUrl) return null;
+  return <PagePreviewCard url={ytUrl} locale={locale} />;
+}
+
 export default function ChatBox() {
   const { locale, t } = useLanguage();
   const router = useRouter();
@@ -458,7 +558,7 @@ export default function ChatBox() {
           // can gate autonomous posting by it.
           autonomous: loadAutonomousSetting(),
         });
-        const assistantMessage = makeAssistantMessage(result.reply, result.image, result.truncated === true);
+        const assistantMessage = makeAssistantMessage(result.reply, result.image, result.truncated === true, result.pagePreview);
         const nextMessages = [...baseMessages, assistantMessage];
         persist({
           ...session,
@@ -1496,13 +1596,15 @@ export default function ChatBox() {
         >
           <AvatarStage state={avatarState} motionEnabled={profile.avatarMotion} assistantName={assistantName} />
           {session.messages.map((message: ChatMessage, i: number) => (
-            <Message
-              key={message.id}
-              message={message}
-              isLast={i === session.messages.length - 1}
-              onRegenerate={regenerate}
-              onContinue={continueLastReply}
-            />
+            <div key={message.id} className="flex flex-col gap-2">
+              <Message
+                message={message}
+                isLast={i === session.messages.length - 1}
+                onRegenerate={regenerate}
+                onContinue={continueLastReply}
+              />
+              <MessagePagePreview message={message} locale={locale} />
+            </div>
           ))}
           {thinking && (
             <div className="flex items-center gap-1.5 py-1" role="status">

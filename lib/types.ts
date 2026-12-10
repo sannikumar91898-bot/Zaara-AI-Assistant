@@ -1,3 +1,5 @@
+import type { PagePreview } from "./browse";
+
 export type Locale = "hi" | "en";
 
 /** Colour mode: light, dark, or follow the device (system). */
@@ -14,6 +16,8 @@ export interface ChatMessage {
   text: string;
   /** Generated image (data URI) — shown in this chat only, never stored. */
   image?: string;
+  /** Real page preview from open_page (title / summary / links / YouTube video) — the chat UI renders it as a preview card. */
+  pagePreview?: PagePreview;
   /** True when this reply was cut off mid-sentence (token limit) — the UI shows an "Aage likho" / Continue button. */
   truncated?: boolean;
   /** Attached file (non-image): shown by name + size, never stored. */
@@ -63,8 +67,10 @@ export interface ChatApiResponse {
   model?: string;
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
-  /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer, "content-pack" for a YouTube/Reels pack, "analytics" for a channel summary, "publish" for a YouTube/Instagram post attempt, "connect-guide" for a how-to-connect answer from lib/connect-guides.ts. */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish" | "code" | "connect-guide";
+  /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer, "content-pack" for a YouTube/Reels pack, "analytics" for a channel summary, "publish" for a YouTube/Instagram post attempt, "connect-guide" for a how-to-connect answer from lib/connect-guides.ts, "browse" for an opened link. */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish" | "code" | "connect-guide" | "browse";
+  /** Real page preview from open_page — the chat UI renders it as a preview card. */
+  pagePreview?: PagePreview;
   /** True when a "Continue" button can fetch the rest of this reply. */
   canContinue?: boolean;
   /** Orchestrator turns used (1–10), when the loop ran. */

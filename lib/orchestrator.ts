@@ -15,8 +15,9 @@
  *   be type-checked on its own.
  */
 
-import { calculate, searchMemory, stockInfo, think, webSearch, youtubeSearch } from "./tools";
-import type { MemoryFact } from "./tools";
+import { calculate, openPage, searchMemory, stockInfo, think, webSearch, youtubeSearch } from "./tools";
+import type { MemoryFact, OpenPageResult } from "./tools";
+import { detectOpenPageIntent, type PagePreview } from "./browse";
 
 /* ------------------------------------------------------------------ */
 /* Language detection — script first, then common words                */
@@ -296,6 +297,9 @@ export function needsOrchestrator(text: string, detailed: boolean): boolean {
   // — previously "Reliance ka share kaisa hai?" fell to the simple
   // 1-turn path with no tool and no disclaimer (live failure 2026-12-10).
   if (STOCK_WORDS.some((w) => lower.includes(w))) return true;
+  // Open a link the user pasted or asked to open ("ye link kholo",
+  // "YouTube kholo") — the openPage tool reads the real page.
+  if (detectOpenPageIntent(text)) return true;
   // A long question (over ~280 chars) usually needs reasoning, not a quip.
   if (text.trim().length > 280 && lower.includes("?")) return true;
   return false;
@@ -409,6 +413,21 @@ export const ORCHESTRATOR_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "open_page",
+      description:
+        "Open a link the user pasted or asked you to open ('ye link kholo', 'YouTube kholo', 'is page ko check karo'). It reads the REAL page server-side and returns its true title, summary and links — for a YouTube video, its real title, channel and thumbnail. Use it whenever the user gives a link. If it fails, say honestly that the page could not be opened — never invent what is on the page, and never claim to control the user's browser or see their tabs.",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: "The full http(s) link to open, exactly as the user gave it." },
+        },
+        required: ["url"],
+      },
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -444,6 +463,8 @@ export interface RunOrchestratorOptions {
   /** Provider call supplied by the route (Groq first, then OpenRouter). */
   callModel: (messages: ModelMessage[], tools: ToolDefinition[]) => Promise<ModelCallResult>;
   maxTurns?: number;
+  /** Same-origin base URL so open_page calls the /api/browse route. */
+  browseBaseUrl?: string;
 }
 
 export interface RunOrchestratorResult {
@@ -455,6 +476,8 @@ export interface RunOrchestratorResult {
   truncated?: boolean;
   retryable?: boolean;
   detail?: string;
+  /** Structured page preview, when the open_page tool read a page. */
+  pagePreview?: PagePreview;
 }
 
 export const ORCHESTRATOR_MAX_TURNS = 10;
@@ -471,6 +494,8 @@ export async function runOrchestrator(opts: RunOrchestratorOptions): Promise<Run
   const toolsUsed: string[] = [];
   const scratchpad: string[] = [];
   const seenCalls = new Map<string, number>();
+  /** Last successful open_page preview — returned so the chat UI can show its preview card. */
+  let pagePreview: PagePreview | undefined;
 
   const messages: ModelMessage[] = [
     { role: "system", content: `${opts.system}\n${languageInstruction(opts.detected)}` },
@@ -489,7 +514,7 @@ export async function runOrchestrator(opts: RunOrchestratorOptions): Promise<Run
       if (!reply) {
         return { ok: false, turns: turn, toolsUsed, retryable: false, detail: "orchestrator:empty" };
       }
-      return { ok: true, reply, turns: turn, toolsUsed };
+      return { ok: true, reply, turns: turn, toolsUsed, ...(pagePreview ? { pagePreview } : {}) };
     }
 
     // The model wants tools: record its (possibly empty) text, then run them.
@@ -518,7 +543,9 @@ export async function runOrchestrator(opts: RunOrchestratorOptions): Promise<Run
 
       let toolText: string;
       try {
-        toolText = await executeTool(call.name, call.args, opts.memories, opts.history, scratchpad);
+        const executed = await executeTool(call.name, call.args, opts.memories, opts.history, scratchpad, opts.browseBaseUrl);
+        toolText = executed.text;
+        if (executed.preview) pagePreview = executed.preview;
       } catch {
         toolText = `${call.name}: the tool failed — say so honestly and continue without it.`;
       }
@@ -535,7 +562,7 @@ export async function runOrchestrator(opts: RunOrchestratorOptions): Promise<Run
   // answer from the work done so far, instead of an error.
   const finalCall = await opts.callModel(messages, []);
   if (finalCall.ok && (finalCall.content ?? "").trim()) {
-    return { ok: true, reply: finalCall.content!.trim(), turns: maxTurns, toolsUsed, truncated: true };
+    return { ok: true, reply: finalCall.content!.trim(), turns: maxTurns, toolsUsed, truncated: true, ...(pagePreview ? { pagePreview } : {}) };
   }
   return {
     ok: true,
@@ -556,34 +583,40 @@ async function executeTool(
   memories: MemoryFact[],
   history: { role: "user" | "assistant"; content: string }[],
   scratchpad: string[],
-): Promise<string> {
+  browseBaseUrl?: string,
+): Promise<{ text: string; preview?: PagePreview }> {
   switch (name) {
     case "calculator": {
       const expr = typeof args.expression === "string" ? args.expression : "";
       const r = calculate(expr);
-      return r.text;
+      return { text: r.text };
     }
     case "think": {
       const note = typeof args.note === "string" ? args.note : "";
-      return think(note, scratchpad).text;
+      return { text: think(note, scratchpad).text };
     }
     case "memory_search": {
       const query = typeof args.query === "string" ? args.query : "";
-      return searchMemory(query, { memories, history }).text;
+      return { text: searchMemory(query, { memories, history }).text };
     }
     case "web_search": {
       const query = typeof args.query === "string" ? args.query : "";
-      return (await webSearch(query)).text;
+      return { text: (await webSearch(query)).text };
     }
     case "youtube_search": {
       const query = typeof args.query === "string" ? args.query : "";
-      return (await youtubeSearch(query)).text;
+      return { text: (await youtubeSearch(query)).text };
     }
     case "stock_info": {
       const query = typeof args.query === "string" ? args.query : "";
-      return (await stockInfo(query)).text;
+      return { text: (await stockInfo(query)).text };
+    }
+    case "open_page": {
+      const url = typeof args.url === "string" ? args.url : "";
+      const result: OpenPageResult = await openPage(url, browseBaseUrl);
+      return { text: result.text, ...(result.preview ? { preview: result.preview } : {}) };
     }
     default:
-      return `${name}: unknown tool — refused. Answer without it.`;
+      return { text: `${name}: unknown tool — refused. Answer without it.` };
   }
 }

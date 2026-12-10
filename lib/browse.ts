@@ -1,0 +1,401 @@
+/**
+ * Zaara in-app browser power — server-side page reader.
+ *
+ * A plain website can never take control of the user's browser or see
+ * their tabs — that is a browser security boundary, not a missing
+ * feature. What IS possible: the server fetches a public page the user
+ * pastes or asks to open, reads its real title/summary/links, and the
+ * chat shows a preview card with the real content plus a "Browser me
+ * kholo" button (the user's OWN browser opens the link in a new tab)
+ * and, for YouTube, an embedded player.
+ *
+ * Rules:
+ * - No API keys, no secrets, no logging of tokens.
+ * - SSRF guards: only http/https, and private/loopback/link-local/
+ *   metadata addresses are refused without ever fetching them.
+ * - Never invent content: on any fetch failure the result is
+ *   { ok: false, error } and the caller must say so honestly.
+ * - 8s timeout, max ~500KB body — a huge or hanging page fails fast.
+ *
+ * No "@/..." imports, so it can be type-checked and smoke-tested alone.
+ * Only fetch / URL / AbortController are used, so the pure helpers
+ * (extractYouTubeId, extractUrls, detectOpenPageIntent) are safe to
+ * import from client components too.
+ */
+
+export interface PageLink {
+  title: string;
+  href: string;
+}
+
+export interface PageVideo {
+  /** YouTube video id (watch / shorts / youtu.be / embed / live). */
+  videoId: string;
+  /** Real video title from YouTube oEmbed (no key). */
+  title?: string;
+  /** Channel / author name from oEmbed. */
+  author?: string;
+  /** Thumbnail URL from oEmbed. */
+  thumbnail?: string;
+}
+
+export interface PagePreview {
+  /** The final URL that was read (after redirects). */
+  url: string;
+  /** Real <title> / og:title of the page. */
+  title?: string;
+  /** Real meta/og description, when the page has one. */
+  description?: string;
+  /** Plain-text excerpt of the page body, max ~3000 chars. */
+  text?: string;
+  /** Up to 10 real links found on the page. */
+  links?: PageLink[];
+  /** YouTube video info, only for YouTube video URLs. */
+  video?: PageVideo;
+}
+
+export type BrowseResult =
+  | { ok: true; preview: PagePreview }
+  | { ok: false; error: string };
+
+const FETCH_TIMEOUT_MS = 8000;
+const MAX_BODY_BYTES = 500 * 1024;
+const MAX_TEXT_CHARS = 3000;
+const MAX_LINKS = 10;
+
+const YOUTUBE_OEMBED = "https://www.youtube.com/oembed";
+
+/* ------------------------------------------------------------------ */
+/* URL helpers (pure — safe for client components too)                  */
+/* ------------------------------------------------------------------ */
+
+/** Pull every http(s) URL out of free text (trailing punctuation trimmed). */
+export function extractUrls(text: string): string[] {
+  const found = (text ?? "").match(/https?:\/\/[^\s<>"')\]]+/g) ?? [];
+  return found
+    .map((u) => u.replace(/[.,;:!?]+$/, "").replace(/\)+$/, ""))
+    .filter((u) => u.length > 10 && u.length <= 2000);
+}
+
+/**
+ * YouTube video id from watch / shorts / youtu.be / embed / live URLs.
+ * Returns null for channel / playlist / search pages (no single video).
+ */
+export function extractYouTubeId(rawUrl: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.replace(/^www\./, "").replace(/^m\./, "");
+  if (host === "youtu.be") {
+    const id = u.pathname.split("/").filter(Boolean)[0] ?? "";
+    return /^[A-Za-z0-9_-]{6,20}$/.test(id) ? id : null;
+  }
+  if (host === "youtube.com" || host.endsWith(".youtube.com")) {
+    const path = u.pathname;
+    if (path === "/watch") {
+      const id = u.searchParams.get("v") ?? "";
+      return /^[A-Za-z0-9_-]{6,20}$/.test(id) ? id : null;
+    }
+    const short = path.match(/^\/(shorts|embed|live|v)\/([A-Za-z0-9_-]{6,20})/);
+    if (short) return short[2];
+  }
+  return null;
+}
+
+/** True when the URL is a YouTube video page (watch / shorts / youtu.be / embed / live). */
+export function isYouTubeVideoUrl(rawUrl: string): boolean {
+  return extractYouTubeId(rawUrl) !== null;
+}
+
+const OPEN_WORDS = [
+  // English
+  "open", "check", "look", "visit", "read", "watch", "play", "this link", "this page",
+  "this video", "this site", "this website",
+  // Roman Hinglish / Hindi
+  "kholo", "khol", "dekho", "dekh", "khol kar", "kholkar", "ye link", "is link",
+  "ye page", "is page", "ye video", "is video", "ye site", "is site", "ye website",
+  "chala", "chalao", "bajao", "dikhao",
+  // Devanagari Hindi
+  "खोलो", "खोल", "देखो", "देख", "यह लिंक", "इस लिंक", "यह पेज", "इस पेज",
+  "यह वीडियो", "इस वीडियो", "चलाओ", "दिखाओ",
+];
+
+/**
+ * Detect "open / check this link" intent in a chat message.
+ * Returns the first URL when the message carries one AND either an
+ * open/check word or a bare YouTube video link (pasting a video
+ * usually means "watch this"). Returns null otherwise — a link
+ * mentioned in passing is not an open request.
+ */
+export function detectOpenPageIntent(text: string): string | null {
+  const urls = extractUrls(text);
+  if (urls.length === 0) return null;
+  const lower = (text ?? "").toLowerCase();
+  if (OPEN_WORDS.some((w) => lower.includes(w))) return urls[0];
+  if (isYouTubeVideoUrl(urls[0])) return urls[0];
+  return null;
+}
+
+/* ------------------------------------------------------------------ */
+/* SSRF guards — refuse private targets without fetching them          */
+/* ------------------------------------------------------------------ */
+
+/** True when a hostname is private/loopback/link-local/metadata — never fetch it. */
+export function isBlockedHost(hostname: string): boolean {
+  const host = (hostname ?? "").toLowerCase().replace(/^\[|\]$/g, "").replace(/\.$/, "");
+  if (!host) return true;
+  if (host === "localhost" || host.endsWith(".localhost")) return true;
+  if (host === "metadata.google.internal") return true;
+  if (host.endsWith(".local") || host.endsWith(".internal") || host.endsWith(".lan")) return true;
+  if (host === "::1" || host === "0.0.0.0") return true;
+  // IPv4 literal: block loopback, private, link-local, CGNAT, metadata.
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = [Number(v4[1]), Number(v4[2])];
+    if (a === 10) return true; // 10/8
+    if (a === 127) return true; // 127/8 loopback
+    if (a === 169 && b === 254) return true; // 169.254/16 link-local + cloud metadata 169.254.169.254
+    if (a === 172 && b >= 16 && b <= 31) return true; // 172.16/12
+    if (a === 192 && b === 168) return true; // 192.168/16
+    if (a === 0) return true; // 0.0.0.0/8
+    if (a === 100 && b >= 64 && b <= 127) return true; // 100.64/10 CGNAT
+  }
+  // IPv6 literal: loopback, unspecified, link-local, unique-local.
+  if (host.includes(":")) {
+    if (host === "::1" || host === "::") return true;
+    if (host.startsWith("fe8") || host.startsWith("fe9") || host.startsWith("fea") || host.startsWith("feb")) return true; // fe80/10
+    if (host.startsWith("fc") || host.startsWith("fd")) return true; // fc00/7 unique-local
+  }
+  return false;
+}
+
+/* ------------------------------------------------------------------ */
+/* HTML → plain text (small, dependency-free)                          */
+/* ------------------------------------------------------------------ */
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, n: string) => {
+      const code = Number(n);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, n: string) => {
+      const code = parseInt(n, 16);
+      return Number.isFinite(code) && code > 0 && code < 0x10ffff ? String.fromCodePoint(code) : "";
+    });
+}
+
+function htmlToText(html: string): string {
+  return decodeEntities(
+    html
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+      .replace(/<(svg|canvas|iframe)[\s\S]*?<\/(svg|canvas|iframe)>/gi, " ")
+      .replace(/<[^>]+>/g, " "),
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function metaContent(html: string, attr: string, value: string): string {
+  const re = new RegExp(
+    `<meta[^>]*${attr}=["']${value}["'][^>]*content=["']([^"']+)["']|<meta[^>]*content=["']([^"']+)["'][^>]*${attr}=["']${value}["']`,
+    "i",
+  );
+  const m = html.match(re);
+  return decodeEntities((m?.[1] ?? m?.[2] ?? "").trim());
+}
+
+/* ------------------------------------------------------------------ */
+/* The fetch itself                                                    */
+/* ------------------------------------------------------------------ */
+
+/** Fetch a URL's body with an 8s timeout and a ~500KB cap. */
+async function fetchCapped(
+  url: string,
+  accept: string,
+): Promise<{ ok: true; text: string; finalUrl: string; contentType: string } | { ok: false; error: string }> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(url, {
+      headers: {
+        Accept: accept,
+        // A plain browser UA: some sites refuse empty / bot UAs.
+        "User-Agent":
+          "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 Zaara/1.0",
+      },
+      signal: controller.signal,
+      redirect: "follow",
+    });
+    if (!res.ok) {
+      return { ok: false, error: `page answered ${res.status}` };
+    }
+    const contentType = res.headers.get("content-type") ?? "";
+    const length = Number(res.headers.get("content-length") ?? "0");
+    if (Number.isFinite(length) && length > MAX_BODY_BYTES) {
+      return { ok: false, error: "page is too big to read (over ~500KB)" };
+    }
+    if (!res.body) {
+      const text = await res.text();
+      return { ok: true, text: text.slice(0, MAX_BODY_BYTES), finalUrl: res.url || url, contentType };
+    }
+    // Stream with a hard cap — stop reading (and cancel) past ~500KB.
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        total += value.length;
+        if (total > MAX_BODY_BYTES) {
+          await reader.cancel().catch(() => {});
+          return { ok: false, error: "page is too big to read (over ~500KB)" };
+        }
+        chunks.push(value);
+      }
+    }
+    const buf = new Uint8Array(total);
+    let offset = 0;
+    for (const c of chunks) {
+      buf.set(c, offset);
+      offset += c.length;
+    }
+    return { ok: true, text: new TextDecoder("utf-8").decode(buf), finalUrl: res.url || url, contentType };
+  } catch (err) {
+    const name = (err as { name?: string } | null)?.name;
+    if (name === "AbortError") return { ok: false, error: "page took too long to load (8s timeout)" };
+    return { ok: false, error: "page could not be reached" };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/** YouTube oEmbed (public, no key): real title / author / thumbnail. */
+async function fetchYouTubeOembed(pageUrl: string): Promise<{ title: string; author: string; thumbnail: string } | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    const res = await fetch(`${YOUTUBE_OEMBED}?url=${encodeURIComponent(pageUrl)}&format=json`, {
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { title?: string; author_name?: string; thumbnail_url?: string };
+    if (!data.title) return null;
+    return {
+      title: data.title,
+      author: data.author_name ?? "",
+      thumbnail: data.thumbnail_url ?? "",
+    };
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * Read a public page: real title / description / text excerpt / links.
+ * For YouTube video URLs the oEmbed title/author/thumbnail is added.
+ * On ANY failure returns { ok: false, error } — never invented content.
+ */
+export async function fetchPage(rawUrl: string): Promise<BrowseResult> {
+  const clean = (rawUrl ?? "").trim().slice(0, 2000);
+  if (!clean) return { ok: false, error: "no URL given" };
+  let parsed: URL;
+  try {
+    parsed = new URL(clean);
+  } catch {
+    return { ok: false, error: "that does not look like a valid link" };
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    return { ok: false, error: "only http and https links can be opened" };
+  }
+  if (isBlockedHost(parsed.hostname)) {
+    return { ok: false, error: "this address is private and cannot be opened" };
+  }
+
+  const videoId = extractYouTubeId(clean);
+  if (videoId) {
+    const oembed = await fetchYouTubeOembed(clean);
+    if (oembed) {
+      return {
+        ok: true,
+        preview: {
+          url: clean,
+          title: oembed.title,
+          video: { videoId, title: oembed.title, author: oembed.author, thumbnail: oembed.thumbnail },
+        },
+      };
+    }
+    // oEmbed failed (blocked / private / removed video) — say so
+    // honestly instead of guessing a title from the URL.
+    return { ok: false, error: "YouTube did not share this video's details — it may be private, removed, or blocked" };
+  }
+
+  const fetched = await fetchCapped(clean, "text/html,application/xhtml+xml");
+  if (!fetched.ok) return { ok: false, error: fetched.error };
+  if (fetched.contentType && !/text\/html|application\/xhtml/i.test(fetched.contentType)) {
+    return { ok: false, error: "this link is not a web page I can read" };
+  }
+  const html = fetched.text;
+
+  const titleMatch = html.match(/<title[^>]*>([\s\S]{1,300})<\/title>/i);
+  const title =
+    decodeEntities((titleMatch?.[1] ?? "").replace(/\s+/g, " ").trim()) ||
+    metaContent(html, "property", "og:title") ||
+    undefined;
+  const description =
+    metaContent(html, "name", "description") ||
+    metaContent(html, "property", "og:description") ||
+    undefined;
+
+  // Links first (from the raw HTML, before tags are stripped).
+  const links: PageLink[] = [];
+  const seen = new Set<string>();
+  const linkRe = /<a[^>]*href=["']([^"']+)["'][^>]*>([\s\S]{1,200}?)<\/a>/gi;
+  let m: RegExpExecArray | null;
+  while (links.length < MAX_LINKS && (m = linkRe.exec(html)) !== null) {
+    const hrefRaw = (m[1] ?? "").trim();
+    if (!hrefRaw || hrefRaw.startsWith("#") || hrefRaw.startsWith("javascript:") || hrefRaw.startsWith("mailto:")) continue;
+    let href: string;
+    try {
+      href = new URL(hrefRaw, fetched.finalUrl).toString();
+    } catch {
+      continue;
+    }
+    if (!href.startsWith("http://") && !href.startsWith("https://")) continue;
+    if (seen.has(href)) continue;
+    seen.add(href);
+    const linkTitle = htmlToText(m[2] ?? "").slice(0, 80);
+    if (!linkTitle) continue;
+    links.push({ title: linkTitle, href });
+  }
+
+  const text = htmlToText(html).slice(0, MAX_TEXT_CHARS) || undefined;
+  if (!title && !text) {
+    return { ok: false, error: "the page loaded but I could not read any text from it" };
+  }
+  return {
+    ok: true,
+    preview: {
+      url: fetched.finalUrl,
+      ...(title ? { title } : {}),
+      ...(description ? { description } : {}),
+      ...(text ? { text } : {}),
+      ...(links.length ? { links } : {}),
+    },
+  };
+}

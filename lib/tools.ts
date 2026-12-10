@@ -8,9 +8,11 @@
  *   summaries. Nothing here can change anything outside the reply.
  * - No fake results: every tool says clearly when it has no answer, so
  *   the model says so honestly instead of inventing facts or citations.
- * - This file has no imports and no "@/..." aliases, so it can be
- *   type-checked and smoke-tested on its own.
+ * - openPage imports only ./browse (same rule: no "@/..." aliases), so
+ *   it can still be type-checked and smoke-tested on its own.
  */
+
+import { fetchPage, type PagePreview } from "./browse";
 
 export interface ToolResult {
   ok: boolean;
@@ -227,6 +229,85 @@ export function searchMemory(query: string, input: MemorySearchInput): ToolResul
     ok: true,
     text: `Matching memories (use only these — do not invent more):\n${top.map((c) => `- ${c.text}`).join("\n")}`,
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* openPage — open a link like a browser, honestly                     */
+/* ------------------------------------------------------------------ */
+
+export interface OpenPageResult extends ToolResult {
+  /** Structured preview for the chat UI's preview card, when the page was read. */
+  preview?: PagePreview;
+}
+
+/**
+ * Open a link the user pasted or asked Zaara to open ("ye link kholo",
+ * "YouTube kholo", "is page ko check karo"). The page is read
+ * server-side through the /api/browse route when a same-origin base
+ * URL is given, otherwise directly through fetchPage — the same code
+ * either way. Returns the REAL title/summary/links from the fetch,
+ * or an honest failure. Never invents a summary, a title, or a link.
+ * This does NOT control the user's browser or see their tabs: the
+ * preview card's "Browser me kholo" button opens the link in the
+ * user's own browser, in a new tab.
+ */
+export async function openPage(url: string, browseBaseUrl?: string): Promise<OpenPageResult> {
+  const clean = (url ?? "").trim().slice(0, 2000);
+  if (!clean) return { ok: false, text: "open_page: no link given." };
+  if (!/^https?:\/\//i.test(clean)) {
+    return { ok: false, text: "open_page: only http and https links can be opened — this link does not look like one." };
+  }
+
+  // Same-origin route when the caller knows the site's own base URL;
+  // direct fetch otherwise (same function, same result).
+  if (browseBaseUrl) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12000);
+    try {
+      const res = await fetch(`${browseBaseUrl.replace(/\/$/, "")}/api/browse?url=${encodeURIComponent(clean)}`, {
+        headers: { Accept: "application/json" },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        return { ok: false, text: `open_page: the page reader answered ${res.status} — say honestly that the page could not be opened.` };
+      }
+      const data = (await res.json()) as
+        | { ok: true; preview: PagePreview }
+        | { ok: false; error: string };
+      if (!data.ok) {
+        return { ok: false, text: `open_page: could not open this link — ${data.error}. Say so honestly instead of guessing what is on the page.` };
+      }
+      return { ok: true, text: formatPageResult(data.preview), preview: data.preview };
+    } catch {
+      return { ok: false, text: "open_page: the page reader could not be reached right now — say so honestly instead of guessing." };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  const result = await fetchPage(clean);
+  if (!result.ok) {
+    return { ok: false, text: `open_page: could not open this link — ${result.error}. Say so honestly instead of guessing what is on the page.` };
+  }
+  return { ok: true, text: formatPageResult(result.preview), preview: result.preview };
+}
+
+/** One plain-text block the model can quote: real title + summary + links only. */
+function formatPageResult(preview: PagePreview): string {
+  const lines: string[] = [`Opened: ${preview.url}`];
+  if (preview.video?.title) {
+    lines.push(`YouTube video: ${preview.video.title}${preview.video.author ? ` — ${preview.video.author}` : ""}`);
+  } else if (preview.title) {
+    lines.push(`Title: ${preview.title}`);
+  }
+  if (preview.description) lines.push(`About: ${preview.description}`);
+  if (preview.text) lines.push(`Page says: ${preview.text.slice(0, 800)}`);
+  if (preview.links?.length) {
+    lines.push("Links on the page:");
+    for (const l of preview.links.slice(0, 5)) lines.push(`- ${l.title} (${l.href})`);
+  }
+  lines.push("Use ONLY what is above — never add a summary, title or link of your own.");
+  return lines.join("\n");
 }
 
 /* ------------------------------------------------------------------ */

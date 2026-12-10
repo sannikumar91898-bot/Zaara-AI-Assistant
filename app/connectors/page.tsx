@@ -719,7 +719,15 @@ export default function ConnectorsPage() {
           </p>
           {youtubeScopeOn && <p className="mt-1.5 text-[#b4b4b4]">{t("connectors.youtubeScopeOn")}</p>}
           {blockedBox("google")}
-          {st && !st.connected && (
+          {/* FIX: the server "no refresh token" text used to show even
+              when the device-side YouTube scope WAS connected — it only
+              means automatic server-side posting is not set up. Show
+              it only when the device scope is missing too; when the
+              scope is on, say so plainly instead. */}
+          {youtubeScopeOn && st && !st.connected && (
+            <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">{t("connectors.youtubeServerPostNote")}</p>
+          )}
+          {!youtubeScopeOn && st && !st.connected && (
             <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">{st.reason}</p>
           )}
           <p className="mt-1.5 leading-relaxed">

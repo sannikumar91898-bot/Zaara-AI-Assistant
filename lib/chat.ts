@@ -1,4 +1,5 @@
 import type { AssistantTone, ChatMessage, ChatRole, Locale } from "@/lib/types";
+import type { PagePreview } from "@/lib/browse";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { setAssistantName, setUserName } from "@/lib/db/user";
 import { saveFact } from "@/lib/db/memory";
@@ -36,12 +37,13 @@ export function makeUserMessage(
   };
 }
 
-export function makeAssistantMessage(text: string, image?: string, truncated?: boolean): ChatMessage {
+export function makeAssistantMessage(text: string, image?: string, truncated?: boolean, pagePreview?: PagePreview): ChatMessage {
   return {
     id: newId(),
     role: "assistant",
     text: text.trim(),
     ...(image ? { image } : {}),
+    ...(pagePreview ? { pagePreview } : {}),
     ...(truncated ? { truncated: true } : {}),
     createdAt: Date.now(),
   };
@@ -99,8 +101,10 @@ export interface SendChatResult {
   image?: string;
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
-  /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "content-pack" / "analytics" / "publish" for the Full Advanced plan, "code" for the code assistant, "simple" otherwise (when present). */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code";
+  /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "content-pack" / "analytics" / "publish" for the Full Advanced plan, "code" for the code assistant, "browse" for an opened link, "simple" otherwise (when present). */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code" | "browse";
+  /** Real page preview from open_page — the chat UI renders it as a preview card. */
+  pagePreview?: PagePreview;
   /** True when the reply was cut off mid-sentence — UI shows "Aage likho". */
   truncated?: boolean;
   /** True when a "Continue" button can fetch the rest of this reply. */
@@ -166,7 +170,8 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     offline?: boolean;
     image?: string;
     pendingAction?: GmailPendingSend;
-    mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code";
+    mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code" | "browse";
+    pagePreview?: PagePreview;
     turns?: number;
     toolsUsed?: string[];
     language?: string;
@@ -188,6 +193,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     ...(data.image ? { image: data.image } : {}),
     ...(data.pendingAction ? { pendingAction: data.pendingAction } : {}),
     ...(data.mode ? { mode: data.mode } : {}),
+    ...(data.pagePreview ? { pagePreview: data.pagePreview } : {}),
     ...(typeof data.turns === "number" ? { turns: data.turns } : {}),
     ...(data.toolsUsed ? { toolsUsed: data.toolsUsed } : {}),
     ...(data.language ? { language: data.language } : {}),
