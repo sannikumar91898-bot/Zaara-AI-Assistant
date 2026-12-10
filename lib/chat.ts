@@ -1,4 +1,5 @@
 import type { AssistantTone, ChatMessage, ChatRole, Locale } from "@/lib/types";
+import type { FalKind } from "@/lib/fal-intent";
 import type { PagePreview } from "@/lib/browse";
 import type { GmailPendingSend } from "@/lib/gmail";
 import type { AudienceMode } from "@/lib/audience";
@@ -96,6 +97,14 @@ export interface SendChatOptions {
   autonomous?: boolean;
   /** Who is using Zaara — kids / student / young / professional / senior. */
   audienceMode?: AudienceMode;
+  /**
+   * The user's own attached photo (data URL) — sent ONLY when the last
+   * user message asks to make an image/video from it, so the server
+   * guard in /api/chat can route a missed fal request to fal.ai
+   * instead of the LLM saying she cannot make videos. Never sent for
+   * ordinary chat; the photo otherwise stays on the device.
+   */
+  attachedImage?: string;
   /** A cut-off reply to continue ("Aage likho") — sent with the partial text. */
   continueFrom?: string;
   /**
@@ -114,6 +123,13 @@ export interface SendChatResult {
   offline: boolean;
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
+  /**
+   * A fal.ai job the server started (server-side guard): the client
+   * polls /api/fal with this requestId instead of showing the reply
+   * text as the answer. Present only when the server routed an
+   * image/video request with an attached photo to fal.ai.
+   */
+  fal?: { kind: FalKind; requestId: string };
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
   /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "content-pack" / "analytics" / "publish" for the Full Advanced plan, "code" for the code assistant, "browse" for an opened link, "workers" for a multi-worker fan-out, "schedule" for a saved daily schedule, "simple" otherwise (when present). */
@@ -150,7 +166,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -175,6 +191,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(autonomous ? { autonomous: true } : {}),
         ...(audienceMode ? { audienceMode } : {}),
         ...(continueFrom ? { continueFrom } : {}),
+        ...(attachedImage ? { attachedImage } : {}),
         ...(onToken ? { stream: true } : {}),
       }),
       signal,
@@ -262,6 +279,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     reply?: string;
     offline?: boolean;
     image?: string;
+    fal?: { kind?: string; requestId?: string };
     pendingAction?: GmailPendingSend;
     mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code" | "browse" | "workers" | "schedule";
     pagePreview?: PagePreview;
@@ -286,6 +304,11 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     reply: data.reply ?? networkErrorReply(locale),
     offline: Boolean(data.offline),
     ...(data.image ? { image: data.image } : {}),
+    ...(data.fal?.kind === "image" || data.fal?.kind === "video"
+      ? data.fal.requestId
+        ? { fal: { kind: data.fal.kind, requestId: data.fal.requestId } }
+        : {}
+      : {}),
     ...(data.pendingAction ? { pendingAction: data.pendingAction } : {}),
     ...(data.mode ? { mode: data.mode } : {}),
     ...(data.pagePreview ? { pagePreview: data.pagePreview } : {}),

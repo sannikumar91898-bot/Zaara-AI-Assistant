@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
+import { CHAT_CONFIG, FAL_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 import { isDetailedRequest, stripStageDirections, systemPromptFor, personaLocale } from "@/lib/persona";
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
@@ -18,6 +18,8 @@ import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orches
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
+import { detectFalIntent } from "@/lib/fal-intent";
+import { submitFalJob } from "@/lib/fal";
 import type { GmailConnection, GmailPendingSend } from "@/lib/gmail";
 import { looksLikeHindi } from "@/lib/utils";
 import { normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
@@ -104,6 +106,13 @@ interface ChatRequestBody {
   autonomous?: boolean;
   /** A cut-off reply the user asked to continue ("Aage likho"). */
   continueFrom?: string;
+  /**
+   * The user's own attached photo (data URL) — sent ONLY when the last
+   * user message asks to make an image/video from it. Lets the fal
+   * guard below route a missed request to fal.ai; never sent for
+   * ordinary chat, and never stored — it is used for this turn only.
+   */
+  attachedImage?: string;
   /**
    * Ask for a streamed reply (Server-Sent Events) instead of one JSON
    * body. Only the simple 1-turn chat path streams — orchestrator,
@@ -1114,6 +1123,72 @@ export async function POST(req: NextRequest) {
         mode: "workers",
         jobs: finished.map(jobSummary),
         ...(allSources.length ? { sources: allSources } : {}),
+      });
+    }
+  }
+
+  // fal.ai photo/video — SERVER-SIDE GUARD (live fix 2026-12-10).
+  // SANNI uploaded his photo and asked for a video, but Zaara answered
+  // in text that she cannot make videos — the chat UI's own trigger
+  // missed (photo and request in separate messages, or an old cached
+  // JS chunk). So the server routes it here: a video/image request
+  // WITH an attached photo goes to fal.ai (PuLID image / Wan video)
+  // instead of the LLM saying she cannot. The client polls /api/fal
+  // with the returned requestId. Kids mode never reaches fal — a
+  // child's photo is never used for photorealistic generation.
+  // Content packs ("Reel pack banao") never reach here either:
+  // detectFalIntent returns null when the words contain "pack".
+  if (lastUser && normalizeAudienceMode(body.audienceMode) !== "kids") {
+    const falKind = detectFalIntent(lastUser.content);
+    if (falKind) {
+      const image = typeof body.attachedImage === "string" ? body.attachedImage : "";
+      if (!image.startsWith("data:image/") || image.length > FAL_CONFIG.maxImageChars) {
+        // Text-only "video banao" with NO photo — ask for the photo
+        // instead of a normal chat answer (which would wrongly say
+        // she cannot make videos).
+        return NextResponse.json({
+          reply:
+            locale === "hi"
+              ? "Video banane ke liye pehle apni photo bhejo — '+' se Photo upload karo, phir 'video banao' likho. Sirf apni khud ki photo se banati hun, aur video banane me thoda waqt lagta hai."
+              : "To make a video, send your photo first — tap '+' then Photo upload, then write 'video banao'. I only make it from your own photo, and a video takes a little while to render.",
+          offline: false,
+          model: "fal-photo-needed",
+        });
+      }
+      const submitted = await submitFalJob(falKind, lastUser.content, image);
+      if (!submitted.ok) {
+        if (submitted.noKey) {
+          return NextResponse.json({
+            reply:
+              locale === "hi"
+                ? "fal.ai ki key nahi mili — Vercel env me FAL_KEY daalo, phir main tumhari photo se image/video bana paungi. Key tumhare apne fal.ai account ki hai; main use kabhi chat me nahi maangti."
+                : "No fal.ai key found — add FAL_KEY in the Vercel env, then I can make images/videos from your photo. The key is from your own fal.ai account; I never ask for it in chat.",
+            offline: true,
+            model: "fal-no-key",
+          });
+        }
+        return NextResponse.json({
+          reply:
+            locale === "hi"
+              ? "Maaf karo, ye abhi ban nahi paya — dobara koshish karo."
+              : "Sorry, that couldn't be made right now — please try again.",
+          offline: true,
+          model: "fal-failed",
+        });
+      }
+      return NextResponse.json({
+        reply:
+          falKind === "video"
+            ? locale === "hi"
+              ? "⏳ Tumhari photo se video ban raha hai… sirf apni khud ki photo se banati hun. Thoda waqt lagega, fal.ai par ban raha hai."
+              : "⏳ Making a video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
+            : locale === "hi"
+              ? "⏳ Tumhari photo se image ban rahi hai… sirf apni khud ki photo se banati hun."
+              : "⏳ Making an image from your photo… only from your own photo.",
+        offline: false,
+        model: "fal",
+        mode: "fal",
+        fal: { kind: falKind, requestId: submitted.requestId },
       });
     }
   }

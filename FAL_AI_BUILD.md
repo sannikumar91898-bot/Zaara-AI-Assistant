@@ -112,13 +112,108 @@ placeholder `YOUR_API_KEY` from his pasted snippet.
 - Client poll loop, progress message and video rendering are
   implemented but only smoke-tested via the missing-key path, not
   with a real completed job.
-- Text-only "video banao" with NO photo attached still goes to the
-  normal chat reply (the chat route was deliberately not touched in
-  this batch — the Menu/Automation/Speed push was in flight). A
-  server-side branch answering "photo bhejo" is a small follow-up.
+- Text-only "video banao" with NO photo attached — FIXED in the
+  "Video trigger fix" section below (2026-12-10 ~23:00 IST): the
+  client now asks for the photo, and the server guard in
+  `/api/chat` returns the "photo bhejo" reply instead of a normal
+  chat answer.
 - The Menu/Automation/Speed push finished while this was built
   (sync record now 47 entries, latest `a7a00f3b`); this batch's
   files are local-only and ride on the next push. `ChatBox.tsx`
   locally already contains that batch's menu fix plus these fal
   changes — no conflict, but the next push should verify the file
   hashes again.
+
+## Video trigger fix — 2026-12-10 ~22:57 IST (local only, NOT pushed)
+
+SANNI tested live: he uploaded his own photo in Zaara chat and asked
+for a video, but Zaara replied in text "main video toh nahi bana sakti
+na, mere paas waisi koi power nahi hai... par image bana deti hun" —
+the fal.ai image-to-video route never fired.
+
+### Root causes found (all three real, all fixed)
+
+1. **Persona never mentioned video.** `lib/persona.ts` said only "You
+   can also create images... never say you cannot create images" — so
+   any LLM fallback reply knew about images but believed video was
+   impossible. The exact words SANNI got match this line.
+2. **Photo and request arrive in separate messages.** The client
+   trigger needed the photo AND the words in the SAME `send()` —
+   but people upload the photo, hit send ("Ye photo dekho"), and
+   only then type "video banao". That follow-up message has no
+   attachment, so the trigger missed and the LLM answered instead.
+3. **Intent wording gaps.** `detectFalIntent` required a verb token
+   from a short list — "banane", "banake", "banana", "banaunga",
+   "chahiye", "kar do" all missed, so "is photo se video banane"
+   matched nothing. A bare "is photo ka video" (no verb) missed too.
+4. **No server backstop.** `toApiTurns` drops the image, so
+   `/api/chat` never saw the photo at all — the server could not
+   route a missed video request to fal.ai either.
+
+### What changed
+
+- `lib/fal-intent.ts` — verbs widened (banane/banake/banana/
+  banaunga/chahiye/kar do/karna/karne...), nouns + "motion"/"vdo",
+  bare-video rule ("is photo ka video" fires when the photo is named
+  and it is not a question), question veto (a question word next to a
+  soft verb — "kaisa banega batao" — asks, it does not order; a
+  direct order like "banao"/"bana do" always wins), and a "pack"
+  guard ("Reel pack banao" goes to the content-pack branch, never
+  to fal). Intent tests: **30/30 pass** (incl. SANNI's exact
+  phrasing, Devanagari, and negatives like "meri photo kaisi hai",
+  "ye video kaisa hai", "video upload karo youtube par").
+- `lib/persona.ts` (EN + HI) — Zaara now knows she CAN make images
+  AND videos from the user's own uploaded photo via fal.ai; video
+  takes a little while; only ever from the user's own photo.
+- `components/ChatBox.tsx` — `lastPhotoInSession()`: the trigger now
+  uses this message's attachment OR the last photo already in the
+  chat, so "photo bhejo, phir video banao" works across turns.
+  Text-only "video banao" with NO photo anywhere gets a local
+  "photo bhejo" reply instead of a normal chat answer. Kids mode
+  never runs fal generation. The poll loop is now the shared
+  `pollFalUntilDone()` helper; new `pollFalJob()` polls a job the
+  server already submitted. The composer hint also shows when the
+  photo came from an earlier turn.
+- `lib/chat.ts` — `sendChat` takes `attachedImage` (sent ONLY when
+  the last message asks to make an image/video from a photo) and
+  returns `fal: { kind, requestId }` from the server.
+- `app/api/chat/route.ts` — server-side guard, placed BEFORE the
+  image branch: a video/image request WITH an attached photo is
+  submitted to fal.ai directly and returns `fal: { kind, requestId }`
+  for the client to poll; without a photo it returns the "photo
+  bhejo" reply; without a key the honest no-key reply. Kids mode
+  is excluded. Content packs never reach it (pack guard in the
+  intent function).
+
+### Verification (local, 2026-12-10 ~23:00 IST)
+
+- `npx tsc --noEmit`: **0 errors**; `npm run build`: **PASS**.
+- Intent tests: **30/30 pass** (compiled `fal-intent.ts` standalone).
+- Local prod server smoke test:
+  - `/chat` → 200; built chat chunk contains the new client code.
+  - `/api/fal` GET no params → 400 honest.
+  - `/api/chat` "meri is photo se video banao" + attachedImage, no
+    key → `fal-no-key` honest message (guard fired — previously this
+    went to the LLM, which said she cannot make videos).
+  - `/api/chat` video with NO photo → `fal-photo-needed`, the
+    "photo bhejo" reply.
+  - `/api/chat` "aaj ka Reel pack banao" → content pack, NOT fal.
+  - `/api/chat` plain "namaste zaara" → honest offline reply.
+  - Test server stopped afterwards.
+
+### Honest limits — NOT live-verified
+
+- **No real generation has run here** — no fal.ai key in this
+  environment, so PuLID/Wan outputs and the live poll loop are still
+  untested. First live test after push needs SANNI's real photo in
+  Zaara chat + "video banao" (his `FAL_KEY` is already in Vercel).
+- SANNI's phone may also have had the OLD JS chunk cached when he
+  tested at ~22:57 IST (fal build only went live ~22:50) — after
+  this push he should hard-refresh / reopen the chat before
+  re-testing, or the old code will answer again.
+- Files changed in this fix: `lib/fal-intent.ts`, `lib/persona.ts`,
+  `lib/chat.ts`, `app/api/chat/route.ts`, `components/ChatBox.tsx`,
+  this note. Nothing pushed — SANNI approves the push separately.
+
+## Push record
+- Pushed to GitHub `sannikumar91898-bot/zaara-ai-assistant` (main) at commit `6625935e7c263d7ed6c27ad6546ec5b36b2332ba` (parent `a7a00f3b`), 2026-12-10 ~22:44 IST, SANNI-approved. Files pushed: lib/config.ts, lib/fal-intent.ts, lib/fal.ts, app/api/fal/route.ts, lib/types.ts, components/Message.tsx, components/ChatBox.tsx, package.json, package-lock.json, FAL_AI_BUILD.md. Remote blob-hash check 7/7 MATCH. Vercel auto-redeploys from main (~2 min). Live generation still needs SANNI to add `FAL_KEY` in Vercel env himself and redeploy.
