@@ -349,6 +349,7 @@
     "webhookOk": "Webhook answered",
     "webhookFail": "Webhook did not answer",
     "noWebhooks": "No webhooks yet — add one above.",
+    "gmailSteps": "Create a free OAuth client in Google Cloud and add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel — then tap Gmail Connect and sign in on Google's own screen yourself. Don't forget to enable the Gmail API.",
     "driveSteps": "Create a free OAuth client in Google Cloud and add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in Vercel — then tap Drive Connect and sign in on Google's own screen yourself.",
     "youtubeSteps": "Enable YouTube Data API v3 in Google Cloud, create an OAuth client, then tap YouTube Connect and sign in on Google's own screen yourself. For automatic posting, the refresh token also needs to go in Vercel env.",
     "telegramSteps": "Message @BotFather on Telegram, send /newbot, make a bot token, and add TELEGRAM_BOT_TOKEN in Vercel env. Then send /start to your bot — only then can Zaara send alerts to that chat.",

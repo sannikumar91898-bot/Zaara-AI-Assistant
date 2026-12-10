@@ -567,6 +567,30 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Connect guide (SANNI, voice call 2026-12-10 08:44 IST): the Google
+  // setup guide lives IN Zaara — "YouTube connect kaise karein" /
+  // "Gmail connect kaise karein" / "Google setup kaise karein" get the
+  // step-by-step from lib/connect-guides.ts. No provider key needed.
+  // FIX (live flakiness 2026-12-10 08:53 IST): this runs BEFORE the
+  // Gmail branch — a guide question must never be swallowed by it.
+  // "mera gmail connect karo" matches Gmail's read intent ("mere"),
+  // so with the old order it got a "not connected" reply instead of
+  // the guide. Also before the publish branch, so a guide question is
+  // never mistaken for an upload request. The guide is deterministic:
+  // if detectConnectGuideIntent matches, the model is never asked,
+  // so it can never answer with a generic TV-linking guide instead.
+  if (lastUser) {
+    const guideKind = detectConnectGuideIntent(lastUser.content);
+    if (guideKind) {
+      return NextResponse.json({
+        reply: formatConnectGuide(guideKind, locale),
+        offline: false,
+        model: "connect-guide",
+        mode: "connect-guide",
+      });
+    }
+  }
+
   // Voice-first Gmail: "mere naye email dikhao" reads the inbox, "mail
   // bhejo" drafts and asks "Bhej dun?" — sending only happens after an
   // explicit yes. No token means an honest "not connected" reply, never
@@ -583,24 +607,6 @@ export async function POST(req: NextRequest) {
         offline: false,
         model: "gmail",
         ...(gmailResult.pendingAction ? { pendingAction: gmailResult.pendingAction } : {}),
-      });
-    }
-  }
-
-  // Connect guide (SANNI, voice call 2026-12-10 08:44 IST): the Google
-  // setup guide lives IN Zaara — "YouTube connect kaise karein" /
-  // "Gmail connect kaise karein" / "Google setup kaise karein" get the
-  // step-by-step from lib/connect-guides.ts. No provider key needed,
-  // runs before the publish branch so a guide question is never
-  // mistaken for an upload request.
-  if (lastUser) {
-    const guideKind = detectConnectGuideIntent(lastUser.content);
-    if (guideKind) {
-      return NextResponse.json({
-        reply: formatConnectGuide(guideKind, locale),
-        offline: false,
-        model: "connect-guide",
-        mode: "connect-guide",
       });
     }
   }

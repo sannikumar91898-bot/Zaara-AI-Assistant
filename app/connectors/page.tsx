@@ -42,6 +42,7 @@ import type { PublishStatus } from "@/lib/publish";
 type ConnectorState = "connected" | "not-connected" | "coming-soon";
 type DetailId =
   | "google-account"
+  | "gmail"
   | "drive"
   | "youtube"
   | "instagram"
@@ -240,13 +241,22 @@ export default function ConnectorsPage() {
    * - Status not loaded yet (null) → navigate as before; the server
    *   route itself redirects back with a friendly message.
    */
-  const goGoogleConnect = (forConnector?: "calendar" | "drive" | "youtube") => {
+  /**
+   * FIX (live failure 2026-12-10 08:53 IST): tapping Gmail Connect did
+   * nothing visible — goGoogleConnect() with no `for` never opened a
+   * detail panel, it only re-set the same top notice that was already
+   * showing. Now EVERY Google connect tap opens its own detail panel
+   * when blocked, so the tap always has a visible effect.
+   */
+  const goGoogleConnect = (forConnector?: "calendar" | "drive" | "youtube" | "gmail") => {
     if (serverStatus && !serverStatus.gmailConfigured) {
       setConnectBlocked("google");
       setNotice(t("connectors.gmailNotConfigured"));
       if (forConnector === "calendar") setDetail("google-account");
       else if (forConnector === "drive") setDetail("drive");
       else if (forConnector === "youtube") setDetail("youtube");
+      else if (forConnector === "gmail") setDetail("gmail");
+      else setDetail("google-account");
       return;
     }
     window.location.assign(forConnector ? `/api/gmail/auth?for=${forConnector}` : "/api/gmail/auth");
@@ -267,7 +277,8 @@ export default function ConnectorsPage() {
     if (id === "drive") return () => goGoogleConnect("drive");
     if (id === "youtube") return () => goGoogleConnect("youtube");
     if (id === "github") return goGithubConnect;
-    if (id === "google-account" || id === "gmail") return () => goGoogleConnect();
+    if (id === "google-account") return () => goGoogleConnect("calendar");
+    if (id === "gmail") return () => goGoogleConnect("gmail");
     return null;
   };
 
@@ -413,6 +424,7 @@ export default function ConnectorsPage() {
             state: googleConnected ? "connected" : "not-connected",
             googleAuth: true,
             authHref: "/api/gmail/auth",
+            viewDetail: "gmail",
           },
           {
             id: "drive",
@@ -592,6 +604,40 @@ export default function ConnectorsPage() {
                 {t("connectors.connect")}
               </button>
             </p>
+          )}
+        </>,
+      );
+    }
+
+    if (detail === "gmail") {
+      return panel(
+        <>
+          <p className="font-medium">
+            {t("connectors.gmail")} —{" "}
+            {googleConnected ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {gmail && <p className="mt-1 text-xs text-[#9a9a9a]">{gmail.email}</p>}
+          {blockedBox("google")}
+          {googleConnected ? (
+            <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
+              {t("connectors.gmailText")}
+            </p>
+          ) : (
+            <>
+              <p className="mt-1.5 leading-relaxed">
+                <span className="font-medium">{t("connectors.howToConnect")}: </span>
+                {t("connectors.gmailSteps")}
+              </p>
+              <span className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => goGoogleConnect("gmail")}
+                  className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                >
+                  {t("connectors.connect")}
+                </button>
+              </span>
+            </>
           )}
         </>,
       );

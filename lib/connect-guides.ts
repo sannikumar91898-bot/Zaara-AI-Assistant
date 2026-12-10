@@ -231,35 +231,65 @@ export function formatConnectGuide(kind: ConnectGuideKind, locale: "hi" | "en"):
 const GUIDE_WORDS: { kind: ConnectGuideKind; words: string[] }[] = [
   {
     kind: "youtube",
-    words: ["youtube connect", "youtube setup", "youtube kaise", "youtube jodein", "youtube jodu", "youtube jodna", "youtube ko connect"],
+    words: [
+      "youtube connect", "youtube setup", "youtube kaise", "youtube jodein", "youtube jodu",
+      "youtube jodna", "youtube ko connect", "youtube connect kaise", "youtube connect karna",
+      "youtube connect karo", "youtube connect kar do", "youtube connect karun", "youtube ko kaise",
+      "youtube login", "youtube sign in", "youtube ka connect",
+    ],
   },
   {
     kind: "gmail",
-    words: ["gmail connect", "gmail setup", "gmail kaise", "gmail jodein", "gmail jodu", "gmail ko connect", "mail connect"],
+    words: [
+      "gmail connect", "gmail setup", "gmail kaise", "gmail jodein", "gmail jodu",
+      "gmail ko connect", "mail connect", "gmail connect kaise", "gmail connect karna",
+      "gmail connect karo", "gmail connect kar do", "gmail connect karun", "gmail ko kaise",
+      "gmail login", "gmail sign in", "mera gmail connect", "meri gmail connect",
+    ],
   },
   {
     kind: "instagram",
-    words: ["instagram connect", "instagram setup", "instagram kaise", "instagram jodein", "instagram jodu", "insta connect", "meta setup", "meta app"],
+    words: [
+      "instagram connect", "instagram setup", "instagram kaise", "instagram jodein", "instagram jodu",
+      "insta connect", "meta setup", "meta app", "instagram connect kaise", "instagram connect karna",
+      "instagram connect karo", "instagram ko kaise", "instagram login",
+    ],
   },
   {
     kind: "github",
-    words: ["github connect", "github setup", "github kaise", "github jodein", "github jodu"],
+    words: [
+      "github connect", "github setup", "github kaise", "github jodein", "github jodu",
+      "github connect kaise", "github connect karna", "github connect karo", "github ko kaise",
+      "github login",
+    ],
   },
   {
     kind: "telegram",
-    words: ["telegram connect", "telegram setup", "telegram kaise", "telegram bot", "botfather"],
+    words: [
+      "telegram connect", "telegram setup", "telegram kaise", "telegram bot", "botfather",
+      "telegram connect kaise", "telegram connect karna", "telegram connect karo",
+    ],
   },
   {
     kind: "whatsapp",
-    words: ["whatsapp connect", "whatsapp setup", "whatsapp kaise", "whatsapp jodein", "whatsapp business"],
+    words: [
+      "whatsapp connect", "whatsapp setup", "whatsapp kaise", "whatsapp jodein", "whatsapp business",
+      "whatsapp connect kaise", "whatsapp connect karna", "whatsapp connect karo",
+    ],
   },
   {
     kind: "drive",
-    words: ["drive connect", "drive setup", "drive kaise", "drive jodein", "google drive connect"],
+    words: [
+      "drive connect", "drive setup", "drive kaise", "drive jodein", "google drive connect",
+      "drive connect kaise", "drive connect karna", "drive connect karo", "drive ko kaise",
+    ],
   },
   {
     kind: "calendar",
-    words: ["calendar connect", "calendar setup", "calendar kaise", "calendar jodein", "google calendar connect"],
+    words: [
+      "calendar connect", "calendar setup", "calendar kaise", "calendar jodein", "google calendar connect",
+      "calendar connect kaise", "calendar connect karna", "calendar connect karo",
+    ],
   },
   {
     kind: "webhooks",
@@ -272,8 +302,39 @@ const GUIDE_WORDS: { kind: ConnectGuideKind; words: string[] }[] = [
       "vercel env", "redirect uri", "setup kaise", "connect kaise", "kaise jodein", "kaise jodu",
       "kaise connect", "connect karna hai", "setup karna hai", "गूगल सेटअप", "कनेक्ट कैसे",
       "सेटअप कैसे", "कैसे जोड़ें", "कैसे जोडूं", "कनेक्ट कैसे करें", "सेटअप कैसे करें",
+      "connect kaise karein", "connect kaise karun", "connect kaise karu", "connect karne ka tarika",
+      "setup kaise karein", "setup kaise karun", "setup kaise karu", "kaise setup karein",
+      "kaise setup karun", "connect karo", "connect kar do", "jodna hai", "jod do", "login kaise",
+      "sign in kaise", "kaise jodun", "kaise jodo",
     ],
   },
+];
+
+/**
+ * Token fallback — FIX (live flakiness 2026-12-10 08:53 IST): the
+ * phrase list alone is brittle against new wordings. If the message
+ * names a connector AND a connect/setup verb, it is a guide question,
+ * whatever the exact wording ("mera gmail connect karo", "youtube ko
+ * kaise jodu", ...). Specific connectors first, generic Google last.
+ * Deliberately NOT matched: upload/post/pack/analytics words — so
+ * "youtube par upload karo" stays a publish request, and "mere channel
+ * ka haal batao" stays analytics.
+ */
+const CONNECTOR_TOKENS: { kind: ConnectGuideKind; tokens: string[] }[] = [
+  { kind: "youtube", tokens: ["youtube", "you tube", "yt"] },
+  { kind: "gmail", tokens: ["gmail", "mail", "ईमेल", "मेल"] },
+  { kind: "instagram", tokens: ["instagram", "insta"] },
+  { kind: "github", tokens: ["github"] },
+  { kind: "telegram", tokens: ["telegram"] },
+  { kind: "whatsapp", tokens: ["whatsapp"] },
+  { kind: "drive", tokens: ["drive", "google drive"] },
+  { kind: "calendar", tokens: ["calendar"] },
+  { kind: "webhooks", tokens: ["webhook", "zapier"] },
+  { kind: "google", tokens: ["google", "oauth", "client id", "client secret", "vercel"] },
+];
+const CONNECT_VERBS = [
+  "connect", "setup", "set up", "jod", "जोड़", "जोड", "link", "login", "sign in",
+  "oauth", "कनेक्ट", "सेटअप", "जुड़",
 ];
 
 /**
@@ -289,6 +350,13 @@ export function detectConnectGuideIntent(text: string): ConnectGuideKind | null 
   if (!lower.trim()) return null;
   for (const entry of GUIDE_WORDS) {
     if (entry.words.some((w) => lower.includes(w))) return entry.kind;
+  }
+  // Token fallback: connector name + connect/setup verb.
+  const hasVerb = CONNECT_VERBS.some((v) => lower.includes(v));
+  if (hasVerb) {
+    for (const entry of CONNECTOR_TOKENS) {
+      if (entry.tokens.some((tok) => lower.includes(tok))) return entry.kind;
+    }
   }
   return null;
 }

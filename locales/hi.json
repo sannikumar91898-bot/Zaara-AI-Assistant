@@ -349,6 +349,7 @@
     "webhookOk": "Webhook ne jawab diya",
     "webhookFail": "Webhook ne jawab nahi diya",
     "noWebhooks": "Abhi koi webhook nahi — upar se jodo.",
+    "gmailSteps": "Google Cloud mein free OAuth client banao aur GOOGLE_CLIENT_ID aur GOOGLE_CLIENT_SECRET Vercel mein dalo — phir Gmail Connect dabao, Google ki screen par tum khud sign in karoge. Gmail API enable karna mat bhoolo.",
     "driveSteps": "Google Cloud mein free OAuth client banao aur GOOGLE_CLIENT_ID aur GOOGLE_CLIENT_SECRET Vercel mein dalo — phir Drive Connect dabao, Google ki screen par tum khud sign in karoge.",
     "youtubeSteps": "Google Cloud mein YouTube Data API v3 enable karo, OAuth client banao, phir YouTube Connect dabao — Google ki login screen par tum khud sign in karoge. Auto-post ke liye refresh token Vercel env mein bhi chahiye.",
     "telegramSteps": "Telegram mein @BotFather ko /newbot bhejo, bot token banao, aur TELEGRAM_BOT_TOKEN Vercel env mein dalo. Phir apne bot ko /start bhejo — tabhi Zaara us chat mein alert bhej payegi.",
