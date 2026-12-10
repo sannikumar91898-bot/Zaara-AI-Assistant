@@ -1,1 +1,27 @@
-{"action":{"default_icon":{"128":"icons/icon128.png","16":"icons/icon16.png","48":"icons/icon48.png"},"default_popup":"popup.html","default_title":"Zaara — AI Assistant"},"background":{"service_worker":"background.js"},"description":"Zaara, your smart personal AI assistant, in your browser. Ask Zaara about the page you are on, open Zaara chat, or open any link — only when you tap.","host_permissions":["https://zaara-your-smart-personal-ai-assist.vercel.app/*","https://*.youtube.com/*","https://*/*","http://*/*"],"icons":{"128":"icons/icon128.png","16":"icons/icon16.png","48":"icons/icon48.png"},"manifest_version":3,"name":"Zaara — AI Assistant","permissions":["tabs","activeTab","storage","scripting","contextMenus","clipboardWrite"],"version":"1.0.0"}
+{
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Zaara — AI Assistant"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "description": "Zaara, your smart personal AI assistant, in your browser. Ask Zaara about the page you are on, open Zaara chat, or open any link — only when you tap.",
+  "host_permissions": [
+    "https://zaara-your-smart-personal-ai-assist.vercel.app/*",
+    "https://*.youtube.com/*",
+    "https://*/*",
+    "http://*/*"
+  ],
+  "manifest_version": 3,
+  "name": "Zaara — AI Assistant",
+  "permissions": [
+    "tabs",
+    "activeTab",
+    "storage",
+    "scripting",
+    "contextMenus",
+    "clipboardWrite"
+  ],
+  "version": "1.0.0"
+}

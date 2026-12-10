@@ -23,7 +23,9 @@ this extension is installed free from this folder, no Chrome Web Store fee.
 4. Click **Load unpacked**.
 5. Select this folder: `zaara/extension` (the folder containing
    `manifest.json`).
-6. The pink "Z" Zaara icon appears in your toolbar. Pin it if you like
+6. The Zaara extension appears in your toolbar (Chrome shows its default
+   icon — the pink "Z" toolbar icon comes back only after the 3 PNGs are
+   added, see "Pink Z icon" below). Pin it if you like
    (puzzle icon → pin Zaara).
 7. Click the icon → **Ask Zaara about this tab** on any page you want
    Zaara to read.
@@ -91,4 +93,17 @@ built-in page reader and answers.
 - `popup.html`, `popup.js` — the popup you see when you click the icon.
 - `background.js` — service worker: context menu + tab work, only on tap.
 - `content.js` — page reader, injected only on tap.
-- `icons/icon16.png`, `icon48.png`, `icon128.png` — pink "Z" Zaara icons.
+- `icons/icon16.png`, `icon48.png`, `icon128.png` — pink "Z" Zaara icons
+  (in the local folder; NOT in the GitHub repo yet — see below).
+
+## Pink Z icon (optional, 2 minutes)
+
+Chrome only accepts PNG icons, and SVG does not work for extension icons,
+so the pink "Z" cannot be shipped as a text file. Until the PNGs are in
+the repo, the extension installs cleanly with Chrome's default icon, and
+the popup header still shows a pink "Z" badge. To get the pink toolbar
+icon back: open the repo on github.com → `extension/icons/` → **Add file →
+Upload files** → upload `icon16.png`, `icon48.png`, `icon128.png` from the
+`zaara-extension-icons.zip` Muse gave you → then the two icon lines in
+`manifest.json` (`icons` and `action.default_icon`) are put back and
+pushed. No code change is needed for the icons themselves.

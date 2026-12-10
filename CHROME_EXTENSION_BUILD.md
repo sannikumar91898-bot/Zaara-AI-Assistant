@@ -97,3 +97,31 @@ unpacked → select `zaara/extension` → pink Z icon appears. Full steps in
 When SANNI approves, push the whole `extension/` folder (plus this note)
 to `sannikumar91898-bot/zaara-ai-assistant`. Then SANNI installs from
 GitHub on his computer — no deploy needed, Vercel is not involved.
+
+## Push record (local-only note — rides on the next push)
+
+- **Pushed:** 2026-12-10 ~12:18 IST, commit `f15d6f3c03cd35e4d2edb1a58a629684c07a6e31`
+- Message: "Fix 3: one YouTube embed per video (fallback dedupe) + Zaara Chrome extension (MV3, free unpacked install)"
+- Text files pushed: `extension/manifest.json`, `extension/popup.html`, `extension/popup.js`, `extension/background.js`, `extension/content.js`, `extension/README.md` (+ this note). Verified: remote `extension/manifest.json` SHA-256 matches local exactly.
+- **Icons NOT pushed:** `extension/icons/icon16.png`, `icon48.png`, `icon128.png` are binary PNGs and the GitHub connector only accepts UTF-8 text files. The manifest references them, so install from GitHub as-is will show missing-icon warnings / default icon until the 3 PNGs are added another way (e.g. GitHub web upload to `extension/icons/`). Vercel redeploy is automatic from `main` but the extension itself needs no deploy — it installs from the GitHub folder.
+
+## Icon fix (2026-12-10 ~12:30 IST, local, NOT pushed yet)
+
+- Checked first: Chrome MV3 icons must be PNG — SVG/WebP are not
+  supported for manifest icons, so there is no text-file way to ship the
+  pink "Z". The only clean pushable fix is to remove the icon references.
+- Changed: `extension/manifest.json` — removed top-level `icons` and
+  `action.default_icon` (nothing else touched). `extension/popup.html` —
+  the header `<img src="icons/icon48.png">` became a pink CSS "Z" badge,
+  so the popup never shows a broken image. The 3 PNGs stay in the local
+  `extension/icons/` folder, untouched, for a later restore.
+- Verified locally: manifest parses as JSON (MV3, name/version/permissions
+  intact), every file it references exists, `node --check` passes for
+  `popup.js` / `background.js` / `content.js`, and no code file references
+  `icons/` any more. The 3 PNGs are also zipped as
+  `zaara-extension-icons.zip` (icon16 + icon48 + icon128) so SANNI can
+  upload them via GitHub web in 2 minutes if he wants the pink toolbar
+  icon back — after that, the two icon lines go back in the manifest.
+- Push (needs SANNI's haan): `extension/manifest.json`,
+  `extension/popup.html`, `extension/README.md` (+ this note). No Vercel
+  deploy needed — the extension installs from GitHub.
