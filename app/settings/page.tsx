@@ -5,7 +5,7 @@ import Link from "next/link";
 import Loading from "@/components/Loading";
 import { deleteAllSessions } from "@/lib/db/chat";
 import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
-import { clearGmailConnection, loadGmailConnection, type GmailConnection } from "@/lib/gmail";
+import { clearGmailConnection, GMAIL_SCOPES, hasGoogleScope, loadGmailConnection, type GmailConnection } from "@/lib/gmail";
 import { translate, useLanguage } from "@/lib/i18n";
 import { applyTheme } from "@/lib/theme";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
@@ -401,8 +401,9 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Connectors — only Gmail truly connects today; the rest are
-            honest "Coming soon" rows that open the Connectors page. */}
+        {/* Connectors — Gmail and YouTube connect for real (Google
+            OAuth, tokens on this device); the rows below mirror the
+            Connectors page state instead of saying "Coming soon". */}
         <div data-search-group className="flex flex-col gap-1.5">
           <SectionLabel>{st("settings.connectors")}</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
@@ -420,7 +421,11 @@ export default function SettingsPage() {
             </div>
             <div data-search="youtube videos playlists watch history">
               <Row icon="▶️" title={st("settings.youtubeRow")} subtitle={st("settings.youtubeRowText")} href="/connectors">
-                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+                {hasGoogleScope(gmail, GMAIL_SCOPES.youtube) ? (
+                  <Badge tone="green">● {st("settings.connected")}</Badge>
+                ) : (
+                  <Badge tone="gray">{st("settings.notConnected")}</Badge>
+                )}
               </Row>
             </div>
             <div data-search="github code pull requests repos">

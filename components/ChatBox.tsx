@@ -155,11 +155,19 @@ function PagePreviewCard({
   locale: "hi" | "en";
 }) {
   const openUrl = preview?.url ?? url;
+  // Hooks must run before any early return (rules-of-hooks).
+  const [playVideo, setPlayVideo] = useState(false);
   if (!openUrl) return null;
   const videoId = preview?.video?.videoId ?? extractYouTubeId(openUrl);
   const title = preview?.video?.title ?? preview?.title ?? (videoId ? "YouTube video" : openUrl);
   const summary = preview?.description ?? preview?.text?.slice(0, 220);
-  const thumbnail = preview?.video?.thumbnail;
+  // Thumbnail first: the real YouTube thumbnail (oEmbed, or the
+  // standard i.ytimg.com URL for the video id) is always shown, so
+  // the card never looks like a black box while the player loads.
+  // The iframe only mounts after the user taps play.
+  const thumbnail =
+    preview?.video?.thumbnail ??
+    (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : undefined);
   const host = (() => {
     try {
       return new URL(openUrl).hostname.replace(/^www\./, "");
@@ -171,15 +179,38 @@ function PagePreviewCard({
   return (
     <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#1e1e1e]">
       {videoId ? (
-        <div className="aspect-video w-full">
-          <iframe
-            src={`https://www.youtube-nocookie.com/embed/${videoId}`}
-            title={title}
-            className="h-full w-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowFullScreen
-          />
-        </div>
+        playVideo ? (
+          <div className="aspect-video w-full bg-black">
+            <iframe
+              src={`https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`}
+              title={title}
+              className="h-full w-full"
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+              allowFullScreen
+              referrerPolicy="strict-origin-when-cross-origin"
+              loading="lazy"
+            />
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setPlayVideo(true)}
+            aria-label={locale === "hi" ? `Video chalao: ${title}` : `Play video: ${title}`}
+            className="relative block aspect-video w-full overflow-hidden bg-black"
+          >
+            {thumbnail ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={thumbnail} alt="" className="h-full w-full object-cover" />
+            ) : (
+              <span className="block h-full w-full bg-[#111]" />
+            )}
+            <span className="absolute inset-0 flex items-center justify-center">
+              <span className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-2xl text-white shadow-lg">
+                ▶
+              </span>
+            </span>
+          </button>
+        )
       ) : thumbnail ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={thumbnail} alt="" className="aspect-video w-full object-cover" />

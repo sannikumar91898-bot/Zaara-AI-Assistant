@@ -126,9 +126,17 @@ const OPEN_WORDS = [
 /**
  * Detect "open / check this link" intent in a chat message.
  * Returns the first URL when the message carries one AND either an
- * open/check word or a bare YouTube video link (pasting a video
- * usually means "watch this"). Returns null otherwise — a link
- * mentioned in passing is not an open request.
+ * open/check word, a bare YouTube video link (pasting a video
+ * usually means "watch this"), or a bare pasted link of any kind.
+ *
+ * FIX (live failure 2026-12-10, commit 2fc891cd): a bare
+ * "https://example.com" with no open word returned null here, so
+ * the chat route's deterministic browse branch never ran and the
+ * message fell through to the model — which then claimed the link
+ * "khul nahi raha". A pasted link IS the request: when the message
+ * is essentially just one URL (the text around it is empty or very
+ * short), open it. A link mentioned inside a longer message is
+ * still not an open request.
  */
 export function detectOpenPageIntent(text: string): string | null {
   const urls = extractUrls(text);
@@ -136,6 +144,10 @@ export function detectOpenPageIntent(text: string): string | null {
   const lower = (text ?? "").toLowerCase();
   if (OPEN_WORDS.some((w) => lower.includes(w))) return urls[0];
   if (isYouTubeVideoUrl(urls[0])) return urls[0];
+  if (urls.length === 1) {
+    const rest = (text ?? "").replace(urls[0], "").replace(/https?:\/\/[^\s<>"')\]]+/g, "").trim();
+    if (rest.length <= 80) return urls[0];
+  }
   return null;
 }
 
