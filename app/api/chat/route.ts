@@ -3,8 +3,9 @@ import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/c
 import { isDetailedRequest, stripStageDirections, systemPromptFor } from "@/lib/persona";
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
-import { needsDeepResearch, runDeepResearch } from "@/lib/research";
-import { buildMorningDigest, detectUltronIntent } from "@/lib/ultron";
+import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/research";
+import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
+import { stockInfo } from "@/lib/tools";
 import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
@@ -387,6 +388,19 @@ export async function POST(req: NextRequest) {
         ? detectLocale(lastUser.content)
         : "en";
 
+  // Stocks — strong signals only, so "ye share karo" (send/share) does
+  // NOT trigger the stock branch. Used by the stock branch below and
+  // by the disclaimer enforcement on every other reply path.
+  const isStockQuestion = lastUser
+    ? /(stock|share price|share kaisa|ka share|share ka|sensex|nifty|bazaar|stock market|share market|\bbse\b|\bnse\b|शेयर|स्टॉक|सेंसेक्स|निफ्टी)/i.test(
+        lastUser.content,
+      )
+    : false;
+  /** FIX (live failure 2026-12-10): append the "ye salah nahi hai"
+   * disclaimer to EVERY stock reply, on every path, even failures. */
+  const applyStockDisclaimer = (reply: string): string =>
+    isStockQuestion ? ensureStockDisclaimer(reply, locale) : reply;
+
   // Sensitive topics are answered locally, with care.
   // Emergency first (112 / hospital, act now), then self-harm (14416),
   // then other medical questions, then everyday distress (gentle support).
@@ -461,6 +475,45 @@ export async function POST(req: NextRequest) {
         .map((m) => ({ key: m.key as string, value: m.value as string })),
     });
     return NextResponse.json({ reply: digest, offline: false, model: "digest", mode: "digest" });
+  }
+
+  // Stocks (FIX, live failure 2026-12-10): previously there was NO
+  // stock branch at all — "Reliance ka share kaisa hai?" fell to the
+  // simple 1-turn path with no tool and no disclaimer. Now every
+  // stock question goes through stockInfo first, and the disclaimer
+  // is appended server-side on EVERY reply, including failures
+  // (market closed / search down). No provider key needed — this
+  // branch works on free web search alone, like the digest.
+  if (lastUser && isStockQuestion) {
+    const stock = await stockInfo(lastUser.content);
+    if (stock.ok) {
+      const reply = ensureStockDisclaimer(
+        locale === "hi"
+          ? `Ye rahi share ki jaankari:\n${stock.text}`
+          : `Here is the market information:\n${stock.text}`,
+        locale,
+      );
+      return NextResponse.json({
+        reply,
+        offline: false,
+        model: "stock_info",
+        mode: "stocks",
+        toolsUsed: ["stock_info"],
+      });
+    }
+    const failReply = ensureStockDisclaimer(
+      locale === "hi"
+        ? "Sanni, is share/market ki taaza jaankari abhi nahi mil payi — market band ho sakta hai ya search nahi chal rahi. Main koi daam man se nahi bana rahi hoon."
+        : "I could not get fresh information on this share/market right now — the market may be closed or the search is not working. I am not inventing any price.",
+      locale,
+    );
+    return NextResponse.json({
+      reply: failReply,
+      offline: false,
+      model: "stock_info",
+      mode: "stocks",
+      toolsUsed: ["stock_info"],
+    });
   }
 
   const groqKey = process.env.GROQ_API_KEY;
@@ -559,7 +612,10 @@ export async function POST(req: NextRequest) {
     });
     if (research.ok && research.reply) {
       return NextResponse.json({
-        reply: stripStageDirections(research.reply),
+        // FIX (live failure 2026-12-10): enforce citations server-side
+        // — even if the model dropped [1]/[2] or the Sources list, the
+        // reply leaves here with the real Sources list attached.
+        reply: ensureCitations(stripStageDirections(research.reply), research.sources),
         offline: false,
         model: groqKey ? CHAT_CONFIG.model : OPENROUTER_CONFIG.model,
         mode: "deep-research",
@@ -631,7 +687,7 @@ export async function POST(req: NextRequest) {
     });
     if (orch.ok && orch.reply) {
       return NextResponse.json({
-        reply: stripStageDirections(orch.reply),
+        reply: applyStockDisclaimer(stripStageDirections(orch.reply)),
         offline: false,
         model: orchestratorModel,
         mode: "orchestrator",
@@ -650,7 +706,7 @@ export async function POST(req: NextRequest) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
-        return NextResponse.json({ reply: stripStageDirections(result.reply), offline: false, model: CHAT_CONFIG.model });
+        return NextResponse.json({ reply: applyStockDisclaimer(stripStageDirections(result.reply)), offline: false, model: CHAT_CONFIG.model });
       }
       if (result.detail) providerDetails.push(result.detail);
       if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
@@ -671,7 +727,7 @@ export async function POST(req: NextRequest) {
       const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
         return NextResponse.json({
-          reply: stripStageDirections(result.reply),
+          reply: applyStockDisclaimer(stripStageDirections(result.reply)),
           offline: false,
           model: OPENROUTER_CONFIG.model,
         });
@@ -693,7 +749,7 @@ export async function POST(req: NextRequest) {
     const geminiResult = await callGeminiOnce(geminiKey, systemForChat, history, maxTokens);
     if (geminiResult.ok) {
       return NextResponse.json({
-        reply: stripStageDirections(geminiResult.reply),
+        reply: applyStockDisclaimer(stripStageDirections(geminiResult.reply)),
         offline: false,
         model: GEMINI_CONFIG.model,
       });

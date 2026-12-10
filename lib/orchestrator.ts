@@ -269,6 +269,11 @@ const RESEARCH_WORDS = [
   "news", "khabar", "compare", "tulna", "step by step", "plan banao", "roadmap",
   "explain in detail", "vistaar se", "gehrai se", "in detail", "detail me",
 ];
+const STOCK_WORDS = [
+  "stock", "share", "sensex", "nifty", "bazaar", "bse", "nse",
+  "share price", "stock price", "share kaisa", "ka share",
+  "शेयर", "स्टॉक", "सेंसेक्स", "निफ्टी",
+];
 
 function hasMathExpression(text: string): boolean {
   // Two numbers joined by an operator, e.g. "45 + 67", "1200*12", "99/3".
@@ -287,6 +292,10 @@ export function needsOrchestrator(text: string, detailed: boolean): boolean {
   if (MATH_WORDS.some((w) => lower.includes(w))) return true;
   if (MEMORY_WORDS.some((w) => lower.includes(w))) return true;
   if (RESEARCH_WORDS.some((w) => lower.includes(w))) return true;
+  // Stocks must reach the tool loop (stock_info carries the disclaimer)
+  // — previously "Reliance ka share kaisa hai?" fell to the simple
+  // 1-turn path with no tool and no disclaimer (live failure 2026-12-10).
+  if (STOCK_WORDS.some((w) => lower.includes(w))) return true;
   // A long question (over ~280 chars) usually needs reasoning, not a quip.
   if (text.trim().length > 280 && lower.includes("?")) return true;
   return false;
@@ -390,7 +399,7 @@ export const ORCHESTRATOR_TOOLS: ToolDefinition[] = [
     function: {
       name: "stock_info",
       description:
-        "Look up a public summary of a share, index or market (no trading, no recommendation). The result always carries the 'ye salah nahi hai' disclaimer — repeat it in your reply. If it finds no price, say so honestly, never invent a price.",
+        "Look up a public summary of a share, index or market (no trading, no recommendation). The result always carries the 'ye salah nahi hai / This is not advice' disclaimer — you MUST repeat it verbatim at the end of your reply, even if the lookup failed or the market is closed. If it finds no price, say so honestly, never invent a price.",
       parameters: {
         type: "object",
         properties: {

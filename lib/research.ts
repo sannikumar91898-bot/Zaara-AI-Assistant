@@ -45,8 +45,16 @@ export const RESEARCH_MAX_HOPS = 8;
 
 const RESEARCH_SIGNALS = [
   "research",
+  "research karke",
+  "research karke batao",
   "khoj",
+  "khoj karke",
+  "search karke",
+  "shodh",
+  "jaanch",
   "jaankari",
+  "pata karo",
+  "pata lagao",
   "gehrai se",
   "gehraai se",
   "vistaar se",
@@ -72,6 +80,9 @@ const RESEARCH_SIGNALS = [
   "step by step",
   "kaise hota hai",
   "kaise kaam karta",
+  "kab aata hai",
+  "kab hota hai",
+  "kab se shuru",
 ];
 
 /**
@@ -122,6 +133,110 @@ export function parseSources(searchText: string, maxSources = 6): ResearchSource
     }
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* Wikipedia fallback — when DuckDuckGo Instant Answer has nothing     */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Free Wikipedia search (no key, no signup). DuckDuckGo's Instant
+ * Answer API often returns nothing for ordinary questions (e.g.
+ * "monsoon kab aata hai") — that used to make research return
+ * ok:false and the route silently fell through to an uncited simple
+ * answer. This fallback gives real, citable URLs for those questions.
+ * Returns ok:false when Wikipedia also has nothing — never invents.
+ */
+async function wikipediaSearch(query: string): Promise<WebSearchResult> {
+  const clean = (query ?? "").trim().slice(0, 200);
+  if (!clean) return { ok: false, text: "wikipedia: no query given." };
+  const isDevanagari = /[\u0900-\u097F]/.test(clean);
+  const host = isDevanagari ? "hi.wikipedia.org" : "en.wikipedia.org";
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const url =
+      `https://${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}` +
+      `&srlimit=3&format=json`;
+    const res = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "Zaara/1.0" },
+      signal: controller.signal,
+    });
+    if (!res.ok) return { ok: false, text: `wikipedia: search service answered ${res.status}.` };
+    const data = (await res.json()) as {
+      query?: { search?: { title?: string; snippet?: string }[] };
+    };
+    const hits = (data.query?.search ?? []).filter((h) => h.title);
+    if (hits.length === 0) return { ok: false, text: "wikipedia: no article found for this query." };
+    const lines = hits.slice(0, 3).map((h) => {
+      const title = (h.title ?? "").trim();
+      const pageUrl = `https://${host}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
+      const snippet = (h.snippet ?? "").replace(/<[^>]+>/g, "").trim().slice(0, 200);
+      return `- ${title}${snippet ? `: ${snippet}` : ""} (${pageUrl})`;
+    });
+    return { ok: true, text: lines.join("\n") };
+  } catch {
+    return { ok: false, text: "wikipedia: the search service could not be reached right now." };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+/**
+ * One search that actually yields sources: try the live web search
+ * first; if it returns no usable URL, fall back to Wikipedia (and a
+ * "Wikipedia" variant of the query). Returns the combined text and
+ * the real sources found — never an invented URL.
+ */
+async function searchWithSources(
+  query: string,
+  searchFn: (query: string) => Promise<WebSearchResult>,
+): Promise<{ text: string; sources: ResearchSource[] }> {
+  const parts: string[] = [];
+  const sources = new Map<string, ResearchSource>();
+  const primary = await searchFn(query);
+  if (primary.ok) {
+    parts.push(primary.text.slice(0, 1500));
+    for (const s of parseSources(primary.text)) sources.set(s.url, s);
+  } else {
+    parts.push(`Search for "${query}" failed: ${primary.text.slice(0, 200)}`);
+  }
+  if (sources.size === 0) {
+    const wiki = await wikipediaSearch(query);
+    if (wiki.ok) {
+      parts.push(wiki.text.slice(0, 1500));
+      for (const s of parseSources(wiki.text)) sources.set(s.url, s);
+    }
+  }
+  if (sources.size === 0) {
+    const wikiVariant = await wikipediaSearch(`${query} Wikipedia`);
+    if (wikiVariant.ok) {
+      parts.push(wikiVariant.text.slice(0, 1500));
+      for (const s of parseSources(wikiVariant.text)) sources.set(s.url, s);
+    }
+  }
+  return { text: parts.join("\n---\n"), sources: [...sources.values()] };
+}
+
+/**
+ * Server-side citation enforcement: a deep-research reply must NEVER
+ * leave the server without its Sources list. If the model omitted
+ * inline [1]/[2] markers or the "Sources:" list, append the real
+ * Sources list deterministically (only real URLs from the search).
+ * When there are no sources at all, the reply is returned unchanged —
+ * the caller handles that case with an honest no-source reply.
+ */
+export function ensureCitations(reply: string, sources: ResearchSource[]): string {
+  const clean = (reply ?? "").trim();
+  if (sources.length === 0) return clean;
+  const list = sources
+    .map((s, i) => `[${i + 1}] ${s.title} — ${s.url}`)
+    .join("\n");
+  const hasInline = /\[\d+\]/.test(clean);
+  const hasSourcesList = /sources:/i.test(clean);
+  if (hasInline && hasSourcesList) return clean;
+  if (hasInline) return `${clean}\n\nSources:\n${list}`;
+  return `${clean}\n\nSources:\n${list}`;
 }
 
 /* ------------------------------------------------------------------ */
@@ -206,9 +321,10 @@ function finalPrompt(
 /**
  * Run multi-hop research. The route supplies `callModel`; this
  * function only decides the hops, collects real sources, and asks
- * for the final cited answer. Returns ok:false (no reply) when no
- * source was found at all — the route then falls back to the normal
- * orchestrator/simple path with an honest reply.
+ * for the final cited answer. Returns ok:false only for an empty
+ * question. When no source is found at all it returns ok:true with
+ * an HONEST no-source reply (never ok:false — the old ok:false made
+ * the route silently fall through to an uncited simple answer).
  */
 export async function runDeepResearch(opts: RunResearchOptions): Promise<ResearchResult> {
   const maxHops = Math.min(Math.max(opts.maxHops ?? RESEARCH_MAX_HOPS, 1), RESEARCH_MAX_HOPS);
@@ -226,14 +342,13 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
   for (let hop = 1; hop <= maxHops; hop++) {
     hops = hop;
     const query = queries[hop - 1];
-    const result = await search(query);
-    if (result.ok) {
-      notes.push(result.text.slice(0, 1500));
-      for (const s of parseSources(result.text)) {
-        if (!sources.has(s.url)) sources.set(s.url, s);
-      }
-    } else {
-      notes.push(`Search for "${query}" failed: ${result.text.slice(0, 200)}`);
+    // searchWithSources tries the live web search, then Wikipedia, so
+    // ordinary questions (e.g. monsoon) still get real citable URLs
+    // instead of silently failing and falling back to an uncited answer.
+    const found = await searchWithSources(query, search);
+    notes.push(found.text.slice(0, 1500));
+    for (const s of found.sources) {
+      if (!sources.has(s.url)) sources.set(s.url, s);
     }
 
     // After the first hop, ask the model whether one more search helps.
@@ -271,7 +386,20 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
 
   const sourceList = [...sources.values()].slice(0, 6);
   if (sourceList.length === 0) {
-    return { ok: false, sources: [], hops, queries, detail: "research:no-sources" };
+    // FIX (live failure 2026-12-10): previously this returned ok:false
+    // and the route silently fell through to an uncited simple answer.
+    // Now it returns ok:true with an HONEST no-source reply, so the
+    // user gets the research mode's honest answer — never a fake
+    // citation, never a silent uncited fallback.
+    const hi =
+      opts.detected.code === "hi" ||
+      opts.detected.code === "hi-roman" ||
+      opts.detected.code === "mr" ||
+      opts.detected.code === "ne";
+    const honest = hi
+      ? `Maine "${question}" par khoj ki, par iske liye koi bharosemand source nahi mila, isliye main iska jawab citation ke saath nahi de sakti. Koi link ya source man se nahi bana rahi hoon — sawal ko thoda alag tareeke se poochho, main phir se khoj karungi.`
+      : `I searched for "${question}", but I could not find a reliable source for it, so I cannot answer it with citations. I am not inventing any link or source — please ask it in a slightly different way and I will search again.`;
+    return { ok: true, reply: honest, sources: [], hops, queries, detail: "research:no-sources-honest" };
   }
 
   const finalCall = await opts.callModel(
@@ -282,7 +410,26 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
     [],
   );
   if (!finalCall.ok || !(finalCall.content ?? "").trim()) {
-    return { ok: false, sources: sourceList, hops, queries, detail: "research:final-failed" };
+    // Final model call failed, but real sources exist: build a
+    // deterministic cited reply from the notes instead of falling
+    // through to an uncited answer.
+    const firstNote = (notes[0] ?? "").replace(/^Summary:\s*/i, "").slice(0, 600);
+    const fallback = ensureCitations(
+      firstNote
+        ? firstNote
+        : "Maine is sawal par khoj ki aur ye sources mile — inhe dekh kar jawab dena chahiye tha, par aakhri jawab ban nahi paya.",
+      sourceList,
+    );
+    return { ok: true, reply: fallback, sources: sourceList, hops, queries, detail: "research:final-fallback" };
   }
-  return { ok: true, reply: finalCall.content!.trim(), sources: sourceList, hops, queries };
+  // Enforce citations server-side: even if the model dropped the
+  // [1]/[2] markers or the Sources list, the reply leaves here with
+  // the real Sources list attached.
+  return {
+    ok: true,
+    reply: ensureCitations(finalCall.content!.trim(), sourceList),
+    sources: sourceList,
+    hops,
+    queries,
+  };
 }

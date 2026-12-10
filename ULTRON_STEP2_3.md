@@ -1,6 +1,7 @@
 # Zaara Step 2 + 3 + Ultron Powers — Deep Research, Persistent Memory/Persona, YouTube, Meetings, Calls, Stocks
 
 **Date:** 2026-12-10 · **Status:** Implemented locally, build passes. **NOT pushed to GitHub, NOT deployed to Vercel.**
+**FIX 2026-12-10 (live failures: citation + stock disclaimer + Morning Digest label) — detail: `FIX_CITATION_DISCLAIMER.md`.** Wikipedia fallback + server-side citation enforcement, dedicated stock branch + disclaimer on every path, digest heading added. `tsc` 0 errors, build pass, smoke test 22/22, local server digest + stock verified. Still NOT pushed/deployed — SANNI ki approval chahiye.
 **Rules kept:** Phone, laptop, PC — sabhi me browser se chalega, no local install. No shell execution, no payments, no voice cloning, no stock trading, no Google login asked. Step 1 Orchestrator still works, API contract backward compatible (only optional fields added).
 
 ## Files changed

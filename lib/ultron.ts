@@ -36,6 +36,25 @@ export function stockDisclaimer(locale: "hi" | "en"): string {
   return locale === "hi" ? STOCK_DISCLAIMER_HI : STOCK_DISCLAIMER_EN;
 }
 
+/**
+ * Server-side disclaimer enforcement (FIX, live failure 2026-12-10):
+ * a stock answer must NEVER leave without the disclaimer — even on a
+ * failure / market-closed reply, and even if the model dropped it.
+ * Appends the disclaimer when it is not already in the reply.
+ */
+export function ensureStockDisclaimer(reply: string, locale: "hi" | "en"): string {
+  const clean = (reply ?? "").trim();
+  const lower = clean.toLowerCase();
+  if (
+    lower.includes("salah nahi hai") ||
+    lower.includes("not a financial advisor") ||
+    lower.includes("not financial advice")
+  ) {
+    return clean;
+  }
+  return `${clean}\n\n${stockDisclaimer(locale)}`;
+}
+
 /* ------------------------------------------------------------------ */
 /* Intent detection                                                    */
 /* ------------------------------------------------------------------ */
@@ -43,7 +62,8 @@ export function stockDisclaimer(locale: "hi" | "en"): string {
 const YOUTUBE_WORDS = ["youtube", "youtu.be", "youtube par", "youtube pe", "youtuber", "channel"];
 const STOCK_WORDS = [
   "stock", "stocks", "share", "shares", "sensex", "nifty", "bazaar", "market",
-  "share price", "stock price", "शेयर", "स्टॉक", "सेंसेक्स", "निफ्टी",
+  "share price", "stock price", "share kaisa", "ka share", "share market",
+  "stock market", "bse", "nse", "शेयर", "स्टॉक", "सेंसेक्स", "निफ्टी",
 ];
 const MEETING_WORDS = [
   "meeting", "meetin", "appointment", "calendar", "कैलेंडर", "मीटिंग",
@@ -189,10 +209,13 @@ export function buildMorningDigest(input: DigestInput): string {
     .slice(0, 3);
 
   const lines: string[] = [];
+  // FIX (live failure 2026-12-10): the digest had no "Morning Digest"
+  // label at all. It now STARTS with a clear heading, in both languages.
+  lines.push(hi ? "🌅 Morning Digest — Subah ki Briefing" : "🌅 Morning Digest");
   lines.push(
     hi
-      ? `Good morning${name ? `, ${name}` : ""}! 🌅 Aaj ${ist} hai.`
-      : `Good morning${name ? `, ${name}` : ""}! 🌅 Today is ${ist}.`,
+      ? `Good morning${name ? `, ${name}` : ""}! Aaj ${ist} hai.`
+      : `Good morning${name ? `, ${name}` : ""}! Today is ${ist}.`,
   );
   if (todays.length > 0) {
     lines.push(hi ? `Aaj ke plan:` : `Today's plans:`);
