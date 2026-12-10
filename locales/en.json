@@ -305,7 +305,7 @@
     "youtube": "YouTube",
     "youtubeText": "Search videos, manage playlists, play music",
     "github": "GitHub",
-    "githubText": "Track repos, review code, and manage pull requests",
+    "githubText": "Your repos, newest first",
     "telegram": "Telegram",
     "telegramText": "Receive alerts and send messages via Zaara",
     "whatsapp": "WhatsApp",
@@ -325,8 +325,6 @@
     "viewChannel": "View channel",
     "viewProfile": "View profile",
     "view": "View",
-    "github": "GitHub",
-    "githubText": "Your repos, newest first",
     "githubNotConfigured": "GitHub is not set up yet — the site owner needs to create a free OAuth App in GitHub Settings and add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel. Do not paste any password or token here.",
     "githubError": "GitHub could not be connected. Please try again.",
     "githubConnectedNote": "GitHub connected on this device.",
@@ -358,6 +356,9 @@
     "githubSteps": "In GitHub Settings → Developer settings → OAuth Apps, create a free OAuth App with callback https://zaara-your-smart-personal-ai-assist.vercel.app/api/github/callback, and add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel env.",
     "calendarConnectText": "To see your calendar, connect Google Account again with Calendar permission.",
     "youtubeScopeOn": "YouTube upload permission is on this device — sign-in done.",
-    "driveConnectText": "To see your Drive files, connect Drive with your Google account."
+    "driveConnectText": "To see your Drive files, connect Drive with your Google account.",
+    "googleNotConfiguredDetail": "Google setup is not done yet — so tapping Connect cannot open Google's sign-in screen. First create a free OAuth client in Google Cloud and add GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET in Vercel, then redeploy. For step-by-step help, ask Zaara in chat.",
+    "githubNotConfiguredDetail": "GitHub setup is not done yet — so tapping Connect cannot open GitHub's sign-in screen. First create a free OAuth App on GitHub and add GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET in Vercel, then redeploy. For step-by-step help, ask Zaara in chat.",
+    "askZaaraGuide": "Ask Zaara for the step-by-step →"
   }
 }

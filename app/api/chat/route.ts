@@ -10,6 +10,7 @@ import { buildContentPack, buildChannelSummary, detectAnalyticsIntent, detectCon
 import { checkCodeSafety, codeSystemInstruction, detectCodeIntent, runSafeSnippet, staticExplain, templateFor, unsafeCodeReply } from "@/lib/code";
 import type { CodeIntent } from "@/lib/code";
 import { detectPublishIntent, instagramStatus, youtubeStatus } from "@/lib/publish";
+import { detectConnectGuideIntent, formatConnectGuide } from "@/lib/connect-guides";
 import { canAutonomousAction } from "@/lib/autonomous";
 import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
@@ -582,6 +583,24 @@ export async function POST(req: NextRequest) {
         offline: false,
         model: "gmail",
         ...(gmailResult.pendingAction ? { pendingAction: gmailResult.pendingAction } : {}),
+      });
+    }
+  }
+
+  // Connect guide (SANNI, voice call 2026-12-10 08:44 IST): the Google
+  // setup guide lives IN Zaara — "YouTube connect kaise karein" /
+  // "Gmail connect kaise karein" / "Google setup kaise karein" get the
+  // step-by-step from lib/connect-guides.ts. No provider key needed,
+  // runs before the publish branch so a guide question is never
+  // mistaken for an upload request.
+  if (lastUser) {
+    const guideKind = detectConnectGuideIntent(lastUser.content);
+    if (guideKind) {
+      return NextResponse.json({
+        reply: formatConnectGuide(guideKind, locale),
+        offline: false,
+        model: "connect-guide",
+        mode: "connect-guide",
       });
     }
   }

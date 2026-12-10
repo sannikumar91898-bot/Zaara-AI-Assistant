@@ -34,8 +34,11 @@ export async function GET(req: NextRequest) {
     // A browser navigation (user tapped Connect) must NEVER see raw JSON —
     // send them back to the Connectors page, which shows a friendly
     // Hindi message. Machines asking for JSON keep the 503 JSON error.
+    // FIX (live failure 2026-12-10): some in-app webviews send Accept:
+    // */* (or none) instead of text/html — that used to get the raw
+    // JSON black screen. Only an explicit application/json ask gets JSON.
     const accept = req.headers.get("accept") ?? "";
-    if (accept.includes("text/html")) {
+    if (!accept.includes("application/json")) {
       const back = new URL("/connectors", req.url);
       back.searchParams.set("gmail", "not-configured");
       if (forConnector) back.searchParams.set("for", forConnector);

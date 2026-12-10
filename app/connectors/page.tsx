@@ -150,6 +150,16 @@ export default function ConnectorsPage() {
   const [query, setQuery] = useState("");
   /** Which connector's detail panel is open. */
   const [detail, setDetail] = useState<DetailId | null>(null);
+  /**
+   * LIVE BUG FIX (2026-12-10 08:42 IST): tapping YouTube Connect did
+   * nothing visible — the <a> went to /api/gmail/auth, which (with no
+   * GOOGLE_CLIENT_ID on the server) 307-redirected straight back to
+   * this same page, so the tap looked dead. Now the tap is checked
+   * FIRST against the real server status: if OAuth is not configured,
+   * no navigation happens at all — instead a clear Hindi message
+   * shows in the panel. Never a fake success, never a silent bounce.
+   */
+  const [connectBlocked, setConnectBlocked] = useState<"google" | "github" | null>(null);
 
   // Detail-panel data (loaded only when its panel opens).
   const [events, setEvents] = useState<CalendarEventRow[] | null>(null);
@@ -219,6 +229,51 @@ export default function ConnectorsPage() {
     clearGithubConnection();
     setGithub(null);
     setNotice(t("connectors.githubDisconnected"));
+  };
+
+  /**
+   * Connect tap, checked against the REAL server status first.
+   * - Configured → go to the real OAuth flow (Google / GitHub screen).
+   * - Not configured → stay on the page and show the honest Hindi
+   *   reason in the notice + the detail panel. The tap never silently
+   *   bounces back to this page, and never shows raw JSON.
+   * - Status not loaded yet (null) → navigate as before; the server
+   *   route itself redirects back with a friendly message.
+   */
+  const goGoogleConnect = (forConnector?: "calendar" | "drive" | "youtube") => {
+    if (serverStatus && !serverStatus.gmailConfigured) {
+      setConnectBlocked("google");
+      setNotice(t("connectors.gmailNotConfigured"));
+      if (forConnector === "calendar") setDetail("google-account");
+      else if (forConnector === "drive") setDetail("drive");
+      else if (forConnector === "youtube") setDetail("youtube");
+      return;
+    }
+    window.location.assign(forConnector ? `/api/gmail/auth?for=${forConnector}` : "/api/gmail/auth");
+  };
+
+  const goGithubConnect = () => {
+    if (serverStatus && !serverStatus.githubConfigured) {
+      setConnectBlocked("github");
+      setNotice(t("connectors.githubNotConfigured"));
+      setDetail("github");
+      return;
+    }
+    window.location.assign("/api/github/auth");
+  };
+
+  /** Which connect action a row's Connect button runs. */
+  const connectForItem = (id: string) => {
+    if (id === "drive") return () => goGoogleConnect("drive");
+    if (id === "youtube") return () => goGoogleConnect("youtube");
+    if (id === "github") return goGithubConnect;
+    if (id === "google-account" || id === "gmail") return () => goGoogleConnect();
+    return null;
+  };
+
+  const closeDetail = () => {
+    setDetail(null);
+    setConnectBlocked(null);
   };
 
   const authedJson = async (path: string, token: string) => {
@@ -474,12 +529,24 @@ export default function ConnectorsPage() {
     const closeBtn = (
       <button
         type="button"
-        onClick={() => setDetail(null)}
+        onClick={closeDetail}
         className="rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/15"
       >
         {t("connectors.close")}
       </button>
     );
+    /** Prominent inline reason when the Connect tap was blocked because
+     * the server has no OAuth client yet — with a link to ask Zaara
+     * for the step-by-step guide (lib/connect-guides.ts). */
+    const blockedBox = (kind: "google" | "github") =>
+      connectBlocked === kind ? (
+        <p className="mt-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 leading-relaxed text-[#ffe9b0]">
+          {kind === "google" ? t("connectors.googleNotConfiguredDetail") : t("connectors.githubNotConfiguredDetail")}{" "}
+          <a href="/chat" className="font-medium text-white underline">
+            {t("connectors.askZaaraGuide")}
+          </a>
+        </p>
+      ) : null;
     const panel = (children: ReactNode) => (
       <div role="status" className="rounded-2xl border border-white/10 bg-[#262626] px-4 py-3 text-sm text-[#ececec]">
         {children}
@@ -495,6 +562,7 @@ export default function ConnectorsPage() {
             {googleConnected ? t("connectors.connected") : t("connectors.notConnected")}
           </p>
           {gmail && <p className="mt-1 text-xs text-[#9a9a9a]">{gmail.email}</p>}
+          {blockedBox("google")}
           {calendarConnected ? (
             <>
               <p className="mt-2 font-medium">{t("connectors.events")}</p>
@@ -516,9 +584,13 @@ export default function ConnectorsPage() {
           ) : (
             <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
               {t("connectors.calendarConnectText")}{" "}
-              <a href="/api/gmail/auth?for=calendar" className="font-medium text-white underline">
+              <button
+                type="button"
+                onClick={() => goGoogleConnect("calendar")}
+                className="font-medium text-white underline"
+              >
                 {t("connectors.connect")}
-              </a>
+              </button>
             </p>
           )}
         </>,
@@ -532,6 +604,7 @@ export default function ConnectorsPage() {
             {t("connectors.drive")} —{" "}
             {driveConnected ? t("connectors.connected") : t("connectors.notConnected")}
           </p>
+          {blockedBox("google")}
           {driveConnected ? (
             <>
               <span className="mt-2 flex gap-2">
@@ -575,9 +648,13 @@ export default function ConnectorsPage() {
           ) : (
             <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
               {t("connectors.driveConnectText")}{" "}
-              <a href="/api/gmail/auth?for=drive" className="font-medium text-white underline">
+              <button
+                type="button"
+                onClick={() => goGoogleConnect("drive")}
+                className="font-medium text-white underline"
+              >
                 {t("connectors.connect")}
-              </a>
+              </button>
               <br />
               <span className="text-xs">{t("connectors.driveSteps")}</span>
             </p>
@@ -595,6 +672,7 @@ export default function ConnectorsPage() {
             {youtubeConnected ? t("connectors.connected") : t("connectors.notConnected")}
           </p>
           {youtubeScopeOn && <p className="mt-1.5 text-[#b4b4b4]">{t("connectors.youtubeScopeOn")}</p>}
+          {blockedBox("google")}
           {st && !st.connected && (
             <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">{st.reason}</p>
           )}
@@ -603,12 +681,13 @@ export default function ConnectorsPage() {
             {t("connectors.youtubeSteps")}
           </p>
           <span className="mt-3 flex flex-wrap items-center gap-2">
-            <a
-              href="/api/gmail/auth?for=youtube"
+            <button
+              type="button"
+              onClick={() => goGoogleConnect("youtube")}
               className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
             >
               {t("connectors.connect")}
-            </a>
+            </button>
             <a
               href="https://youtube.com/@gitatalkai"
               target="_blank"
@@ -658,6 +737,7 @@ export default function ConnectorsPage() {
             {t("connectors.github")} —{" "}
             {github ? t("connectors.connected") : t("connectors.notConnected")}
           </p>
+          {blockedBox("github")}
           {github ? (
             <>
               <p className="mt-1 text-xs text-[#9a9a9a]">{github.login}</p>
@@ -691,9 +771,13 @@ export default function ConnectorsPage() {
           ) : (
             <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
               {t("connectors.githubSteps")}{" "}
-              <a href="/api/github/auth" className="font-medium text-white underline">
+              <button
+                type="button"
+                onClick={goGithubConnect}
+                className="font-medium text-white underline"
+              >
                 {t("connectors.connect")}
-              </a>
+              </button>
             </p>
           )}
         </>,
@@ -924,13 +1008,14 @@ export default function ConnectorsPage() {
                         <span className="hidden text-xs text-[#9a9a9a] sm:block">
                           {t("connectors.notConnected")}
                         </span>
-                        {item.authHref ? (
-                          <a
-                            href={item.authHref}
+                        {connectForItem(item.id) ? (
+                          <button
+                            type="button"
+                            onClick={connectForItem(item.id) ?? undefined}
                             className="shrink-0 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
                           >
                             {t("connectors.connect")}
-                          </a>
+                          </button>
                         ) : item.detailId ? (
                           <button
                             type="button"

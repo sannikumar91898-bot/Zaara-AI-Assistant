@@ -17,8 +17,11 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const clientId = process.env.GITHUB_CLIENT_ID;
   if (!clientId) {
+    // Same fix as /api/gmail/auth: only an explicit application/json
+    // ask gets JSON — browsers and in-app webviews (Accept: */* or
+    // none) go back to the Connectors page with a friendly message.
     const accept = req.headers.get("accept") ?? "";
-    if (accept.includes("text/html")) {
+    if (!accept.includes("application/json")) {
       return NextResponse.redirect(new URL("/connectors?github=not-configured", req.url));
     }
     return NextResponse.json(

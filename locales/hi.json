@@ -305,7 +305,7 @@
     "youtube": "YouTube",
     "youtubeText": "वीडियो खोजें, प्लेलिस्ट संभालें, म्यूज़िक चलाएं",
     "github": "GitHub",
-    "githubText": "रेपो देखें, कोड रिव्यू करें, पुल रिक्वेस्ट संभालें",
+    "githubText": "Tumhare repos, naye pehle",
     "telegram": "Telegram",
     "telegramText": "अलर्ट पाएं और ज़ारा से मैसेज भेजें",
     "whatsapp": "WhatsApp",
@@ -325,8 +325,6 @@
     "viewChannel": "चैनल देखें",
     "viewProfile": "प्रोफ़ाइल देखें",
     "view": "देखें",
-    "github": "GitHub",
-    "githubText": "Tumhare repos, naye pehle",
     "githubNotConfigured": "GitHub अभी setup नहीं है — site owner को GitHub Settings में free OAuth App बनाना है और GITHUB_CLIENT_ID और GITHUB_CLIENT_SECRET Vercel में डालने हैं। यहाँ कोई password या token मत डालो।",
     "githubError": "GitHub नहीं जुड़ पाया। कृपया फिर कोशिश करें।",
     "githubConnectedNote": "GitHub इस डिवाइस पर जुड़ गया।",
@@ -358,6 +356,9 @@
     "githubSteps": "GitHub Settings → Developer settings → OAuth Apps mein free OAuth App banao, callback https://zaara-your-smart-personal-ai-assist.vercel.app/api/github/callback rakho, aur GITHUB_CLIENT_ID aur GITHUB_CLIENT_SECRET Vercel env mein dalo.",
     "calendarConnectText": "Calendar dekhne ke liye Google Account ko dobara Calendar permission ke saath connect karo.",
     "youtubeScopeOn": "YouTube upload ki permission is device par hai — sign in ho gaya.",
-    "driveConnectText": "Drive files dekhne ke liye Drive ko apne Google account se connect karo."
+    "driveConnectText": "Drive files dekhne ke liye Drive ko apne Google account se connect karo.",
+    "googleNotConfiguredDetail": "Google setup abhi nahi hua hai — isliye Connect dabane par Google ki login screen nahi khul sakti. Pehle Google Cloud me free OAuth client banana hai aur GOOGLE_CLIENT_ID + GOOGLE_CLIENT_SECRET Vercel me dalne hain, phir redeploy karo. Step-by-step ke liye chat me Zaara se poochho.",
+    "githubNotConfiguredDetail": "GitHub setup abhi nahi hua hai — isliye Connect dabane par GitHub ki login screen nahi khul sakti. Pehle GitHub me free OAuth App banana hai aur GITHUB_CLIENT_ID + GITHUB_CLIENT_SECRET Vercel me dalne hain, phir redeploy karo. Step-by-step ke liye chat me Zaara se poochho.",
+    "askZaaraGuide": "Zaara se step-by-step poochho →"
   }
 }
