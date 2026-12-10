@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useLanguage } from "@/lib/i18n";
 import {
   addSchedule,
+  cancelServerScheduleJobs,
   deleteSchedule,
   loadSchedules,
   loadStoredJobs,
+  mirrorScheduleToServer,
   saveStoredJobs,
   type Schedule,
   type ScheduleAction,
@@ -50,6 +52,20 @@ export default function WorkersPage() {
     } catch {
       // Server unreachable — the device copy still shows.
     }
+    // Backend jobs (file-backed server queue, incl. schedules the
+    // daily cron runs) are a separate list from the in-memory worker
+    // registry — merge them in so a scheduled job is visible here.
+    try {
+      const res = await fetch("/api/jobs");
+      if (!res.ok) return;
+      const data = (await res.json()) as { jobs?: WorkerJob[] };
+      if (data.jobs?.length) {
+        saveStoredJobs(data.jobs);
+        setJobs(loadStoredJobs());
+      }
+    } catch {
+      // Server unreachable — the device copy still shows.
+    }
   }, []);
 
   useEffect(() => {
@@ -64,6 +80,35 @@ export default function WorkersPage() {
   const runNow = async (job: WorkerJob) => {
     setNotice(locale === "hi" ? "Chala rahi hoon…" : "Starting…");
     try {
+      // Backend jobs (bjob_…) live in the file-backed server queue —
+      // run them through /api/jobs, not /api/workers, or a duplicate
+      // registry job would be created instead.
+      if (job.id.startsWith("bjob_")) {
+        const res = await fetch("/api/jobs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "run", id: job.id, locale }),
+        });
+        if (!res.ok) {
+          setNotice(locale === "hi" ? "Job shuru nahi ho paya." : "The job could not start.");
+          return;
+        }
+        const data = (await res.json()) as { job?: WorkerJob };
+        if (data.job) {
+          saveStoredJobs([data.job]);
+          setJobs(loadStoredJobs());
+          setNotice(
+            data.job.status === "done"
+              ? locale === "hi"
+                ? "Job ho gaya — neeche result dekho."
+                : "Job finished — see the result below."
+              : locale === "hi"
+                ? `Job nahi ho paya: ${data.job.error ?? data.job.status}`
+                : `Job failed: ${data.job.error ?? data.job.status}`,
+          );
+        }
+        return;
+      }
       const res = await fetch("/api/workers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -90,16 +135,29 @@ export default function WorkersPage() {
     const item = addSchedule({ topic: clean.slice(0, 200), action, time, frequency: "daily" });
     setSchedules(loadSchedules());
     setTopic("");
-    setNotice(
-      locale === "hi"
-        ? `Schedule save ho gaya — roz ${item.time} baje: "${item.topic}". Yaad rahe: ye tab chalega jab app khuli hogi (free plan par peeche se chalne wala server cron abhi nahi hai).`
-        : `Schedule saved — every day at ${item.time}: "${item.topic}". Note: it runs when the app is open (no behind-the-scenes server cron on the free plan yet).`,
-    );
+    // Mirror to the server queue too — otherwise the daily Vercel
+    // cron can never see this schedule (it lives only on the device).
+    // Best-effort: if the mirror fails, the device schedule still
+    // runs when the app opens, and the notice says so honestly.
+    void mirrorScheduleToServer(item).then((mirrored) => {
+      setNotice(
+        locale === "hi"
+          ? mirrored
+            ? `Schedule save ho gaya — roz ${item.time} baje: "${item.topic}". Server queue me bhi daal diya, taaki daily cron app band hone par bhi chalaye.`
+            : `Schedule save ho gaya — roz ${item.time} baje: "${item.topic}". Server queue me nahi daal payi (server nahi mila) — ye tab chalega jab app khuli hogi.`
+          : mirrored
+            ? `Schedule saved — every day at ${item.time}: "${item.topic}". Also queued on the server, so the daily cron runs it even when the app is closed.`
+            : `Schedule saved — every day at ${item.time}: "${item.topic}". Could not queue it on the server (unreachable) — it will run when the app is open.`,
+      );
+    });
   };
 
   const remove = (id: string) => {
     deleteSchedule(id);
     setSchedules(loadSchedules());
+    // Cancel the server copy too, or the daily cron would keep
+    // running a schedule the user just deleted.
+    void cancelServerScheduleJobs(id);
   };
 
   const statusColor =

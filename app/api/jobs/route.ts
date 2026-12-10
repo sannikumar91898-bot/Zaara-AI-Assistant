@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Give the job something to do (input)." }, { status: 400 });
   }
   const job = newBackendJob(type, workerTitle(type, input || type), input, {
+    kind: body.scheduleId ? "schedule" : "worker",
     runAt: body.runAt ?? null,
     ...(body.scheduleId ? { scheduleId: body.scheduleId } : {}),
   });

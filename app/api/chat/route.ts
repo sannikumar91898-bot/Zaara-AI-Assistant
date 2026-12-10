@@ -3,6 +3,7 @@ import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/c
 import { isDetailedRequest, stripStageDirections, systemPromptFor, personaLocale } from "@/lib/persona";
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
+import { firstSuccess } from "@/lib/stream-race";
 import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/research";
 import { detectOpenPageIntent, fetchPage } from "@/lib/browse";
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
@@ -473,30 +474,42 @@ interface StreamAttempt {
 }
 
 /**
- * Try ONE provider as a stream. Returns the server-sent stream to the
- * client, or null when this provider could not start streaming (the
- * caller then tries the next provider). A stream is only returned
- * after the provider answered 200 — a failed start never becomes an
- * empty stream.
- *
- * Limits, stated plainly: the streamed tokens are the model's raw
- * text — the JSON path's stage-direction strip and continuation pass
- * do not run mid-stream (the system prompt already forbids stage
- * directions). The final `done` event reports truncated/canContinue,
- * so the client can offer "Aage likho" exactly like the JSON path.
- * The stock disclaimer IS appended as trailing tokens when the turn
- * is a stock question.
+ * First-token budgets — the fix for the 30–60s first reply (live
+ * failure 2026-12-10). The old code gave EACH provider a 25s timeout
+ * and tried them one after another, so a slow Groq burned the whole
+ * 25s before OpenRouter was even tried. Now:
+ * - FIRST_BYTE_TIMEOUT_MS (10s): a provider must answer headers
+ *   within 10s or it is abandoned — the race moves on without it.
+ * - STREAM_TOTAL_TIMEOUT_MS (45s): once a stream starts, the whole
+ *   reply must finish within 45s (Vercel allows 60s per function;
+ *   ~10s worst-case race + 45s stream stays under it). A reply cut
+ *   by this cap ends with streamError + canContinue, exactly like a
+ *   mid-stream provider break — the client keeps what arrived and
+ *   offers "Aage likho".
  */
-async function tryStreamProvider(
+const FIRST_BYTE_TIMEOUT_MS = 10_000;
+const STREAM_TOTAL_TIMEOUT_MS = 45_000;
+
+interface StartedStream {
+  attempt: StreamAttempt;
+  res: Response;
+  controller: AbortController;
+}
+
+/**
+ * Start ONE provider's stream and wait ONLY for its response headers.
+ * Returns the started stream (headers arrived, body not yet read) or
+ * null when this provider could not start in time. The caller races
+ * all providers and wraps only the winner — losers are aborted.
+ */
+async function startStreamAttempt(
   attempt: StreamAttempt,
   system: string,
   history: IncomingMessage[],
   maxTokens: number,
-  isStockQuestion: boolean,
-  locale: Locale,
-): Promise<ReadableStream<Uint8Array> | null> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), CHAT_CONFIG.timeoutMs);
+  controller: AbortController,
+): Promise<StartedStream | null> {
+  const timeout = setTimeout(() => controller.abort(), FIRST_BYTE_TIMEOUT_MS);
   let res: Response;
   try {
     if (attempt.gemini) {
@@ -545,7 +558,33 @@ async function tryStreamProvider(
     clearTimeout(timeout);
     return null;
   }
+  clearTimeout(timeout);
+  return { attempt, res, controller };
+}
 
+/**
+ * Wrap a started provider stream into the SSE stream the client
+ * reads (`data: {"token": ...}` + final `done`). The total timeout
+ * starts here — at first byte — so a long reply gets 45s of
+ * generation time instead of sharing one 25s budget with the wait
+ * for headers. A stream is only returned after the provider
+ * answered 200 — a failed start never becomes an empty stream.
+ *
+ * Limits, stated plainly: the streamed tokens are the model's raw
+ * text — the JSON path's stage-direction strip and continuation pass
+ * do not run mid-stream (the system prompt already forbids stage
+ * directions). The final `done` event reports truncated/canContinue,
+ * so the client can offer "Aage likho" exactly like the JSON path.
+ * The stock disclaimer IS appended as trailing tokens when the turn
+ * is a stock question.
+ */
+function wrapProviderStream(
+  started: StartedStream,
+  isStockQuestion: boolean,
+  locale: Locale,
+): ReadableStream<Uint8Array> {
+  const { attempt, res, controller } = started;
+  const timeout = setTimeout(() => controller.abort(), STREAM_TOTAL_TIMEOUT_MS);
   const extract = attempt.gemini ? geminiDelta : openAiDelta;
   const encoder = new TextEncoder();
   let fullText = "";
@@ -651,11 +690,22 @@ async function streamSimpleReply(
       gemini: true,
     });
   }
-  for (const attempt of attempts) {
-    const stream = await tryStreamProvider(attempt, system, history, maxTokens, isStockQuestion, locale);
-    if (stream) return stream;
-  }
-  return null;
+  // Race, don't queue: every provider starts at once and the first
+  // one to answer headers wins (lib/stream-race.ts). A slow provider
+  // no longer blocks the fast one — the first token arrives as fast
+  // as the fastest provider, not as slow as the slowest. Losers are
+  // aborted the moment a winner is picked.
+  const winner = await firstSuccess(
+    attempts.map((attempt) => {
+      const controller = new AbortController();
+      return {
+        start: () => startStreamAttempt(attempt, system, history, maxTokens, controller),
+        cancel: () => controller.abort(),
+      };
+    }),
+  );
+  if (!winner) return null;
+  return wrapProviderStream(winner, isStockQuestion, locale);
 }
 
 interface ToolProviderConfig {

@@ -21,12 +21,13 @@ import { recallFactsForPrompt, saveFact } from "@/lib/db/memory";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
 import { loadActiveSession, loadProfile, saveActiveSessionId, saveProfile } from "@/lib/memory";
 import { loadGmailConnection } from "@/lib/gmail";
-import { addSchedule, dueSchedules, loadSchedules, markScheduleRun, saveSchedules, saveStoredJobs, type WorkerJob } from "@/lib/workers";
+import { addSchedule, dueSchedules, loadSchedules, markScheduleRun, mirrorScheduleToServer, saveSchedules, saveStoredJobs, type WorkerJob } from "@/lib/workers";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { checkMicrophone, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
+import { hapticError, hapticSend, hapticSuccess } from "@/lib/haptics";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
@@ -1059,12 +1060,15 @@ export default function ChatBox() {
           audienceMode: normalizeAudienceMode(profile?.audienceMode),
         });
         // A daily schedule the server detected ("roz subah 8 baje...") —
-        // save it on THIS device (localStorage). The server only
-        // detected it; it never writes to the device itself.
+        // save it on THIS device (localStorage), and mirror it to the
+        // server queue too, so the daily Vercel cron can run it even
+        // when the app is closed. The mirror is best-effort — if it
+        // fails, the device schedule still runs when the app opens.
         if (result.schedule) {
           const existing = loadSchedules();
           if (!existing.some((s) => s.id === result.schedule!.id)) {
             saveSchedules([...existing, result.schedule]);
+            void mirrorScheduleToServer(result.schedule);
           }
         }
         // Worker jobs from a fan-out reply — keep their last-known
@@ -1087,6 +1091,8 @@ export default function ChatBox() {
         // The avatar presents the reply — "bol rahi hai" with glow and
         // waveform — even when the device has no voice for it.
         showSpeakingFor(result.reply);
+        // Haptics (native shell only, no-op on web): the reply landed.
+        void hapticSuccess();
       } catch (error) {
         // Stopped by the user — that is not a failure, so no error notice.
         clearSpeakVisual();
@@ -1100,6 +1106,8 @@ export default function ChatBox() {
         }
         if ((error as { name?: string } | null)?.name !== "AbortError") {
           setNotice("sendFailed");
+          // Haptics (native shell only, no-op on web): the send failed.
+          void hapticError();
         }
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
@@ -1144,6 +1152,8 @@ export default function ChatBox() {
         title: sessionTitle([...session.messages, userMessage]),
       };
       persist(withUser);
+      // Haptics (native shell only, no-op on web): the send buzz.
+      void hapticSend();
 
       // Sensitive topics are answered locally, with care — never sent on.
       // Emergency first (112 / hospital), then self-harm (14416),
@@ -1865,7 +1875,7 @@ export default function ChatBox() {
                   }}
                   className="fixed inset-0 z-30 cursor-default"
                 />
-                <div className="absolute right-0 top-11 z-40 w-72 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
+                <div className="chat-scroll absolute right-0 top-11 z-40 max-h-[calc(100dvh-6rem)] w-72 overflow-y-auto rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
                   <TopMenuItem
                     icon="🎙️"
                     title={t("chat.menuVoiceLanguage")}

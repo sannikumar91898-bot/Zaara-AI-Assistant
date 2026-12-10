@@ -1,5 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
-import { dueBackendJobs, updateBackendJob } from "@/lib/server-jobs";
+import { addBackendJob, dueBackendJobs, newBackendJob, updateBackendJob } from "@/lib/server-jobs";
+
+/**
+ * Next occurrence of a runAt time — same clock time tomorrow. A daily
+ * schedule's job must come back tomorrow, or the schedule would run
+ * exactly once and silently die. A failed run is re-created too: a
+ * failed day is retried tomorrow, not dropped.
+ */
+function nextDayRunAt(runAt: string | null): string {
+  const next = runAt ? new Date(runAt) : new Date();
+  if (Number.isNaN(next.getTime())) next.setTime(Date.now());
+  next.setDate(next.getDate() + 1);
+  return next.toISOString();
+}
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +48,7 @@ export async function GET(req: NextRequest) {
     }
   }
   const due = await dueBackendJobs();
-  const results: { id: string; status: string; note: string }[] = [];
+  const results: { id: string; status: string; note: string; nextJobId?: string }[] = [];
   for (const job of due) {
     // Execute via /api/jobs run-action — same honest runner (draft-only
     // posting, no model key = honest failure, no fake results).
@@ -47,14 +60,62 @@ export async function GET(req: NextRequest) {
         body: JSON.stringify({ action: "run", id: job.id, locale: "hi" }),
       });
       if (res.ok) {
-        results.push({ id: job.id, status: "done", note: "Ran via /api/jobs." });
+        const entry: { id: string; status: string; note: string; nextJobId?: string } = {
+          id: job.id,
+          status: "done",
+          note: "Ran via /api/jobs.",
+        };
+        // Daily schedules recur: re-create tomorrow's job, or the
+        // schedule would run exactly once and silently die.
+        if (job.kind === "schedule" && job.scheduleId) {
+          const next = newBackendJob(job.type, job.title, job.input, {
+            kind: "schedule",
+            runAt: nextDayRunAt(job.runAt),
+            scheduleId: job.scheduleId,
+          });
+          await addBackendJob(next);
+          entry.nextJobId = next.id;
+          entry.note = "Ran via /api/jobs. Tomorrow's job re-created.";
+        }
+        results.push(entry);
       } else {
         await updateBackendJob(job.id, { status: "failed", error: `cron: jobs route ${res.status}`, finishedAt: new Date().toISOString() });
-        results.push({ id: job.id, status: "failed", note: `Jobs route returned ${res.status}.` });
+        const entry: { id: string; status: string; note: string; nextJobId?: string } = {
+          id: job.id,
+          status: "failed",
+          note: `Jobs route returned ${res.status}.`,
+        };
+        // A failed schedule day is retried tomorrow, not dropped.
+        if (job.kind === "schedule" && job.scheduleId) {
+          const next = newBackendJob(job.type, job.title, job.input, {
+            kind: "schedule",
+            runAt: nextDayRunAt(job.runAt),
+            scheduleId: job.scheduleId,
+          });
+          await addBackendJob(next);
+          entry.nextJobId = next.id;
+          entry.note = `Jobs route returned ${res.status}. Tomorrow's job re-created.`;
+        }
+        results.push(entry);
       }
     } catch {
       await updateBackendJob(job.id, { status: "failed", error: "cron: network", finishedAt: new Date().toISOString() });
-      results.push({ id: job.id, status: "failed", note: "Network error calling /api/jobs." });
+      const entry: { id: string; status: string; note: string; nextJobId?: string } = {
+        id: job.id,
+        status: "failed",
+        note: "Network error calling /api/jobs.",
+      };
+      if (job.kind === "schedule" && job.scheduleId) {
+        const next = newBackendJob(job.type, job.title, job.input, {
+          kind: "schedule",
+          runAt: nextDayRunAt(job.runAt),
+          scheduleId: job.scheduleId,
+        });
+        await addBackendJob(next);
+        entry.nextJobId = next.id;
+        entry.note = "Network error calling /api/jobs. Tomorrow's job re-created.";
+      }
+      results.push(entry);
     }
   }
   return NextResponse.json({

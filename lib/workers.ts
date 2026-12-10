@@ -678,6 +678,80 @@ export function dueSchedules(now = new Date()): Schedule[] {
   return loadSchedules().filter((s) => s.frequency === "daily" && s.time <= hhmm && s.lastRunDate !== today);
 }
 
+/**
+ * Next occurrence of a daily "HH:MM" time as an ISO string — today
+ * when the time is still ahead, otherwise tomorrow. The server cron
+ * runs jobs whose runAt has passed, so a schedule saved at 22:00 for
+ * 08:00 must point at tomorrow 08:00, never today 08:00 (already gone).
+ */
+export function nextOccurrenceISO(time: string, from = new Date()): string {
+  const [h, m] = time.split(":").map((n) => Number(n));
+  const next = new Date(from);
+  next.setHours(Number.isFinite(h) ? h : 8, Number.isFinite(m) ? m : 0, 0, 0);
+  if (next.getTime() <= from.getTime()) next.setDate(next.getDate() + 1);
+  return next.toISOString();
+}
+
+/** A schedule action is itself a worker type — same four words. */
+export function scheduleActionToWorkerType(action: ScheduleAction): WorkerType {
+  return action;
+}
+
+/**
+ * Mirror a device schedule into the server job queue (POST /api/jobs)
+ * so the daily Vercel cron can run it even when the app is closed.
+ * Best-effort: returns false when the server is unreachable or
+ * rejects it — the device schedule is the source of truth and still
+ * runs when the app opens. Never throws. The server marks the job
+ * kind "schedule" (see /api/jobs) and the cron re-creates tomorrow's
+ * job after each run, so a daily schedule keeps recurring.
+ */
+export async function mirrorScheduleToServer(schedule: Schedule): Promise<boolean> {
+  try {
+    if (typeof fetch === "undefined") return false;
+    const res = await fetch("/api/jobs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: scheduleActionToWorkerType(schedule.action),
+        input: schedule.topic,
+        runAt: nextOccurrenceISO(schedule.time),
+        scheduleId: schedule.id,
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Cancel the server-side jobs for one schedule (best-effort, used
+ * when the user deletes a schedule — otherwise the server copy would
+ * keep running every day). Returns the number cancelled.
+ */
+export async function cancelServerScheduleJobs(scheduleId: string): Promise<number> {
+  try {
+    if (typeof fetch === "undefined") return 0;
+    const res = await fetch("/api/jobs");
+    if (!res.ok) return 0;
+    const data = (await res.json()) as { jobs?: { id: string; status: string; scheduleId?: string }[] };
+    const queued = (data.jobs ?? []).filter((j) => j.scheduleId === scheduleId && j.status === "queued");
+    let cancelled = 0;
+    for (const job of queued) {
+      try {
+        const del = await fetch(`/api/jobs?id=${encodeURIComponent(job.id)}`, { method: "DELETE" });
+        if (del.ok) cancelled++;
+      } catch {
+        // One failed cancel must not block the rest.
+      }
+    }
+    return cancelled;
+  } catch {
+    return 0;
+  }
+}
+
 export function scheduleReply(s: Schedule, locale: Locale): string {
   return locale === "hi"
     ? `⏰ Schedule save kar diya — roz ${s.time} baje: "${s.topic}". Ek imaandaar baat: ye tab chalega jab Zaara khuli hogi (app/site open ho) — free plan par peeche se khud-ba-khud chalne wala server cron abhi nahi hai. Jab bhi tum app khologe us samay ke baad, main turant kar dungi.`

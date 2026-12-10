@@ -6,10 +6,10 @@
  * never crash on a missing plugin. All errors are swallowed — a buzz
  * is decoration, never something a chat send depends on.
  *
- * Wiring (NOT done here — components/ChatBox.tsx belongs to another
- * agent): call `hapticSend()` in ChatBox's send() right after the
- * user message is accepted, `hapticSuccess()` when a reply lands,
- * and `hapticError()` when a send fails. Import from "@/lib/haptics".
+ * Wiring (done — components/ChatBox.tsx): `hapticSend()` runs in
+ * send() right after the user message is accepted, `hapticSuccess()`
+ * when a reply lands, and `hapticError()` when a send fails.
+ * Import from "@/lib/haptics".
  */
 import { Capacitor } from "@capacitor/core";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
