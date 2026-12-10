@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 import { isDetailedRequest, stripStageDirections, systemPromptFor } from "@/lib/persona";
+import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
+import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
@@ -41,6 +43,13 @@ interface ChatRequestBody {
   vision?: string;
   /** The user's own Gmail access token (from their device), if connected. */
   gmailToken?: string;
+  /**
+   * Force the orchestrator tool loop off for this turn. When omitted,
+   * the route decides: tool-worthy questions take the loop, simple chat
+   * takes the 1-turn path. There is no way to force it on — the loop
+   * only runs when the question actually needs a tool.
+   */
+  orchestrator?: boolean;
   /** A send draft the user already confirmed ("haan, bhej do"). */
   gmailConfirmedSend?: GmailPendingSend;
 }
@@ -259,6 +268,88 @@ async function callGeminiOnce(
   }
 }
 
+interface ToolProviderConfig {
+  label: string;
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  timeoutMs: number;
+  extraHeaders?: Record<string, string>;
+}
+
+/**
+ * One OpenAI-compatible chat call WITH tool definitions (Groq and
+ * OpenRouter share this shape). Returns the model's text and any
+ * tool_calls it asked for. `tools: []` means a plain no-tool call —
+ * used for the orchestrator's final summary turn.
+ */
+async function callProviderWithTools(
+  cfg: ToolProviderConfig,
+  messages: ModelMessage[],
+  tools: ToolDefinition[],
+  maxTokens: number,
+): Promise<ModelCallResult> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs);
+  try {
+    const res = await fetch(cfg.apiUrl, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${cfg.apiKey}`,
+        ...(cfg.extraHeaders ?? {}),
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages,
+        ...(tools.length > 0 ? { tools } : {}),
+        temperature: 0.7,
+        max_tokens: maxTokens,
+      }),
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return { ok: false, retryable: RETRYABLE_STATUS.has(res.status), detail: `${cfg.label}:${res.status}` };
+    }
+    const data = (await res.json()) as {
+      choices?: {
+        message?: {
+          content?: string | null;
+          tool_calls?: {
+            id?: string;
+            function?: { name?: string; arguments?: string };
+          }[];
+        };
+      }[];
+    };
+    const message = data.choices?.[0]?.message;
+    if (!message) return { ok: false, retryable: false, detail: `${cfg.label}:empty` };
+    const toolCalls = (message.tool_calls ?? [])
+      .map((tc, i) => {
+        let args: Record<string, unknown> = {};
+        try {
+          const parsed: unknown = JSON.parse(tc.function?.arguments ?? "{}");
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            args = parsed as Record<string, unknown>;
+          }
+        } catch {
+          args = {};
+        }
+        return { id: tc.id ?? `call-${i}`, name: tc.function?.name ?? "", args };
+      })
+      .filter((tc) => tc.name);
+    const content = (message.content ?? "").trim();
+    if (!content && toolCalls.length === 0) {
+      return { ok: false, retryable: false, detail: `${cfg.label}:empty` };
+    }
+    return { ok: true, content, toolCalls };
+  } catch {
+    return { ok: false, retryable: true, detail: `${cfg.label}:network` };
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 /**
  * POST /api/chat — Zaara's brain.
  * Provider order: Groq first (if GROQ_API_KEY is set), then OpenRouter
@@ -377,11 +468,92 @@ export async function POST(req: NextRequest) {
   const history = incoming.slice(-CHAT_CONFIG.maxMessagesSent);
   const maxTokens = detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
 
+  // Language of this turn, detected from the user's own words — not
+  // hard-coded to Hindi/English. The UI locale stays hi/en; this only
+  // decides the reply language. For languages outside hi/en (and for
+  // Roman Hinglish), the simple path gets the same instruction.
+  const detected = lastUser ? detectChatLanguage(lastUser.content) : detectChatLanguage("");
+  const systemForChat =
+    detected.code === "en" || detected.code === "hi"
+      ? system
+      : `${system}\n${languageInstruction(detected)}`;
+
+  // 0) Orchestrator tool loop (Step 1) — only for questions that need
+  // a tool (maths, memory, web, research). Simple chat skips it and
+  // takes the 1-turn path below, to save tokens. If the loop fails,
+  // it falls through to the normal provider waterfall — the user
+  // still gets an answer, never an orchestrator error.
+  if (lastUser && body.orchestrator !== false && needsOrchestrator(lastUser.content, detailed) && (groqKey || openRouterKey)) {
+    let orchestratorModel = CHAT_CONFIG.model;
+    const callModel = async (
+      messages: ModelMessage[],
+      tools: ToolDefinition[],
+    ): Promise<ModelCallResult> => {
+      if (groqKey) {
+        const groqResult = await callProviderWithTools(
+          { label: "groq", apiUrl: CHAT_CONFIG.apiUrl, apiKey: groqKey, model: CHAT_CONFIG.model, timeoutMs: CHAT_CONFIG.timeoutMs },
+          messages,
+          tools,
+          maxTokens,
+        );
+        if (groqResult.ok) {
+          orchestratorModel = CHAT_CONFIG.model;
+          return groqResult;
+        }
+      }
+      if (openRouterKey) {
+        const openRouterResult = await callProviderWithTools(
+          {
+            label: "openrouter",
+            apiUrl: OPENROUTER_CONFIG.apiUrl,
+            apiKey: openRouterKey,
+            model: OPENROUTER_CONFIG.model,
+            timeoutMs: OPENROUTER_CONFIG.timeoutMs,
+            extraHeaders: { "HTTP-Referer": SITE_URL, "X-Title": "Zaara" },
+          },
+          messages,
+          tools,
+          maxTokens,
+        );
+        if (openRouterResult.ok) {
+          orchestratorModel = OPENROUTER_CONFIG.model;
+          return openRouterResult;
+        }
+        return openRouterResult;
+      }
+      return { ok: false, retryable: true, detail: "orchestrator:no-provider" };
+    };
+
+    const orch = await runOrchestrator({
+      system,
+      history,
+      memories: (body.memories ?? [])
+        .filter((m) => m?.key && m?.value)
+        .map((m) => ({ key: m.key as string, value: m.value as string })),
+      detected,
+      maxTokens,
+      callModel,
+    });
+    if (orch.ok && orch.reply) {
+      return NextResponse.json({
+        reply: stripStageDirections(orch.reply),
+        offline: false,
+        model: orchestratorModel,
+        mode: "orchestrator",
+        turns: orch.turns,
+        toolsUsed: orch.toolsUsed,
+        language: detected.code,
+        ...(orch.truncated ? { truncated: true } : {}),
+      });
+    }
+    // Loop failed — fall through to the simple provider waterfall.
+  }
+
   // 1) Groq first, with retry + backoff.
   const providerDetails: string[] = [];
   if (groqKey) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      const result = await callGroqOnce(groqKey, system, history, maxTokens, attempt);
+      const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
         return NextResponse.json({ reply: stripStageDirections(result.reply), offline: false, model: CHAT_CONFIG.model });
       }
@@ -401,7 +573,7 @@ export async function POST(req: NextRequest) {
   // can talk romance freely where Gemini's filter refuses.
   if (openRouterKey) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      const result = await callOpenRouterOnce(openRouterKey, system, history, maxTokens, attempt);
+      const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
         return NextResponse.json({
           reply: stripStageDirections(result.reply),
@@ -423,7 +595,7 @@ export async function POST(req: NextRequest) {
 
   // 3) Gemini backup — e.g. when Groq signup is blocked or Groq stays down.
   if (geminiKey) {
-    const geminiResult = await callGeminiOnce(geminiKey, system, history, maxTokens);
+    const geminiResult = await callGeminiOnce(geminiKey, systemForChat, history, maxTokens);
     if (geminiResult.ok) {
       return NextResponse.json({
         reply: stripStageDirections(geminiResult.reply),

@@ -81,6 +81,8 @@ export interface SendChatOptions {
   gmailToken?: string;
   /** A send draft the user already confirmed ("haan, bhej do"). */
   gmailConfirmedSend?: GmailPendingSend;
+  /** Force the server orchestrator loop off for this turn. Omitted = auto. */
+  orchestrator?: boolean;
 }
 
 export interface SendChatResult {
@@ -90,6 +92,14 @@ export interface SendChatResult {
   image?: string;
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
+  /** "orchestrator" when the server used the tool loop, "simple" otherwise (when present). */
+  mode?: "simple" | "orchestrator";
+  /** Orchestrator turns used (1–10), when the loop ran. */
+  turns?: number;
+  /** Tool names the loop used, e.g. ["calculator"], when the loop ran. */
+  toolsUsed?: string[];
+  /** Detected reply language code, e.g. "hi", "hi-roman", "bn", "es". */
+  language?: string;
 }
 
 /**
@@ -98,7 +108,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailConfirmedSend }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailConfirmedSend, orchestrator }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -118,6 +128,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(vision ? { vision } : {}),
         ...(gmailToken ? { gmailToken } : {}),
         ...(gmailConfirmedSend ? { gmailConfirmedSend } : {}),
+        ...(orchestrator !== undefined ? { orchestrator } : {}),
       }),
       signal,
     });
@@ -131,9 +142,18 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     return { reply: networkErrorReply(locale), offline: true };
   }
 
-  let data: { reply?: string; offline?: boolean; image?: string; pendingAction?: GmailPendingSend };
+  let data: {
+    reply?: string;
+    offline?: boolean;
+    image?: string;
+    pendingAction?: GmailPendingSend;
+    mode?: "simple" | "orchestrator";
+    turns?: number;
+    toolsUsed?: string[];
+    language?: string;
+  };
   try {
-    data = (await res.json()) as { reply?: string; offline?: boolean; image?: string; pendingAction?: GmailPendingSend };
+    data = (await res.json()) as typeof data;
   } catch {
     return { reply: networkErrorReply(locale), offline: true };
   }
@@ -143,6 +163,10 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     offline: Boolean(data.offline),
     ...(data.image ? { image: data.image } : {}),
     ...(data.pendingAction ? { pendingAction: data.pendingAction } : {}),
+    ...(data.mode ? { mode: data.mode } : {}),
+    ...(typeof data.turns === "number" ? { turns: data.turns } : {}),
+    ...(data.toolsUsed ? { toolsUsed: data.toolsUsed } : {}),
+    ...(data.language ? { language: data.language } : {}),
   };
 }
 

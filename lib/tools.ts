@@ -1,0 +1,307 @@
+/**
+ * Zaara tools — small, safe, server-side-only functions for the
+ * orchestrator loop (Step 1, OpenJarvis OrchestratorAgent pattern).
+ *
+ * Rules, from the Zaara Power Plan:
+ * - No shell execution, no file writes/deletes, no payments, no voice
+ *   cloning. These tools only compute, recall, or fetch public web
+ *   summaries. Nothing here can change anything outside the reply.
+ * - No fake results: every tool says clearly when it has no answer, so
+ *   the model says so honestly instead of inventing facts or citations.
+ * - This file has no imports and no "@/..." aliases, so it can be
+ *   type-checked and smoke-tested on its own.
+ */
+
+export interface ToolResult {
+  ok: boolean;
+  /** Short, plain result text the model can use in its reply. */
+  text: string;
+}
+
+/* ------------------------------------------------------------------ */
+/* calculator — safe arithmetic, no eval() / no Function()             */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Evaluate a short arithmetic expression with a tiny recursive-descent
+ * parser. Allowed: digits, decimal point, + - * / % ^ ( ) and spaces.
+ * Anything else (letters, semicolons, quotes, backticks...) is rejected.
+ * Division by zero, overflow and empty input are errors, not crashes.
+ */
+export function calculate(expression: string): ToolResult {
+  const raw = (expression ?? "").trim().slice(0, 200);
+  if (!raw) return { ok: false, text: "calculator: no expression given." };
+  if (!/^[0-9+\-*/%^().\s]+$/.test(raw)) {
+    return {
+      ok: false,
+      text: "calculator: only numbers and + - * / % ^ ( ) are allowed — no letters or other symbols.",
+    };
+  }
+
+  // Tokenise: numbers (with one decimal point) and single-char operators.
+  const tokens: (number | string)[] = [];
+  let i = 0;
+  while (i < raw.length) {
+    const ch = raw[i];
+    if (ch === " " || ch === "\t") {
+      i++;
+      continue;
+    }
+    if (/[0-9.]/.test(ch)) {
+      let num = "";
+      let dots = 0;
+      while (i < raw.length && /[0-9.]/.test(raw[i])) {
+        if (raw[i] === ".") dots++;
+        num += raw[i];
+        i++;
+      }
+      if (dots > 1 || num === "." || num === "") {
+        return { ok: false, text: `calculator: bad number "${num}".` };
+      }
+      tokens.push(Number(num));
+      continue;
+    }
+    tokens.push(ch);
+    i++;
+  }
+  if (tokens.length === 0) {
+    return { ok: false, text: "calculator: no expression given." };
+  }
+
+  // Recursive descent: expr := term (("+"|"-") term)*
+  // term := factor (("*"|"/"|"%") factor)* ; factor := power ; power := unary ("^" power)?
+  // unary := ("-"|"+") unary | primary ; primary := number | "(" expr ")"
+  let pos = 0;
+  const peek = (): number | string | undefined => tokens[pos];
+  const next = (): number | string | undefined => tokens[pos++];
+
+  function parseExpr(): number {
+    let value = parseTerm();
+    while (peek() === "+" || peek() === "-") {
+      const op = next();
+      const rhs = parseTerm();
+      value = op === "+" ? value + rhs : value - rhs;
+    }
+    return value;
+  }
+  function parseTerm(): number {
+    let value = parseFactor();
+    while (peek() === "*" || peek() === "/" || peek() === "%") {
+      const op = next();
+      const rhs = parseFactor();
+      if (op === "*") value = value * rhs;
+      else if (op === "/") {
+        if (rhs === 0) throw new Error("division by zero");
+        value = value / rhs;
+      } else {
+        if (rhs === 0) throw new Error("division by zero");
+        value = value % rhs;
+      }
+    }
+    return value;
+  }
+  function parseFactor(): number {
+    const base = parseUnary();
+    if (peek() === "^") {
+      next();
+      const exp = parseFactor();
+      const value = Math.pow(base, exp);
+      if (!Number.isFinite(value)) throw new Error("result too large");
+      return value;
+    }
+    return base;
+  }
+  function parseUnary(): number {
+    if (peek() === "-") {
+      next();
+      return -parseUnary();
+    }
+    if (peek() === "+") {
+      next();
+      return parseUnary();
+    }
+    return parsePrimary();
+  }
+  function parsePrimary(): number {
+    const token = next();
+    if (typeof token === "number") return token;
+    if (token === "(") {
+      const value = parseExpr();
+      if (next() !== ")") throw new Error("missing closing bracket");
+      return value;
+    }
+    throw new Error("unexpected symbol in expression");
+  }
+
+  try {
+    const value = parseExpr();
+    if (pos !== tokens.length) {
+      return { ok: false, text: "calculator: I could not understand that expression — check the brackets." };
+    }
+    if (!Number.isFinite(value)) {
+      return { ok: false, text: "calculator: the result is too large to show." };
+    }
+    // Round away float noise (0.1 + 0.2 = 0.30000000000000004).
+    const rounded = Math.round(value * 1e10) / 1e10;
+    return { ok: true, text: `${raw} = ${rounded}` };
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : "could not calculate";
+    return { ok: false, text: `calculator: ${reason}.` };
+  }
+}
+
+/* ------------------------------------------------------------------ */
+/* think — reasoning scratchpad (no side effect)                       */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The model's private reasoning note for this turn. It is stored only
+ * in the per-request scratchpad the caller keeps, and returned as a
+ * short acknowledgement. It never touches disk, memory or the network.
+ */
+export function think(note: string, scratchpad: string[]): ToolResult {
+  const clean = (note ?? "").trim().slice(0, 1000);
+  if (!clean) return { ok: false, text: "think: no note given." };
+  scratchpad.push(clean);
+  return {
+    ok: true,
+    text: "Noted. Keep reasoning step by step and use this note when you give the final answer.",
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* memory_search — search facts the user already told Zaara            */
+/* ------------------------------------------------------------------ */
+
+export interface MemoryFact {
+  key: string;
+  value: string;
+}
+
+export interface MemorySearchInput {
+  /** Long-term facts from earlier chats (this device only). */
+  memories: MemoryFact[];
+  /** Recent conversation turns, so "what did I just say" can be found. */
+  history?: { role: string; content: string }[];
+}
+
+/**
+ * Keyword-overlap search over the user's own facts + recent history.
+ * Scores by shared words (case-insensitive, words of 3+ letters).
+ * Returns the top 3 matches, or an honest "no matching memory".
+ * Nothing is read from disk here — the caller passes what it has.
+ */
+export function searchMemory(query: string, input: MemorySearchInput): ToolResult {
+  const words = (query ?? "")
+    .toLowerCase()
+    .replace(/[^a-z0-9\u0900-\u097F\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 3);
+  if (words.length === 0) {
+    return { ok: false, text: "memory_search: the question has no searchable words." };
+  }
+
+  const candidates: { text: string; score: number }[] = [];
+  for (const m of input.memories ?? []) {
+    const text = `[${m.key}] ${m.value}`;
+    const lower = text.toLowerCase();
+    const score = words.filter((w) => lower.includes(w)).length;
+    if (score > 0) candidates.push({ text, score });
+  }
+  for (const turn of input.history ?? []) {
+    const text = `${turn.role === "user" ? "User" : "Zaara"}: ${turn.content}`;
+    const lower = text.toLowerCase();
+    const score = words.filter((w) => lower.includes(w)).length;
+    if (score > 0) candidates.push({ text: text.slice(0, 300), score });
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const top = candidates.slice(0, 3);
+  if (top.length === 0) {
+    return {
+      ok: false,
+      text: "memory_search: no matching memory found — the user never told Zaara this, or it is not in this chat.",
+    };
+  }
+  return {
+    ok: true,
+    text: `Matching memories (use only these — do not invent more):\n${top.map((c) => `- ${c.text}`).join("\n")}`,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* web_search — free DuckDuckGo Instant Answer, honest failures        */
+/* ------------------------------------------------------------------ */
+
+export interface WebSearchResult {
+  ok: boolean;
+  text: string;
+}
+
+/**
+ * Public web summary via the DuckDuckGo Instant Answer API (no key,
+ * no signup). Returns the short abstract + up to 3 related results
+ * with their real URLs, or an honest failure. It never invents an
+ * answer, a link, or a citation: when there is no abstract and no
+ * related result, it says so and the model must say so too.
+ * NOTE: this is a summary API, not full web search — for deep research
+ * (Step 2) it will be replaced by a multi-hop research tool.
+ */
+export async function webSearch(query: string): Promise<WebSearchResult> {
+  const clean = (query ?? "").trim().slice(0, 200);
+  if (!clean) return { ok: false, text: "web_search: no search query given." };
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 6000);
+  try {
+    const url =
+      `https://api.duckduckgo.com/?q=${encodeURIComponent(clean)}` +
+      `&format=json&no_html=1&skip_disambig=1`;
+    const res = await fetch(url, {
+      headers: { Accept: "application/json", "User-Agent": "Zaara/1.0" },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      return {
+        ok: false,
+        text: `web_search: the search service answered ${res.status} — I could not look this up right now. Say so honestly instead of guessing.`,
+      };
+    }
+    const data = (await res.json()) as {
+      AbstractText?: string;
+      AbstractURL?: string;
+      RelatedTopics?: { Text?: string; FirstURL?: string; Topics?: { Text?: string; FirstURL?: string }[] }[];
+    };
+    const lines: string[] = [];
+    const abstract = (data.AbstractText ?? "").trim();
+    if (abstract) {
+      lines.push(`Summary: ${abstract}`);
+      if (data.AbstractURL) lines.push(`Source: ${data.AbstractURL}`);
+    }
+    const topics: { text: string; url: string }[] = [];
+    for (const t of data.RelatedTopics ?? []) {
+      if (t.Text && t.FirstURL) topics.push({ text: t.Text, url: t.FirstURL });
+      for (const sub of t.Topics ?? []) {
+        if (sub.Text && sub.FirstURL) topics.push({ text: sub.Text, url: sub.FirstURL });
+      }
+      if (topics.length >= 3) break;
+    }
+    for (const t of topics.slice(0, 3)) {
+      lines.push(`- ${t.text} (${t.url})`);
+    }
+    if (lines.length === 0) {
+      return {
+        ok: false,
+        text: "web_search: no summary found for this query — say honestly that you could not find it, do not invent an answer or a link.",
+      };
+    }
+    return { ok: true, text: lines.join("\n") };
+  } catch {
+    return {
+      ok: false,
+      text: "web_search: the search service could not be reached right now — say so honestly instead of guessing.",
+    };
+  } finally {
+    clearTimeout(timeout);
+  }
+}

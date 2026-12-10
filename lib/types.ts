@@ -61,4 +61,14 @@ export interface ChatApiResponse {
   model?: string;
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
+  /** "orchestrator" when the server used the Step 1 tool loop. */
+  mode?: "simple" | "orchestrator";
+  /** Orchestrator turns used (1–10), when the loop ran. */
+  turns?: number;
+  /** Tool names the loop used, when the loop ran. */
+  toolsUsed?: string[];
+  /** Detected reply language code, e.g. "hi", "hi-roman", "bn", "es". */
+  language?: string;
+  /** True when the 10-turn cap was hit and the reply summarises the work so far. */
+  truncated?: boolean;
 }
