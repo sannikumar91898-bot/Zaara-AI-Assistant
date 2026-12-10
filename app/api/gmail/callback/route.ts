@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { exchangeCodeForTokens, fetchGmailEmail, gmailRedirectUri } from "@/lib/gmail-server";
-import { GMAIL_STORAGE_KEY, type GmailConnection } from "@/lib/gmail";
+import {
+  GMAIL_STORAGE_KEY,
+  googleAuthScopes,
+  type GmailConnection,
+  type GoogleConnectorKind,
+} from "@/lib/gmail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -30,22 +35,40 @@ export async function GET(req: NextRequest) {
   const email = await fetchGmailEmail(tokens.access_token);
   if (!email) return fail();
 
+  // Which connector asked for this consent (if any) — its extra scope
+  // is now on the token, so the Connectors page can show it connected.
+  const rawFor = req.cookies.get("zaara_oauth_for")?.value;
+  const forConnector: GoogleConnectorKind | null =
+    rawFor === "calendar" || rawFor === "drive" || rawFor === "youtube"
+      ? rawFor
+      : null;
+
   const connection: GmailConnection = {
     accessToken: tokens.access_token,
     refreshToken: tokens.refresh_token,
     email,
     expiresAt: Date.now() + tokens.expires_in * 1000,
+    scopes: googleAuthScopes(forConnector),
   };
   // Escape "<" so no token value can break out of the inline script.
   const payload = JSON.stringify(connection).replace(/</g, "\\u003c");
+  const landing = forConnector
+    ? `/connectors?gmail=connected&for=${forConnector}`
+    : "/connectors?gmail=connected";
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Connecting Gmail…</title></head><body><script>
     try { localStorage.setItem(${JSON.stringify(GMAIL_STORAGE_KEY)}, ${payload}); } catch (e) {}
-    location.replace("/connectors?gmail=connected");
+    location.replace(${JSON.stringify(landing)});
   </script><p>Connecting Gmail…</p></body></html>`;
   const res = new NextResponse(html, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
   });
   res.cookies.set("zaara_gmail_oauth_state", "", {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/api/gmail/callback",
+    maxAge: 0,
+  });
+  res.cookies.set("zaara_oauth_for", "", {
     httpOnly: true,
     sameSite: "lax",
     path: "/api/gmail/callback",

@@ -3,7 +3,7 @@
  * client components). The client secret is read here and never leaves
  * the server. Tokens are never logged anywhere in this file.
  */
-import { GMAIL_AUTH_SCOPES } from "@/lib/gmail";
+import { GMAIL_AUTH_SCOPES, googleAuthScopes, type GoogleConnectorKind } from "@/lib/gmail";
 import type { GmailInboxItem, GmailPendingSend } from "@/lib/gmail";
 
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
@@ -21,14 +21,18 @@ export function gmailRedirectUri(req: Request): string {
 }
 
 /** Google consent URL, or null when the OAuth client is not configured. */
-export function gmailAuthUrl(req: Request, state: string): string | null {
+export function gmailAuthUrl(
+  req: Request,
+  state: string,
+  forConnector?: GoogleConnectorKind | null,
+): string | null {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   if (!clientId) return null;
   const params = new URLSearchParams({
     client_id: clientId,
     redirect_uri: gmailRedirectUri(req),
     response_type: "code",
-    scope: GMAIL_AUTH_SCOPES,
+    scope: forConnector ? googleAuthScopes(forConnector) : GMAIL_AUTH_SCOPES,
     access_type: "offline",
     prompt: "consent",
     state,

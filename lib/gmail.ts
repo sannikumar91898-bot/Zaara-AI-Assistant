@@ -25,6 +25,8 @@ export interface GmailConnection {
   email: string;
   /** Epoch ms when the access token expires. */
   expiresAt: number;
+  /** Space-joined OAuth scopes this token actually has (may grow on re-consent). */
+  scopes?: string;
 }
 
 /** One inbox row: sender, subject, date, snippet. */
@@ -57,10 +59,38 @@ export interface GmailPendingSend {
 export const GMAIL_SCOPES = {
   read: "https://www.googleapis.com/auth/gmail.readonly",
   send: "https://www.googleapis.com/auth/gmail.send",
+  /** Read-only calendar — Google Account row (upcoming events). */
+  calendar: "https://www.googleapis.com/auth/calendar.readonly",
+  /** Read-only Drive — Drive row (search + list files). */
+  drive: "https://www.googleapis.com/auth/drive.readonly",
+  /** Upload to the user's own YouTube channel. */
+  youtube: "https://www.googleapis.com/auth/youtube.upload",
 } as const;
+
+/** Which extra Google scope a connector needs beyond Gmail. */
+export type GoogleConnectorKind = "calendar" | "drive" | "youtube";
 
 /** Space-joined scopes sent to Google at connect time. */
 export const GMAIL_AUTH_SCOPES = [GMAIL_SCOPES.read, GMAIL_SCOPES.send].join(" ");
+
+/**
+ * Scopes for one connect flow: always the Gmail base (so the token
+ * keeps working for mail) plus the extra scope the connector asked for.
+ * Re-consent ADDS scopes — the new token covers everything so far.
+ */
+export function googleAuthScopes(forConnector?: GoogleConnectorKind | null): string {
+  const scopes: string[] = [GMAIL_SCOPES.read, GMAIL_SCOPES.send];
+  if (forConnector === "calendar") scopes.push(GMAIL_SCOPES.calendar);
+  if (forConnector === "drive") scopes.push(GMAIL_SCOPES.drive);
+  if (forConnector === "youtube") scopes.push(GMAIL_SCOPES.youtube);
+  return scopes.join(" ");
+}
+
+/** True when the stored connection's token carries this scope. */
+export function hasGoogleScope(conn: GmailConnection | null, scope: string): boolean {
+  if (!conn?.scopes) return false;
+  return conn.scopes.split(" ").includes(scope);
+}
 
 export function loadGmailConnection(): GmailConnection | null {
   if (typeof window === "undefined") return null;

@@ -1,22 +1,46 @@
 import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { gmailAuthUrl } from "@/lib/gmail-server";
+import type { GoogleConnectorKind } from "@/lib/gmail";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/gmail/auth — start Google OAuth for Gmail.
+ * GET /api/gmail/auth[?for=calendar|drive|youtube] — start Google OAuth.
  * Redirects the user to Google's consent screen (scopes: gmail.readonly
- * + gmail.send, access_type=offline so a refresh token is issued).
- * Without GOOGLE_CLIENT_ID configured, answers a clean 503 JSON error
- * instead of redirecting anywhere. A random state is kept in a short-lived
- * httpOnly cookie and checked by the callback (CSRF protection).
+ * + gmail.send, plus the extra scope the connector asked for, so one
+ * token can cover Gmail + Calendar + Drive + YouTube after re-consent).
+ * access_type=offline so a refresh token is issued.
+ * Without GOOGLE_CLIENT_ID configured, a browser navigation is sent back
+ * to /connectors?gmail=not-configured (friendly Hindi message there,
+ * never raw JSON); machines asking for JSON keep the 503 JSON error.
+ * A random state is kept in a short-lived httpOnly cookie and checked
+ * by the callback (CSRF protection). The `for` value rides in a second
+ * short-lived cookie so the callback knows which scopes were granted.
  */
+const FOR_VALUES: GoogleConnectorKind[] = ["calendar", "drive", "youtube"];
+
 export async function GET(req: NextRequest) {
   const state = randomUUID();
-  const url = gmailAuthUrl(req, state);
+  const rawFor = req.nextUrl.searchParams.get("for");
+  const forConnector: GoogleConnectorKind | null = FOR_VALUES.includes(
+    rawFor as GoogleConnectorKind,
+  )
+    ? (rawFor as GoogleConnectorKind)
+    : null;
+  const url = gmailAuthUrl(req, state, forConnector);
   if (!url) {
+    // A browser navigation (user tapped Connect) must NEVER see raw JSON —
+    // send them back to the Connectors page, which shows a friendly
+    // Hindi message. Machines asking for JSON keep the 503 JSON error.
+    const accept = req.headers.get("accept") ?? "";
+    if (accept.includes("text/html")) {
+      const back = new URL("/connectors", req.url);
+      back.searchParams.set("gmail", "not-configured");
+      if (forConnector) back.searchParams.set("for", forConnector);
+      return NextResponse.redirect(back);
+    }
     return NextResponse.json(
       {
         error: "gmail-not-configured",
@@ -34,5 +58,14 @@ export async function GET(req: NextRequest) {
     path: "/api/gmail/callback",
     maxAge: 600,
   });
+  if (forConnector) {
+    res.cookies.set("zaara_oauth_for", forConnector, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: process.env.NODE_ENV === "production",
+      path: "/api/gmail/callback",
+      maxAge: 600,
+    });
+  }
   return res;
 }

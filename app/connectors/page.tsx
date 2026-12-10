@@ -1,19 +1,54 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { clearGmailConnection, loadGmailConnection, type GmailConnection } from "@/lib/gmail";
+import {
+  GMAIL_SCOPES,
+  clearGmailConnection,
+  hasGoogleScope,
+  loadGmailConnection,
+  type GmailConnection,
+} from "@/lib/gmail";
+import {
+  clearGithubConnection,
+  loadGithubConnection,
+  type GithubConnection,
+} from "@/lib/github";
+import {
+  loadWebhooks,
+  saveWebhooks,
+  type CustomWebhook,
+} from "@/lib/webhooks";
 import { useLanguage } from "@/lib/i18n";
+import type { PublishStatus } from "@/lib/publish";
 
 /**
  * Connectors — every app Zaara can work with, with HONEST states.
- * Only Gmail has a real connect flow today (Google OAuth, built 2026-12-08);
- * everything else is "Coming soon" — listed so the user can see the plan,
- * never with a fake Connect button. A connected row's toggle disconnects
- * for real (the Google sign-in is shared by Google Account + Gmail).
+ *
+ * Every row has a REAL connect flow now (2026-12-10) — no "Coming soon"
+ * buttons left:
+ * - Google Account / Gmail / Drive / YouTube: one Google OAuth client,
+ *   scopes grow on re-consent (calendar.readonly, drive.readonly,
+ *   youtube.upload). Tokens live only on the user's device.
+ * - GitHub: its own OAuth App flow (public_repo + read:user).
+ * - Telegram: bot token in Vercel env + live getMe check + test send.
+ * - WhatsApp: Meta Business API token in Vercel env + live check + test.
+ * - Custom Webhooks: per-device URL list + live test ping.
+ * Nothing here ever shows a fake "Connected", and nothing asks for a
+ * password, OTP or API key on the page — SANNI does logins on Google /
+ * Meta / GitHub screens himself; tokens go in Vercel env only.
  */
 
 type ConnectorState = "connected" | "not-connected" | "coming-soon";
+type DetailId =
+  | "google-account"
+  | "drive"
+  | "youtube"
+  | "instagram"
+  | "github"
+  | "telegram"
+  | "whatsapp"
+  | "webhooks";
 
 interface ConnectorItem {
   id: string;
@@ -23,11 +58,50 @@ interface ConnectorItem {
   state: ConnectorState;
   /** Real Google OAuth (Gmail sign-in) — the only live connect flow. */
   googleAuth?: boolean;
+  /** OAuth link (Google with ?for=, or GitHub auth). */
+  authHref?: string;
+  /** Opens the honest steps/test panel instead of an OAuth link. */
+  detailId?: DetailId;
+  /** Connected rows get a View button opening the detail panel. */
+  viewDetail?: DetailId;
 }
 
 interface ConnectorSection {
   title: string;
   items: ConnectorItem[];
+}
+
+interface ServerStatus {
+  gmailConfigured: boolean;
+  githubConfigured: boolean;
+  youtube: PublishStatus | null;
+  instagram: PublishStatus | null;
+  telegram: { configured: boolean; connected: boolean; username: string | null };
+  whatsapp: { configured: boolean; connected: boolean; number: string | null };
+}
+
+interface CalendarEventRow {
+  summary: string;
+  start: string;
+  end: string;
+  location?: string;
+}
+
+interface DriveFileRow {
+  id: string;
+  name: string;
+  mimeType: string;
+  modifiedTime: string;
+  webViewLink?: string;
+}
+
+interface RepoRow {
+  name: string;
+  fullName: string;
+  url: string;
+  isPrivate: boolean;
+  updatedAt: string;
+  openIssues: number;
 }
 
 /** Small on/off switch, like the one in Settings. */
@@ -68,29 +142,196 @@ export default function ConnectorsPage() {
   const { t } = useLanguage();
   const [mounted, setMounted] = useState(false);
   const [gmail, setGmail] = useState<GmailConnection | null>(null);
+  const [github, setGithub] = useState<GithubConnection | null>(null);
+  const [webhooks, setWebhooks] = useState<CustomWebhook[]>([]);
+  const [serverStatus, setServerStatus] = useState<ServerStatus | null>(null);
   const [notice, setNotice] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
+  /** Which connector's detail panel is open. */
+  const [detail, setDetail] = useState<DetailId | null>(null);
+
+  // Detail-panel data (loaded only when its panel opens).
+  const [events, setEvents] = useState<CalendarEventRow[] | null>(null);
+  const [eventsMsg, setEventsMsg] = useState("");
+  const [driveQuery, setDriveQuery] = useState("");
+  const [files, setFiles] = useState<DriveFileRow[] | null>(null);
+  const [filesMsg, setFilesMsg] = useState("");
+  const [repos, setRepos] = useState<RepoRow[] | null>(null);
+  const [reposMsg, setReposMsg] = useState("");
+  const [testChatId, setTestChatId] = useState("");
+  const [testPhone, setTestPhone] = useState("");
+  const [testText, setTestText] = useState("Zaara se test — ye alert kaam kar raha hai.");
+  const [testResult, setTestResult] = useState("");
+  const [whName, setWhName] = useState("");
+  const [whUrl, setWhUrl] = useState("");
+  const [whResult, setWhResult] = useState("");
 
   useEffect(() => {
     setMounted(true);
     setGmail(loadGmailConnection());
-    // The OAuth callback lands here with ?gmail=connected or ?gmail=error;
-    // show the outcome once, then clean the URL.
+    setGithub(loadGithubConnection());
+    setWebhooks(loadWebhooks());
+    // True server status — never guessed on device.
+    fetch("/api/connectors/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d) setServerStatus(d as ServerStatus);
+      })
+      .catch(() => {});
+    // OAuth callbacks land here with ?gmail=… / ?github=… (+ &for=…);
+    // show the outcome once, then clean the URL. ?gmail=not-configured
+    // means the server has no Google OAuth client yet — friendly Hindi
+    // message, never raw JSON.
     const params = new URLSearchParams(window.location.search);
     const g = params.get("gmail");
     if (g === "connected") setNotice(t("settings.gmailConnectedNote"));
     else if (g === "error") setNotice(t("settings.gmailError"));
-    if (g) window.history.replaceState(null, "", window.location.pathname);
+    else if (g === "not-configured") setNotice(t("connectors.gmailNotConfigured"));
+    const gh = params.get("github");
+    if (gh === "connected") setNotice(t("connectors.githubConnectedNote"));
+    else if (gh === "error") setNotice(t("connectors.githubError"));
+    else if (gh === "not-configured") setNotice(t("connectors.githubNotConfigured"));
+    const f = params.get("for");
+    if (f === "calendar") setDetail("google-account");
+    else if (f === "drive") setDetail("drive");
+    else if (f === "youtube") setDetail("youtube");
+    if (g || gh) window.history.replaceState(null, "", window.location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const googleConnected = gmail !== null;
+  const driveConnected = hasGoogleScope(gmail, GMAIL_SCOPES.drive);
+  const calendarConnected = hasGoogleScope(gmail, GMAIL_SCOPES.calendar);
+  const youtubeScopeOn = hasGoogleScope(gmail, GMAIL_SCOPES.youtube);
+  const youtubeConnected = Boolean(serverStatus?.youtube?.connected) || youtubeScopeOn;
+  const instagramConnected = Boolean(serverStatus?.instagram?.connected);
+  const telegramConnected = Boolean(serverStatus?.telegram?.connected);
+  const whatsappConnected = Boolean(serverStatus?.whatsapp?.connected);
 
   const disconnectGoogle = () => {
     clearGmailConnection();
     setGmail(null);
     setNotice(t("settings.gmailDisconnected"));
+  };
+
+  const disconnectGithub = () => {
+    clearGithubConnection();
+    setGithub(null);
+    setNotice(t("connectors.githubDisconnected"));
+  };
+
+  const authedJson = async (path: string, token: string) => {
+    try {
+      const r = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+      const d = (await r.json().catch(() => null)) as { message?: string } | null;
+      return { ok: r.ok, data: d };
+    } catch {
+      return { ok: false, data: null };
+    }
+  };
+
+  const loadDriveFiles = async (q: string) => {
+    if (!gmail?.accessToken) return;
+    setFilesMsg("");
+    const { ok, data } = await authedJson(
+      `/api/drive/files?q=${encodeURIComponent(q)}`,
+      gmail.accessToken,
+    );
+    if (ok && data && "files" in data) setFiles((data as { files: DriveFileRow[] }).files);
+    else {
+      setFiles(null);
+      setFilesMsg((data as { message?: string } | null)?.message ?? "");
+    }
+  };
+
+  // Load detail-panel data when its panel opens.
+  useEffect(() => {
+    if (!detail || !mounted) return;
+    if (detail === "google-account" && gmail?.accessToken && calendarConnected) {
+      authedJson("/api/calendar/events", gmail.accessToken).then(({ ok, data }) => {
+        if (ok && data && "events" in data) {
+          setEvents((data as { events: CalendarEventRow[] }).events);
+          setEventsMsg("");
+        } else {
+          setEvents(null);
+          setEventsMsg((data as { message?: string } | null)?.message ?? "");
+        }
+      });
+    }
+    if (detail === "drive" && driveConnected) loadDriveFiles("");
+    if (detail === "github" && github?.accessToken) {
+      authedJson("/api/github/repos", github.accessToken).then(({ ok, data }) => {
+        if (ok && data && "repos" in data) {
+          setRepos((data as { repos: RepoRow[] }).repos);
+          setReposMsg("");
+        } else {
+          setRepos(null);
+          setReposMsg((data as { message?: string } | null)?.message ?? "");
+        }
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detail, mounted]);
+
+  const sendTest = async (platform: "telegram" | "whatsapp") => {
+    setTestResult("");
+    const path = platform === "telegram" ? "/api/telegram/send" : "/api/whatsapp/send";
+    const body =
+      platform === "telegram"
+        ? { chatId: testChatId, text: testText }
+        : { to: testPhone, text: testText };
+    try {
+      const r = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const d = (await r.json().catch(() => null)) as { message?: string } | null;
+      setTestResult(r.ok ? t("connectors.sent") : `${t("connectors.sendFailed")} ${d?.message ?? ""}`);
+    } catch {
+      setTestResult(t("connectors.sendFailed"));
+    }
+  };
+
+  const addWebhook = () => {
+    const name = whName.trim();
+    const url = whUrl.trim();
+    if (!name || !/^https?:\/\//.test(url)) {
+      setWhResult(t("connectors.sendFailed"));
+      return;
+    }
+    const next = [...webhooks, { id: Date.now().toString(36), name, url }];
+    setWebhooks(next);
+    saveWebhooks(next);
+    setWhName("");
+    setWhUrl("");
+    setWhResult("");
+  };
+
+  const testWebhook = async (url: string) => {
+    setWhResult("");
+    try {
+      const r = await fetch("/api/webhooks/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url }),
+      });
+      const d = (await r.json().catch(() => null)) as { status?: number; message?: string } | null;
+      setWhResult(
+        r.ok
+          ? `${t("connectors.webhookOk")} (HTTP ${d?.status ?? "?"})`
+          : `${t("connectors.webhookFail")} — ${d?.message ?? ""}`,
+      );
+    } catch {
+      setWhResult(t("connectors.webhookFail"));
+    }
+  };
+
+  const removeWebhook = (id: string) => {
+    const next = webhooks.filter((w) => w.id !== id);
+    setWebhooks(next);
+    saveWebhooks(next);
   };
 
   const q = query.trim().toLowerCase();
@@ -106,6 +347,8 @@ export default function ConnectorsPage() {
             desc: t("connectors.googleAccountText"),
             state: googleConnected ? "connected" : "not-connected",
             googleAuth: true,
+            authHref: "/api/gmail/auth",
+            viewDetail: "google-account",
           },
           {
             id: "gmail",
@@ -114,13 +357,16 @@ export default function ConnectorsPage() {
             desc: t("connectors.gmailText"),
             state: googleConnected ? "connected" : "not-connected",
             googleAuth: true,
+            authHref: "/api/gmail/auth",
           },
           {
             id: "drive",
             icon: "📁",
             name: t("connectors.drive"),
             desc: t("connectors.driveText"),
-            state: "coming-soon",
+            state: driveConnected ? "connected" : "not-connected",
+            authHref: "/api/gmail/auth?for=drive",
+            viewDetail: "drive",
           },
         ],
       },
@@ -132,7 +378,18 @@ export default function ConnectorsPage() {
             icon: "▶️",
             name: t("connectors.youtube"),
             desc: t("connectors.youtubeText"),
-            state: "coming-soon",
+            state: youtubeConnected ? "connected" : "not-connected",
+            authHref: "/api/gmail/auth?for=youtube",
+            viewDetail: "youtube",
+          },
+          {
+            id: "instagram",
+            icon: "📸",
+            name: t("connectors.instagram"),
+            desc: t("connectors.instagramText"),
+            state: instagramConnected ? "connected" : "not-connected",
+            detailId: "instagram",
+            viewDetail: "instagram",
           },
         ],
       },
@@ -144,7 +401,9 @@ export default function ConnectorsPage() {
             icon: "🐙",
             name: t("connectors.github"),
             desc: t("connectors.githubText"),
-            state: "coming-soon",
+            state: github ? "connected" : "not-connected",
+            authHref: "/api/github/auth",
+            viewDetail: "github",
           },
         ],
       },
@@ -156,14 +415,18 @@ export default function ConnectorsPage() {
             icon: "✈️",
             name: t("connectors.telegram"),
             desc: t("connectors.telegramText"),
-            state: "coming-soon",
+            state: telegramConnected ? "connected" : "not-connected",
+            detailId: "telegram",
+            viewDetail: "telegram",
           },
           {
             id: "whatsapp",
             icon: "💬",
             name: t("connectors.whatsapp"),
             desc: t("connectors.whatsappText"),
-            state: "coming-soon",
+            state: whatsappConnected ? "connected" : "not-connected",
+            detailId: "whatsapp",
+            viewDetail: "whatsapp",
           },
         ],
       },
@@ -175,7 +438,9 @@ export default function ConnectorsPage() {
             icon: "🧩",
             name: t("connectors.customWebhooks"),
             desc: t("connectors.customWebhooksText"),
-            state: "coming-soon",
+            state: webhooks.length > 0 ? "connected" : "not-connected",
+            detailId: "webhooks",
+            viewDetail: "webhooks",
           },
         ],
       },
@@ -188,9 +453,375 @@ export default function ConnectorsPage() {
         ),
       }))
       .filter((section) => section.items.length > 0);
-  }, [q, googleConnected, t]);
+  }, [
+    q,
+    googleConnected,
+    driveConnected,
+    youtubeConnected,
+    instagramConnected,
+    github,
+    telegramConnected,
+    whatsappConnected,
+    webhooks,
+    t,
+  ]);
 
   if (!mounted) return null;
+
+  /** Honest detail panel for the open connector. */
+  const renderDetail = () => {
+    if (!detail) return null;
+    const closeBtn = (
+      <button
+        type="button"
+        onClick={() => setDetail(null)}
+        className="rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/15"
+      >
+        {t("connectors.close")}
+      </button>
+    );
+    const panel = (children: ReactNode) => (
+      <div role="status" className="rounded-2xl border border-white/10 bg-[#262626] px-4 py-3 text-sm text-[#ececec]">
+        {children}
+        <span className="mt-3 flex items-center gap-2">{closeBtn}</span>
+      </div>
+    );
+
+    if (detail === "google-account") {
+      return panel(
+        <>
+          <p className="font-medium">
+            {t("connectors.googleAccount")} —{" "}
+            {googleConnected ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {gmail && <p className="mt-1 text-xs text-[#9a9a9a]">{gmail.email}</p>}
+          {calendarConnected ? (
+            <>
+              <p className="mt-2 font-medium">{t("connectors.events")}</p>
+              {events === null ? (
+                <p className="mt-1 text-[#b4b4b4]">{eventsMsg || "…"}</p>
+              ) : events.length === 0 ? (
+                <p className="mt-1 text-[#b4b4b4]">{t("connectors.noEvents")}</p>
+              ) : (
+                <ul className="mt-1 flex flex-col gap-1.5">
+                  {events.map((e) => (
+                    <li key={`${e.start}-${e.summary}`} className="leading-snug text-[#b4b4b4]">
+                      {e.summary} — {e.start ? new Date(e.start).toLocaleString() : ""}
+                      {e.location ? ` · ${e.location}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
+              {t("connectors.calendarConnectText")}{" "}
+              <a href="/api/gmail/auth?for=calendar" className="font-medium text-white underline">
+                {t("connectors.connect")}
+              </a>
+            </p>
+          )}
+        </>,
+      );
+    }
+
+    if (detail === "drive") {
+      return panel(
+        <>
+          <p className="font-medium">
+            {t("connectors.drive")} —{" "}
+            {driveConnected ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {driveConnected ? (
+            <>
+              <span className="mt-2 flex gap-2">
+                <input
+                  type="search"
+                  value={driveQuery}
+                  onChange={(e) => setDriveQuery(e.target.value)}
+                  placeholder={t("connectors.searchFiles")}
+                  aria-label={t("connectors.searchFiles")}
+                  className="min-w-0 flex-1 rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                />
+                <button
+                  type="button"
+                  onClick={() => loadDriveFiles(driveQuery)}
+                  className="shrink-0 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white"
+                >
+                  {t("connectors.search")}
+                </button>
+              </span>
+              {files === null ? (
+                <p className="mt-2 text-[#b4b4b4]">{filesMsg || "…"}</p>
+              ) : files.length === 0 ? (
+                <p className="mt-2 text-[#b4b4b4]">{t("connectors.noFiles")}</p>
+              ) : (
+                <ul className="mt-2 flex flex-col gap-1.5">
+                  {files.map((f) => (
+                    <li key={f.id} className="leading-snug text-[#b4b4b4]">
+                      {f.webViewLink ? (
+                        <a href={f.webViewLink} target="_blank" rel="noreferrer" className="text-white underline">
+                          {f.name}
+                        </a>
+                      ) : (
+                        f.name
+                      )}{" "}
+                      · {f.modifiedTime ? new Date(f.modifiedTime).toLocaleDateString() : ""}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          ) : (
+            <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
+              {t("connectors.driveConnectText")}{" "}
+              <a href="/api/gmail/auth?for=drive" className="font-medium text-white underline">
+                {t("connectors.connect")}
+              </a>
+              <br />
+              <span className="text-xs">{t("connectors.driveSteps")}</span>
+            </p>
+          )}
+        </>,
+      );
+    }
+
+    if (detail === "youtube") {
+      const st = serverStatus?.youtube;
+      return panel(
+        <>
+          <p className="font-medium">
+            {t("connectors.youtube")} —{" "}
+            {youtubeConnected ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {youtubeScopeOn && <p className="mt-1.5 text-[#b4b4b4]">{t("connectors.youtubeScopeOn")}</p>}
+          {st && !st.connected && (
+            <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">{st.reason}</p>
+          )}
+          <p className="mt-1.5 leading-relaxed">
+            <span className="font-medium">{t("connectors.howToConnect")}: </span>
+            {t("connectors.youtubeSteps")}
+          </p>
+          <span className="mt-3 flex flex-wrap items-center gap-2">
+            <a
+              href="/api/gmail/auth?for=youtube"
+              className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+            >
+              {t("connectors.connect")}
+            </a>
+            <a
+              href="https://youtube.com/@gitatalkai"
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec]"
+            >
+              {t("connectors.viewChannel")}
+            </a>
+          </span>
+        </>,
+      );
+    }
+
+    if (detail === "instagram") {
+      const st = serverStatus?.instagram;
+      return panel(
+        <>
+          <p className="font-medium">
+            {t("connectors.instagram")} —{" "}
+            {instagramConnected ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {st && <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">{st.reason}</p>}
+          {st && !st.connected && (
+            <p className="mt-1.5 leading-relaxed">
+              <span className="font-medium">{t("connectors.howToConnect")}: </span>
+              {st.connectStep}
+            </p>
+          )}
+          <span className="mt-3 flex flex-wrap items-center gap-2">
+            <a
+              href="https://www.instagram.com/gitatalk.in"
+              target="_blank"
+              rel="noreferrer"
+              className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+            >
+              {t("connectors.viewProfile")}
+            </a>
+          </span>
+        </>,
+      );
+    }
+
+    if (detail === "github") {
+      return panel(
+        <>
+          <p className="font-medium">
+            {t("connectors.github")} —{" "}
+            {github ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {github ? (
+            <>
+              <p className="mt-1 text-xs text-[#9a9a9a]">{github.login}</p>
+              <p className="mt-2 font-medium">{t("connectors.repos")}</p>
+              {repos === null ? (
+                <p className="mt-1 text-[#b4b4b4]">{reposMsg || "…"}</p>
+              ) : repos.length === 0 ? (
+                <p className="mt-1 text-[#b4b4b4]">{t("connectors.noRepos")}</p>
+              ) : (
+                <ul className="mt-1 flex flex-col gap-1.5">
+                  {repos.map((r) => (
+                    <li key={r.fullName} className="leading-snug text-[#b4b4b4]">
+                      <a href={r.url} target="_blank" rel="noreferrer" className="text-white underline">
+                        {r.fullName}
+                      </a>{" "}
+                      · {r.openIssues} open
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <span className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={disconnectGithub}
+                  className="rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec]"
+                >
+                  {t("connectors.disconnect")}
+                </button>
+              </span>
+            </>
+          ) : (
+            <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
+              {t("connectors.githubSteps")}{" "}
+              <a href="/api/github/auth" className="font-medium text-white underline">
+                {t("connectors.connect")}
+              </a>
+            </p>
+          )}
+        </>,
+      );
+    }
+
+    if (detail === "telegram" || detail === "whatsapp") {
+      const isTelegram = detail === "telegram";
+      const tg = serverStatus?.telegram;
+      const wa = serverStatus?.whatsapp;
+      const st = isTelegram ? tg : wa;
+      const connectedLabel = isTelegram
+        ? tg?.username
+          ? `@${tg.username}`
+          : ""
+        : (wa?.number ?? "");
+      return panel(
+        <>
+          <p className="font-medium">
+            {isTelegram ? t("connectors.telegram") : t("connectors.whatsapp")} —{" "}
+            {st?.connected ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {st?.connected && connectedLabel && (
+            <p className="mt-1 text-xs text-[#9a9a9a]">{connectedLabel}</p>
+          )}
+          <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
+            {isTelegram ? t("connectors.telegramSteps") : t("connectors.whatsappSteps")}
+          </p>
+          {st?.configured && (
+            <>
+              <span className="mt-2 flex flex-col gap-2">
+                <input
+                  type="text"
+                  value={isTelegram ? testChatId : testPhone}
+                  onChange={(e) =>
+                    isTelegram ? setTestChatId(e.target.value) : setTestPhone(e.target.value)
+                  }
+                  placeholder={isTelegram ? t("connectors.chatId") : t("connectors.phoneNumber")}
+                  aria-label={isTelegram ? t("connectors.chatId") : t("connectors.phoneNumber")}
+                  className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                />
+                <input
+                  type="text"
+                  value={testText}
+                  onChange={(e) => setTestText(e.target.value)}
+                  placeholder={t("connectors.message")}
+                  aria-label={t("connectors.message")}
+                  className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                />
+                <span>
+                  <button
+                    type="button"
+                    onClick={() => sendTest(isTelegram ? "telegram" : "whatsapp")}
+                    className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white"
+                  >
+                    {t("connectors.testSend")}
+                  </button>
+                </span>
+              </span>
+              {testResult && <p className="mt-2 text-[#b4b4b4]">{testResult}</p>}
+            </>
+          )}
+        </>,
+      );
+    }
+
+    // webhooks
+    return panel(
+      <>
+        <p className="font-medium">{t("connectors.customWebhooks")}</p>
+        <span className="mt-2 flex flex-col gap-2">
+          <input
+            type="text"
+            value={whName}
+            onChange={(e) => setWhName(e.target.value)}
+            placeholder={t("connectors.webhookName")}
+            aria-label={t("connectors.webhookName")}
+            className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+          />
+          <input
+            type="url"
+            value={whUrl}
+            onChange={(e) => setWhUrl(e.target.value)}
+            placeholder={t("connectors.webhookUrl")}
+            aria-label={t("connectors.webhookUrl")}
+            className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+          />
+          <span>
+            <button
+              type="button"
+              onClick={addWebhook}
+              className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white"
+            >
+              {t("connectors.add")}
+            </button>
+          </span>
+        </span>
+        {webhooks.length === 0 ? (
+          <p className="mt-2 text-[#b4b4b4]">{t("connectors.noWebhooks")}</p>
+        ) : (
+          <ul className="mt-2 flex flex-col gap-2">
+            {webhooks.map((w) => (
+              <li key={w.id} className="flex items-center gap-2 text-[#b4b4b4]">
+                <span className="min-w-0 flex-1 truncate">
+                  {w.name} — <span className="text-xs">{w.url}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => testWebhook(w.url)}
+                  className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec]"
+                >
+                  {t("connectors.test")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => removeWebhook(w.id)}
+                  className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec]"
+                >
+                  {t("connectors.remove")}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {whResult && <p className="mt-2 text-[#b4b4b4]">{whResult}</p>}
+      </>,
+    );
+  };
 
   return (
     <div className="-mx-4 -my-8 min-h-[100dvh] bg-[#171717] px-4 py-6 text-[#ececec]">
@@ -236,6 +867,8 @@ export default function ConnectorsPage() {
           </p>
         )}
 
+        {renderDetail()}
+
         {visibleSections.length === 0 ? (
           <p className="py-10 text-center text-sm text-[#9a9a9a]">{t("connectors.noResults")}</p>
         ) : (
@@ -254,8 +887,14 @@ export default function ConnectorsPage() {
                     <span className="min-w-0 flex-1">
                       <span className="block text-[16px] font-medium">{item.name}</span>
                       <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">{item.desc}</span>
-                      {item.state === "connected" && gmail && (
+                      {item.state === "connected" && item.id === "google-account" && gmail && (
                         <span className="mt-0.5 block truncate text-xs text-[#9a9a9a]">{gmail.email}</span>
+                      )}
+                      {item.state === "connected" && item.id === "gmail" && gmail && (
+                        <span className="mt-0.5 block truncate text-xs text-[#9a9a9a]">{gmail.email}</span>
+                      )}
+                      {item.state === "connected" && item.id === "github" && github && (
+                        <span className="mt-0.5 block truncate text-xs text-[#9a9a9a]">{github.login}</span>
                       )}
                     </span>
                     {item.state === "connected" ? (
@@ -263,6 +902,15 @@ export default function ConnectorsPage() {
                         <span className="rounded-full bg-green-500/15 px-2.5 py-1 text-xs font-medium text-green-400">
                           ● {t("connectors.connected")}
                         </span>
+                        {item.viewDetail && (
+                          <button
+                            type="button"
+                            onClick={() => setDetail(item.viewDetail ?? null)}
+                            className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec]"
+                          >
+                            {t("connectors.view")}
+                          </button>
+                        )}
                         {item.googleAuth && (
                           <Switch
                             checked
@@ -276,13 +924,21 @@ export default function ConnectorsPage() {
                         <span className="hidden text-xs text-[#9a9a9a] sm:block">
                           {t("connectors.notConnected")}
                         </span>
-                        {item.googleAuth ? (
+                        {item.authHref ? (
                           <a
-                            href="/api/gmail/auth"
+                            href={item.authHref}
                             className="shrink-0 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
                           >
                             {t("connectors.connect")}
                           </a>
+                        ) : item.detailId ? (
+                          <button
+                            type="button"
+                            onClick={() => setDetail(item.detailId ?? null)}
+                            className="shrink-0 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                          >
+                            {t("connectors.connect")}
+                          </button>
                         ) : (
                           <Switch checked={false} onChange={() => {}} label={item.name} disabled />
                         )}
