@@ -110,6 +110,26 @@ export function isYouTubeVideoUrl(rawUrl: string): boolean {
   return extractYouTubeId(rawUrl) !== null;
 }
 
+/**
+ * Canonical dedupe key for a URL: a YouTube video collapses to its
+ * video id (so watch / shorts / youtu.be forms of the same video are
+ * one video); anything else is its lower-cased host + path + query.
+ * Used by the chat so one video never renders two preview cards even
+ * when a server preview arrives without a video id.
+ */
+export function normalizePreviewUrl(rawUrl: string): string | null {
+  const videoId = extractYouTubeId(rawUrl);
+  if (videoId) return `yt:${videoId}`;
+  let u: URL;
+  try {
+    u = new URL(rawUrl);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+  return `${u.protocol}//${host}${u.pathname.replace(/\/+$/, "") || "/"}${u.search}`;
+}
+
 const OPEN_WORDS = [
   // English
   "open", "check", "look", "visit", "read", "watch", "play", "this link", "this page",

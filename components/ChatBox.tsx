@@ -29,7 +29,7 @@ import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
 import { assistantDisplayName, greetingFor } from "@/lib/persona";
-import { extractUrls, extractYouTubeId, type PagePreview } from "@/lib/browse";
+import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, UserProfile } from "@/lib/types";
 
 const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as const;
@@ -260,29 +260,33 @@ function PagePreviewCard({
 function MessagePagePreview({
   message,
   locale,
-  previewedVideoIds,
+  allowFallback,
 }: {
   message: ChatMessage;
   locale: "hi" | "en";
-  /** Video ids the server already previewed in this chat — the
-      URL fallback must not render a second, identical card for them. */
-  previewedVideoIds?: ReadonlySet<string>;
+  /**
+   * True only when this message is the designated fallback owner for
+   * its video (computed in ChatBox: exactly ONE embed per video per
+   * chat). A message whose video the server already previewed — or
+   * that an earlier message already covers with a fallback — never
+   * renders a second, identical card.
+   */
+  allowFallback?: boolean;
 }) {
   if (message.pagePreview) {
     return <PagePreviewCard preview={message.pagePreview} locale={locale} />;
   }
-  // FIX (live failure 2026-12-10): the fallback used to render for
-  // EVERY message carrying a YouTube link — so one pasted video made
-  // TWO identical embeds: one on the user's message (URL fallback)
-  // and one on Zaara's reply (server pagePreview). Now a video the
-  // server already previewed never gets a fallback card; the fallback
-  // only covers videos with no server preview (e.g. a video link
-  // inside a research answer, or a fetch that failed on the server).
+  if (!allowFallback) return null;
+  // FIX3 (live failure 2026-12-10): the round-2 dedupe keyed ONLY on
+  // pagePreview.video.videoId, so any preview that ever arrived
+  // without a video id (or any stale client chunk without the dedupe
+  // at all) let this fallback fire a second, generic embed next to
+  // the server's titled one. The owner set in ChatBox now keys on
+  // video id AND normalised URL, and allows only the first message
+  // carrying a video to own its fallback — so this branch can never
+  // duplicate a card, whatever shape the preview arrives in.
   const urls = extractUrls(message.text ?? "");
-  const ytUrl = urls.find((u) => {
-    const id = extractYouTubeId(u);
-    return id !== null && !previewedVideoIds?.has(id);
-  });
+  const ytUrl = urls.find((u) => extractYouTubeId(u) !== null);
   if (!ytUrl) return null;
   return <PagePreviewCard url={ytUrl} locale={locale} />;
 }
@@ -1250,19 +1254,46 @@ export default function ChatBox() {
     if (!started) afterSpeech();
   }, [beginListening, inCall, locale, profile?.voiceRate, session]);
 
-  // Video ids the server already previewed in this chat — the
-  // per-message URL fallback must not render a second, identical
-  // embed for them (FIX, live failure 2026-12-10). This hook MUST
-  // sit above the early return below (rules-of-hooks).
-  const previewedVideoIds = useMemo(
-    () =>
-      new Set(
-        (session?.messages ?? [])
-          .map((m) => m.pagePreview?.video?.videoId)
-          .filter((v): v is string => Boolean(v)),
-      ),
-    [session?.messages],
-  );
+  // Which messages may show the URL-fallback preview card: exactly
+  // ONE embed per video per chat (FIX3, live failure 2026-12-10 — one
+  // bare YouTube link still rendered TWO embeds: a generic fallback
+  // card next to the server's titled one). Two passes: first collect
+  // every video the server already previewed (keyed on video id AND
+  // normalised URL, so a preview that ever lacks a video id still
+  // suppresses the fallback); then, in chat order, the FIRST message
+  // carrying each remaining video owns its fallback. The fallback
+  // still covers videos with NO server preview (a video link inside
+  // a research answer, or a server fetch failure) — just never twice.
+  // This hook MUST sit above the early return below (rules-of-hooks).
+  const fallbackOwners = useMemo(() => {
+    const seen = new Set<string>();
+    for (const m of session?.messages ?? []) {
+      const p = m.pagePreview;
+      if (!p) continue;
+      if (p.video?.videoId) seen.add(`yt:${p.video.videoId}`);
+      const norm = normalizePreviewUrl(p.url);
+      if (norm) seen.add(norm);
+    }
+    const owners = new Set<string>();
+    for (const m of session?.messages ?? []) {
+      if (m.pagePreview) continue;
+      const urls = extractUrls(m.text ?? "");
+      const ytUrl = urls.find((u) => {
+        const id = extractYouTubeId(u);
+        if (id !== null && !seen.has(`yt:${id}`)) return true;
+        const norm = normalizePreviewUrl(u);
+        return norm !== null && !seen.has(norm);
+      });
+      if (ytUrl) {
+        owners.add(m.id);
+        const id = extractYouTubeId(ytUrl);
+        if (id) seen.add(`yt:${id}`);
+        const norm = normalizePreviewUrl(ytUrl);
+        if (norm) seen.add(norm);
+      }
+    }
+    return owners;
+  }, [session?.messages]);
 
   if (!mounted || !session || !profile) return <Loading />;
 
@@ -1677,7 +1708,7 @@ export default function ChatBox() {
                 onRegenerate={regenerate}
                 onContinue={continueLastReply}
               />
-              <MessagePagePreview message={message} locale={locale} previewedVideoIds={previewedVideoIds} />
+              <MessagePagePreview message={message} locale={locale} allowFallback={fallbackOwners.has(message.id)} />
             </div>
           ))}
           {thinking && (

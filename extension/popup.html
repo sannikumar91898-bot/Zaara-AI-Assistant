@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Zaara — AI Assistant</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      width: 320px;
+      margin: 0;
+      padding: 14px;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #fff7fb;
+      color: #1f2937;
+    }
+    .head { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+    .head img { width: 36px; height: 36px; border-radius: 10px; }
+    .head h1 { font-size: 16px; margin: 0; color: #be185d; }
+    .sub { font-size: 12px; color: #6b7280; margin: 0 0 12px 0; }
+    .status {
+      font-size: 12px;
+      background: #fce7f3;
+      border: 1px solid #f9a8d4;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 12px;
+    }
+    .status b { color: #9d174d; }
+    button {
+      display: block;
+      width: 100%;
+      padding: 10px;
+      margin-bottom: 8px;
+      font-size: 14px;
+      font-weight: 600;
+      color: #fff;
+      background: #ec4899;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+    }
+    button:hover { background: #db2777; }
+    button.secondary { background: #fff; color: #be185d; border: 1px solid #f9a8d4; }
+    button.secondary:hover { background: #fce7f3; }
+    button:disabled { opacity: 0.55; cursor: default; }
+    .row { display: flex; gap: 8px; }
+    .row input {
+      flex: 1;
+      padding: 9px;
+      font-size: 13px;
+      border: 1px solid #f9a8d4;
+      border-radius: 10px;
+      outline: none;
+      min-width: 0;
+    }
+    .row button { width: auto; margin-bottom: 0; white-space: nowrap; }
+    label.set { display: flex; align-items: center; gap: 6px; font-size: 12px; color: #4b5563; margin: 10px 0 4px; }
+    #msg { font-size: 12px; min-height: 16px; color: #047857; margin-top: 8px; }
+    #msg.error { color: #b91c1c; }
+    #tabinfo {
+      display: none;
+      font-size: 12px;
+      background: #fff;
+      border: 1px solid #fbcfe8;
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-top: 8px;
+      word-break: break-word;
+    }
+    #tabinfo b { display: block; margin-bottom: 2px; }
+    .foot { font-size: 11px; color: #9ca3af; margin-top: 10px; text-align: center; }
+  </style>
+</head>
+<body>
+  <div class="head">
+    <img src="icons/icon48.png" alt="Zaara">
+    <div>
+      <h1>Zaara</h1>
+      <p class="sub">Your smart personal AI assistant</p>
+    </div>
+  </div>
+
+  <div class="status" id="status">Checking this tab…</div>
+
+  <button id="openChat">Open Zaara chat</button>
+  <button id="askTab" class="secondary">Ask Zaara about this tab</button>
+
+  <div class="row">
+    <input id="linkInput" type="text" placeholder="Paste a link to open…" aria-label="Link to open">
+    <button id="openLink" class="secondary">Open link</button>
+  </div>
+
+  <label class="set"><input type="checkbox" id="openAfterAsk" checked> Open Zaara chat after asking</label>
+
+  <div id="tabinfo"></div>
+  <div id="msg" role="status"></div>
+  <p class="foot">Zaara reads a page only when you tap a button.<br>Nothing is read silently.</p>
+
+  <script src="popup.js"></script>
+</body>
+</html>
