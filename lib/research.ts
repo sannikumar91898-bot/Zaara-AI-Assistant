@@ -9,12 +9,19 @@
  * by the search tool; when nothing is found, the answer says so
  * honestly instead of inventing a source.
  *
+ * Full Advanced build — the search chain now lives in lib/search.ts:
+ * Tavily/Serper (optional keys) → DuckDuckGo Instant Answer →
+ * DuckDuckGo Lite HTML → Wikipedia OpenSearch with clean keywords.
+ * The old single-fallback chain failed live on 2026-12-10 (monsoon
+ * question, no citations); see searchWithSources below.
+ *
  * No shell, no file writes, no payments. This file has no "@/..."
  * imports, so it can be type-checked and smoke-tested on its own.
  */
 
 import { webSearch } from "./tools";
 import type { WebSearchResult } from "./tools";
+import { searchWithRealSources, searchStatus, extractKeywords } from "./search";
 import type { DetectedLanguage, ModelCallResult, ModelMessage } from "./orchestrator";
 
 export interface ResearchSource {
@@ -140,82 +147,55 @@ export function parseSources(searchText: string, maxSources = 6): ResearchSource
 /* ------------------------------------------------------------------ */
 
 /**
- * Free Wikipedia search (no key, no signup). DuckDuckGo's Instant
- * Answer API often returns nothing for ordinary questions (e.g.
- * "monsoon kab aata hai") — that used to make research return
- * ok:false and the route silently fell through to an uncited simple
- * answer. This fallback gives real, citable URLs for those questions.
- * Returns ok:false when Wikipedia also has nothing — never invents.
- */
-async function wikipediaSearch(query: string): Promise<WebSearchResult> {
-  const clean = (query ?? "").trim().slice(0, 200);
-  if (!clean) return { ok: false, text: "wikipedia: no query given." };
-  const isDevanagari = /[\u0900-\u097F]/.test(clean);
-  const host = isDevanagari ? "hi.wikipedia.org" : "en.wikipedia.org";
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 6000);
-  try {
-    const url =
-      `https://${host}/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(clean)}` +
-      `&srlimit=3&format=json`;
-    const res = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "Zaara/1.0" },
-      signal: controller.signal,
-    });
-    if (!res.ok) return { ok: false, text: `wikipedia: search service answered ${res.status}.` };
-    const data = (await res.json()) as {
-      query?: { search?: { title?: string; snippet?: string }[] };
-    };
-    const hits = (data.query?.search ?? []).filter((h) => h.title);
-    if (hits.length === 0) return { ok: false, text: "wikipedia: no article found for this query." };
-    const lines = hits.slice(0, 3).map((h) => {
-      const title = (h.title ?? "").trim();
-      const pageUrl = `https://${host}/wiki/${encodeURIComponent(title.replace(/ /g, "_"))}`;
-      const snippet = (h.snippet ?? "").replace(/<[^>]+>/g, "").trim().slice(0, 200);
-      return `- ${title}${snippet ? `: ${snippet}` : ""} (${pageUrl})`;
-    });
-    return { ok: true, text: lines.join("\n") };
-  } catch {
-    return { ok: false, text: "wikipedia: the search service could not be reached right now." };
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
-/**
- * One search that actually yields sources: try the live web search
- * first; if it returns no usable URL, fall back to Wikipedia (and a
- * "Wikipedia" variant of the query). Returns the combined text and
- * the real sources found — never an invented URL.
+ * One search that actually yields sources — the Full Advanced
+ * citation fix (lib/search.ts). Chain, strongest first:
+ * Tavily (if TAVILY_API_KEY) → Serper (if SERPER_API_KEY) →
+ * DuckDuckGo Instant Answer → DuckDuckGo Lite HTML (real result
+ * links) → Wikipedia OpenSearch with CLEAN keywords (never the full
+ * Hinglish sentence — that returned garbage before, e.g. a singer's
+ * page for "monsoon kab aata hai").
+ *
+ * Live failure that drove this fix (2026-12-10 07:09 IST): the
+ * monsoon question got "koi bharosemand source nahi mila" because
+ * Instant Answer returned an empty abstract and Wikipedia was asked
+ * with the full sentence. Now the chain finds real URLs for it.
+ * Returns the combined text and the real sources found — never an
+ * invented URL. `searchFn` is the injected instant search (tests
+ * pass a fake; production passes webSearch).
  */
 async function searchWithSources(
   query: string,
   searchFn: (query: string) => Promise<WebSearchResult>,
 ): Promise<{ text: string; sources: ResearchSource[] }> {
-  const parts: string[] = [];
-  const sources = new Map<string, ResearchSource>();
-  const primary = await searchFn(query);
-  if (primary.ok) {
-    parts.push(primary.text.slice(0, 1500));
-    for (const s of parseSources(primary.text)) sources.set(s.url, s);
-  } else {
-    parts.push(`Search for "${query}" failed: ${primary.text.slice(0, 200)}`);
-  }
-  if (sources.size === 0) {
-    const wiki = await wikipediaSearch(query);
-    if (wiki.ok) {
-      parts.push(wiki.text.slice(0, 1500));
-      for (const s of parseSources(wiki.text)) sources.set(s.url, s);
-    }
-  }
-  if (sources.size === 0) {
-    const wikiVariant = await wikipediaSearch(`${query} Wikipedia`);
-    if (wikiVariant.ok) {
-      parts.push(wikiVariant.text.slice(0, 1500));
-      for (const s of parseSources(wikiVariant.text)) sources.set(s.url, s);
-    }
-  }
-  return { text: parts.join("\n---\n"), sources: [...sources.values()] };
+  const chain = await searchWithRealSources(query, {
+    keys: {
+      tavily: process.env.TAVILY_API_KEY,
+      serper: process.env.SERPER_API_KEY,
+    },
+    instantSearch: searchFn,
+  });
+  const sources: ResearchSource[] = chain.sources.slice(0, 6).map((s) => ({
+    title: s.title.slice(0, 120),
+    url: s.url,
+    snippet: s.snippet.slice(0, 300),
+  }));
+  // Keep the plain-text notes the judge/final prompt read, in the
+  // same shape as before (search text + parsed sources).
+  const text = chain.text || `No search source answered for "${query}".`;
+  return { text, sources };
+}
+
+/** Exposed for the summary / status page: which search sources are live. */
+export function researchSearchStatus(): string {
+  return searchStatus({
+    tavily: process.env.TAVILY_API_KEY,
+    serper: process.env.SERPER_API_KEY,
+  });
+}
+
+/** Exposed for smoke tests: what clean keywords a question becomes. */
+export function researchKeywords(query: string): string {
+  return extractKeywords(query);
 }
 
 /**

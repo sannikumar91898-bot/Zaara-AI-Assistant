@@ -85,6 +85,8 @@ export interface SendChatOptions {
   gmailConfirmedSend?: GmailPendingSend;
   /** Force the server orchestrator loop off for this turn. Omitted = auto. */
   orchestrator?: boolean;
+  /** Autonomous mode on this device (SANNI enabled it once). */
+  autonomous?: boolean;
 }
 
 export interface SendChatResult {
@@ -94,8 +96,8 @@ export interface SendChatResult {
   image?: string;
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
-  /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "simple" otherwise (when present). */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest";
+  /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "content-pack" / "analytics" / "publish" for the Full Advanced plan, "simple" otherwise (when present). */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish";
   /** Orchestrator turns used (1–10), when the loop ran. */
   turns?: number;
   /** Tool names the loop used, e.g. ["calculator"], when the loop ran. */
@@ -114,7 +116,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailConfirmedSend, orchestrator }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailConfirmedSend, orchestrator, autonomous }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -135,6 +137,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(gmailToken ? { gmailToken } : {}),
         ...(gmailConfirmedSend ? { gmailConfirmedSend } : {}),
         ...(orchestrator !== undefined ? { orchestrator } : {}),
+        ...(autonomous ? { autonomous: true } : {}),
       }),
       signal,
     });
@@ -153,7 +156,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     offline?: boolean;
     image?: string;
     pendingAction?: GmailPendingSend;
-    mode?: "simple" | "orchestrator" | "deep-research" | "digest";
+    mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish";
     turns?: number;
     toolsUsed?: string[];
     language?: string;

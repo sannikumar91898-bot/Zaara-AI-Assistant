@@ -61,8 +61,8 @@ export interface ChatApiResponse {
   model?: string;
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
-  /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer. */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks";
+  /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer, "content-pack" for a YouTube/Reels pack, "analytics" for a channel summary, "publish" for a YouTube/Instagram post attempt. */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish";
   /** Orchestrator turns used (1–10), when the loop ran. */
   turns?: number;
   /** Tool names the loop used, when the loop ran. */

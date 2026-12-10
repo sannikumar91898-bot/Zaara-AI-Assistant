@@ -14,6 +14,7 @@ import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
 import { handleNameCommand, handleRememberCommand, makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
+import { addAutonomousLog, autonomousReply, loadAutonomousSetting, parseAutonomousCommand, saveAutonomousSetting } from "@/lib/autonomous";
 import { handleFactsForMessage } from "@/lib/facts";
 import { recallFactsForPrompt } from "@/lib/db/memory";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
@@ -452,6 +453,10 @@ export default function ChatBox() {
           // a spoken "mere naye email dikhao" can actually read the inbox.
           gmailToken: loadGmailConnection()?.accessToken,
           gmailConfirmedSend: opts?.confirmedSend,
+          // Autonomous mode, enabled once by SANNI on this device
+          // (default OFF). Travels with the request so the server
+          // can gate autonomous posting by it.
+          autonomous: loadAutonomousSetting(),
         });
         const assistantMessage = makeAssistantMessage(result.reply, result.image);
         const nextMessages = [...baseMessages, assistantMessage];
@@ -589,6 +594,26 @@ export default function ChatBox() {
         if (remembered) {
           persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(remembered.reply)] });
           showSpeakingFor(remembered.reply);
+          return;
+        }
+      }
+
+      // Autonomous mode ("autonomous on karo" / "autonomous band karo")
+      // — typed chat only, never in a call. SANNI gives power ONCE;
+      // when ON, Zaara does small jobs without asking again. Default
+      // OFF; "band karo" turns it off instantly. Every change is
+      // logged on this device so SANNI can review it. No LLM call.
+      if (!callActiveRef.current) {
+        const autoCmd = parseAutonomousCommand(text);
+        if (autoCmd) {
+          const nextOn = autoCmd === "on" ? true : autoCmd === "off" ? false : loadAutonomousSetting();
+          if (autoCmd === "on" || autoCmd === "off") {
+            saveAutonomousSetting(nextOn);
+            addAutonomousLog(autoCmd === "on" ? "autonomous-on" : "autonomous-off", "SANNI ne chat se autonomous mode badla.");
+          }
+          const reply = autonomousReply(autoCmd, nextOn, locale);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
           return;
         }
       }

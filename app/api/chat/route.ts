@@ -6,6 +6,9 @@ import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestr
 import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/research";
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
 import { stockInfo } from "@/lib/tools";
+import { buildContentPack, buildChannelSummary, detectAnalyticsIntent, detectContentIntent, formatContentPack } from "@/lib/content";
+import { detectPublishIntent, instagramStatus, youtubeStatus } from "@/lib/publish";
+import { canAutonomousAction } from "@/lib/autonomous";
 import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
@@ -56,6 +59,8 @@ interface ChatRequestBody {
   orchestrator?: boolean;
   /** A send draft the user already confirmed ("haan, bhej do"). */
   gmailConfirmedSend?: GmailPendingSend;
+  /** Autonomous mode, enabled once by SANNI on his device (default OFF). */
+  autonomous?: boolean;
 }
 
 function offlineReply(locale: "hi" | "en"): string {
@@ -460,6 +465,63 @@ export async function POST(req: NextRequest) {
           : "Sorry, I couldn't make that image right now — tell me something else and I'll make that one.",
       offline: true,
     });
+  }
+
+  // Content pack (Full Advanced plan): "aaj ka YouTube pack banao" /
+  // "aaj ka Reel pack banao" — deterministic ideas, scripts, titles,
+  // captions, hashtags. No provider key needed; Zaara writes the pack,
+  // she does NOT shoot the video or post it herself.
+  if (lastUser && detectContentIntent(lastUser.content)) {
+    const pack = buildContentPack();
+    return NextResponse.json({
+      reply: formatContentPack(pack, locale),
+      offline: false,
+      model: "content-pack",
+      mode: "content-pack",
+    });
+  }
+
+  // Channel analytics (Full Advanced plan): "mere channel ka haal
+  // batao" — summary from facts SANNI told her. Live stats need an
+  // OAuth connect, so when none is known it says so honestly instead
+  // of inventing subscriber/view numbers. No key needed.
+  if (lastUser && detectAnalyticsIntent(lastUser.content)) {
+    const summary = buildChannelSummary({
+      locale,
+      memories: (body.memories ?? [])
+        .filter((m) => m?.key && m?.value)
+        .map((m) => ({ key: m.key as string, value: m.value as string })),
+    });
+    return NextResponse.json({ reply: summary, offline: false, model: "analytics", mode: "analytics" });
+  }
+
+  // Publish request (Full Advanced plan): "youtube par upload karo" /
+  // "instagram par post karo". Honest by design: with no connected
+  // account this returns a DRAFT + the connect step — NEVER a fake
+  // "posted". In autonomous mode a post is attempted ONLY when the
+  // account is connected AND autonomous posting was enabled for it
+  // AND the daily cap (3/day) is not hit; otherwise it stays a draft.
+  // (No video file reaches chat yet, so even a connected account
+  // returns an honest "no-video-file" until a file is attached.)
+  if (lastUser) {
+    const publishIntent = detectPublishIntent(lastUser.content);
+    if (publishIntent) {
+      const autonomousOn = body.autonomous === true || process.env.ZAARA_AUTONOMOUS_MODE === "on";
+      const status = publishIntent.platform === "youtube" ? youtubeStatus() : instagramStatus();
+      const gate = canAutonomousAction(
+        publishIntent.platform === "youtube" ? "youtube-upload" : "instagram-post",
+        { autonomousOn, connected: status.connected, autonomousPostingEnabled: false, todaysCount: 0 },
+      );
+      const pack = buildContentPack();
+      const first = pack.items.find((i) => (publishIntent.platform === "youtube" ? i.kind === "short" : i.kind === "reel")) ?? pack.items[0];
+      const draft = locale === "hi"
+        ? `📝 Draft taiyaar hai — ${publishIntent.platform === "youtube" ? "YouTube Short" : "Instagram Reel"}: "${first.title}"\nScript: ${first.script}\nHashtags: ${first.hashtags.join(" ")}`
+        : `📝 Draft ready — ${publishIntent.platform === "youtube" ? "YouTube Short" : "Instagram Reel"}: "${first.title}"\nScript: ${first.script}\nHashtags: ${first.hashtags.join(" ")}`;
+      const reply = gate.allowed
+        ? `${draft}\n\n${locale === "hi" ? "Video file abhi chat se nahi aayi — file do, phir upload kar dungi." : "No video file came with this chat yet — give me the file and I'll upload it."}`
+        : `${draft}\n\n${locale === "hi" ? `Post nahi hua — ${gate.reason}` : `Not posted — ${gate.reason}`}\n${status.connectStep ? `\n${status.connectStep}` : ""}`;
+      return NextResponse.json({ reply, offline: false, model: "publish", mode: "publish" });
+    }
   }
 
   // Morning Digest (Step 4 hook, text-only): "good morning" / "subah ki
