@@ -97,5 +97,5 @@ export const ELEVENLABS_CONFIG = {
   modelId: "eleven_multilingual_v2",
 } as const;
 
-export const SUPPORTED_LOCALES = ["hi", "en"] as const;
+export const SUPPORTED_LOCALES = ["hi", "en", "bn", "ta", "te", "mr", "gu", "pa"] as const;
 export const DEFAULT_LOCALE = "hi" as const;

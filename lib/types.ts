@@ -1,6 +1,7 @@
 import type { PagePreview } from "./browse";
+import type { AudienceMode } from "./audience";
 
-export type Locale = "hi" | "en";
+export type Locale = "hi" | "en" | "bn" | "ta" | "te" | "mr" | "gu" | "pa";
 
 /** Colour mode: light, dark, or follow the device (system). */
 export type ThemeMode = "light" | "dark" | "system";
@@ -43,6 +44,18 @@ export interface UserProfile {
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone: AssistantTone;
   /**
+   * Who is using Zaara — kids / student / young / professional /
+   * senior (picked in Settings, "Who is using Zaara?"). One face
+   * stays the same; only tone, words, speed and tools change.
+   * Unset = "young" (the current warm style).
+   */
+  audienceMode?: AudienceMode;
+  /**
+   * Bigger text for easy reading (Senior mode turns it on; the user
+   * can switch it off in Settings).
+   */
+  largeText?: boolean;
+  /**
    * The name this user gave her in chat ("tumhara naam Naina hai") —
    * a per-user nickname she adopts. Empty/unset means her real name,
    * "Zaara". Stored on this device only, never on the server.
@@ -67,8 +80,12 @@ export interface ChatApiResponse {
   model?: string;
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
-  /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer, "content-pack" for a YouTube/Reels pack, "analytics" for a channel summary, "publish" for a YouTube/Instagram post attempt, "connect-guide" for a how-to-connect answer from lib/connect-guides.ts, "browse" for an opened link. */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish" | "code" | "connect-guide" | "browse";
+  /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer, "content-pack" for a YouTube/Reels pack, "analytics" for a channel summary, "publish" for a YouTube/Instagram post attempt, "connect-guide" for a how-to-connect answer from lib/connect-guides.ts, "browse" for an opened link, "workers" for a multi-worker fan-out, "schedule" for a saved daily schedule. */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish" | "code" | "connect-guide" | "browse" | "workers" | "schedule";
+  /** A daily schedule the server detected ("roz subah 8 baje...") — the client saves it on the device. */
+  schedule?: { id: string; topic: string; action: string; time: string; frequency: "daily"; createdAt: string };
+  /** Worker jobs from a fan-out reply (id/type/title/status/progress). */
+  jobs?: { id: string; type: string; title: string; status: string; progress: number }[];
   /** Real page preview from open_page — the chat UI renders it as a preview card. */
   pagePreview?: PagePreview;
   /** True when a "Continue" button can fetch the rest of this reply. */

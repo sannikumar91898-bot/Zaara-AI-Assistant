@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/types";
 /**
  * Zaara content engine — Full Advanced build.
  *
@@ -151,7 +152,7 @@ export function buildContentPack(date = new Date()): ContentPack {
 }
 
 /** Format one pack as a chat reply (Hindi default, English when asked). */
-export function formatContentPack(pack: ContentPack, locale: "hi" | "en"): string {
+export function formatContentPack(pack: ContentPack, locale: Locale): string {
   const lines: string[] = [];
   lines.push(
     locale === "hi"
@@ -214,7 +215,7 @@ export function detectAnalyticsIntent(text: string): boolean {
 /* ------------------------------------------------------------------ */
 
 export interface ChannelSummaryInput {
-  locale: "hi" | "en";
+  locale: Locale;
   /** Facts the user told Zaara (channel stats, if any). */
   memories?: { key: string; value: string }[];
 }

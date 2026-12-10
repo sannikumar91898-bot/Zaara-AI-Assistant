@@ -52,6 +52,17 @@ export interface PagePreview {
   links?: PageLink[];
   /** YouTube video info, only for YouTube video URLs. */
   video?: PageVideo;
+  /** og:image, when the page has one — the rich card / reader hero. */
+  image?: string;
+  /** h1/h2 headings, up to 8 — the reader view's outline. */
+  headings?: string[];
+  /**
+   * Whether the page MAY be shown in an iframe on Zaara's origin
+   * (false when X-Frame-Options DENY/SAMEORIGIN or a CSP
+   * frame-ancestors rule blocks it — e.g. Instagram, Google). The
+   * Browser view uses this to pick live iframe vs reader view.
+   */
+  frameable?: boolean;
 }
 
 export type BrowseResult =
@@ -308,11 +319,27 @@ function metaContent(html: string, attr: string, value: string): string {
 /* The fetch itself                                                    */
 /* ------------------------------------------------------------------ */
 
+/** Whether a page allows itself to be framed on another origin. */
+export function isFrameable(headers: Headers): boolean {
+  const xfo = (headers.get("x-frame-options") ?? "").toLowerCase().trim();
+  if (xfo === "deny" || xfo === "sameorigin") return false;
+  const csp = (headers.get("content-security-policy") ?? "").toLowerCase();
+  const fa = csp.match(/frame-ancestors\s+([^;]+)/);
+  if (fa) {
+    const rule = fa[1];
+    if (/\bnone\b/.test(rule)) return false;
+    if (/\*'self'\*/.test(rule) || /'self'/.test(rule)) return false;
+    // "*" or "https:" (or an explicit list containing them) allows framing.
+    if (!/\*/.test(rule) && !/https:/.test(rule)) return false;
+  }
+  return true;
+}
+
 /** Fetch a URL's body with an 8s timeout and a ~500KB cap. */
 async function fetchCapped(
   url: string,
   accept: string,
-): Promise<{ ok: true; text: string; finalUrl: string; contentType: string } | { ok: false; error: string }> {
+): Promise<{ ok: true; text: string; finalUrl: string; contentType: string; frameable: boolean } | { ok: false; error: string }> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
@@ -330,13 +357,14 @@ async function fetchCapped(
       return { ok: false, error: `page answered ${res.status}` };
     }
     const contentType = res.headers.get("content-type") ?? "";
+    const frameable = isFrameable(res.headers);
     const length = Number(res.headers.get("content-length") ?? "0");
     if (Number.isFinite(length) && length > MAX_BODY_BYTES) {
       return { ok: false, error: "page is too big to read (over ~500KB)" };
     }
     if (!res.body) {
       const text = await res.text();
-      return { ok: true, text: text.slice(0, MAX_BODY_BYTES), finalUrl: res.url || url, contentType };
+      return { ok: true, text: text.slice(0, MAX_BODY_BYTES), finalUrl: res.url || url, contentType, frameable };
     }
     // Stream with a hard cap — stop reading (and cancel) past ~500KB.
     const reader = res.body.getReader();
@@ -360,7 +388,7 @@ async function fetchCapped(
       buf.set(c, offset);
       offset += c.length;
     }
-    return { ok: true, text: new TextDecoder("utf-8").decode(buf), finalUrl: res.url || url, contentType };
+    return { ok: true, text: new TextDecoder("utf-8").decode(buf), finalUrl: res.url || url, contentType, frameable };
   } catch (err) {
     const name = (err as { name?: string } | null)?.name;
     if (name === "AbortError") return { ok: false, error: "page took too long to load (8s timeout)" };
@@ -425,6 +453,10 @@ export async function fetchPage(rawUrl: string): Promise<BrowseResult> {
           url: clean,
           title: oembed.title,
           video: { videoId, title: oembed.title, author: oembed.author, thumbnail: oembed.thumbnail },
+          image: oembed.thumbnail,
+          // YouTube videos play in the nocookie embed player — the
+          // Browser view uses the player, not a raw iframe.
+          frameable: true,
         },
       };
     }
@@ -449,6 +481,25 @@ export async function fetchPage(rawUrl: string): Promise<BrowseResult> {
     metaContent(html, "name", "description") ||
     metaContent(html, "property", "og:description") ||
     undefined;
+  const ogImageRaw = metaContent(html, "property", "og:image") || undefined;
+  const image = ogImageRaw
+    ? (() => {
+        try {
+          return new URL(ogImageRaw, fetched.finalUrl).toString();
+        } catch {
+          return undefined;
+        }
+      })()
+    : undefined;
+
+  // Headings (h1/h2) — the reader view's outline.
+  const headings: string[] = [];
+  const headingRe = /<h[12][^>]*>([\s\S]{1,200}?)<\/h[12]>/gi;
+  let hm: RegExpExecArray | null;
+  while (headings.length < 8 && (hm = headingRe.exec(html)) !== null) {
+    const h = htmlToText(hm[1] ?? "").slice(0, 120);
+    if (h && !headings.includes(h)) headings.push(h);
+  }
 
   // Links first (from the raw HTML, before tags are stripped).
   const links: PageLink[] = [];
@@ -484,6 +535,9 @@ export async function fetchPage(rawUrl: string): Promise<BrowseResult> {
       ...(description ? { description } : {}),
       ...(text ? { text } : {}),
       ...(links.length ? { links } : {}),
+      ...(image ? { image } : {}),
+      ...(headings.length ? { headings } : {}),
+      frameable: fetched.frameable,
     },
   };
 }

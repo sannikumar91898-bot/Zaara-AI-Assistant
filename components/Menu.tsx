@@ -6,6 +6,8 @@ import { useLanguage } from "@/lib/i18n";
 const LINKS = [
   { href: "/", key: "nav.home" },
   { href: "/chat", key: "nav.chat" },
+  { href: "/browser", key: "nav.browser" },
+  { href: "/workers", key: "nav.workers" },
   { href: "/about", key: "nav.about" },
   { href: "/help", key: "nav.help" },
   { href: "/profile", key: "nav.profile" },

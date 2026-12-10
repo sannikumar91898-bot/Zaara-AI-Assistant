@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/types";
 /**
  * Zaara Code Assistant — Step 8 (OpenJarvis native_openhands / CodeAct
  * pattern, re-implemented in TypeScript, OWNER-ONLY, sandboxed).
@@ -130,7 +131,7 @@ export function checkCodeSafety(code: string): { safe: boolean; reason?: string 
   return { safe: true };
 }
 
-export function unsafeCodeReply(locale: "hi" | "en", reason: string): string {
+export function unsafeCodeReply(locale: Locale, reason: string): string {
   return locale === "hi"
     ? `Ye code main nahi chala sakti — isme ${reason} wali cheez hai, jo mere sandbox me mana hai. Main tumhare file, password ya paise ko khatre me nahi daal sakti. Batao, iska safe wala version likh dun?`
     : `I can't run this code — it involves ${reason}, which is not allowed in my sandbox. I won't risk your files, passwords or money. Shall I write a safe version of it instead?`;
@@ -351,7 +352,7 @@ export function runSafeSnippet(code: string, language: string): RunResult {
 /* Static explain — works with NO provider key (no LLM call)           */
 /* ------------------------------------------------------------------ */
 
-export function staticExplain(code: string, language: string, locale: "hi" | "en"): string {
+export function staticExplain(code: string, language: string, locale: Locale): string {
   const lines = code.split("\n").filter((l) => l.trim());
   const funcs = [...code.matchAll(/(?:def|function|const\s+\w+\s*=|let\s+\w+\s*=|public\s+\w+\s+)\s*([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
   const prints = (code.match(/print\(|console\.log\(/g) ?? []).length;
@@ -419,7 +420,7 @@ export function templateFor(task: string, language: string): { title: string; co
 }
 
 /** System-prompt line for the model when it writes code. */
-export function codeSystemInstruction(language: string, kind: string, locale: "hi" | "en"): string {
+export function codeSystemInstruction(language: string, kind: string, locale: Locale): string {
   const explainLang = locale === "hi" ? "Hindi (user ki bhasha me)" : "English";
   return (
     `You are also Zaara's code assistant. Task type: ${kind}, language: ${language}. ` +

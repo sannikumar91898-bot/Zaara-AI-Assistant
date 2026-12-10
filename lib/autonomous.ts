@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/types";
 /**
  * Zaara Autonomous Mode — Full Advanced build.
  *
@@ -170,7 +171,7 @@ export function saveAutonomousSetting(on: boolean): void {
   }
 }
 
-export function autonomousReply(cmd: "on" | "off" | "status", on: boolean, locale: "hi" | "en"): string {
+export function autonomousReply(cmd: "on" | "off" | "status", on: boolean, locale: Locale): string {
   if (cmd === "on") {
     return locale === "hi"
       ? "Autonomous mode ON kar diya! ✅ Ab main chhote kaam — research, content pack, yaad rakhna, digest — bina baar-baar poochhe khud karungi. Par yaad rakhna: paisa kharch, account delete, password, trading aur voice cloning — ye kabhi nahi karungi, aur YouTube/Instagram par post tabhi karungi jab tumne account connect karke autonomous posting on kiya ho. Band karna ho to bas 'autonomous band karo' keh do."
@@ -229,7 +230,7 @@ export function addAutonomousLog(action: string, detail: string): AutonomousLogE
 }
 
 /** One-line summary of the boundaries, for the chat reply / summary file. */
-export function autonomousBoundariesText(locale: "hi" | "en"): string {
+export function autonomousBoundariesText(locale: Locale): string {
   const head =
     locale === "hi"
       ? "Autonomous mode ki pakki seemayein (hamesha ON):"

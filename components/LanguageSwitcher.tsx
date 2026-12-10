@@ -27,7 +27,7 @@ export default function LanguageSwitcher({ compact = false }: { compact?: boolea
                 : "text-zaara-700 hover:bg-zaara-50"
             }`}
           >
-            {compact ? option.code.toUpperCase() : t(option.labelKey)}
+            {compact ? option.code.toUpperCase() : option.label}
           </button>
         );
       })}

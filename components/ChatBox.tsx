@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
@@ -16,10 +17,12 @@ import Loading from "@/components/Loading";
 import { handleNameCommand, handleRememberCommand, makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
 import { addAutonomousLog, autonomousReply, loadAutonomousSetting, parseAutonomousCommand, saveAutonomousSetting } from "@/lib/autonomous";
 import { handleFactsForMessage } from "@/lib/facts";
-import { recallFactsForPrompt } from "@/lib/db/memory";
+import { recallFactsForPrompt, saveFact } from "@/lib/db/memory";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
-import { loadActiveSession, loadProfile, saveActiveSessionId } from "@/lib/memory";
+import { loadActiveSession, loadProfile, saveActiveSessionId, saveProfile } from "@/lib/memory";
 import { loadGmailConnection } from "@/lib/gmail";
+import { addSchedule, dueSchedules, loadSchedules, markScheduleRun, saveSchedules, saveStoredJobs, type WorkerJob } from "@/lib/workers";
+import { examplesForMode, looksLikeChildMessage, normalizeAudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
@@ -30,9 +33,7 @@ import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
 import { assistantDisplayName, greetingFor } from "@/lib/persona";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
-import type { AssistantTone, AvatarState, ChatMessage, ChatSession, UserProfile } from "@/lib/types";
-
-const EXAMPLE_KEYS = ["chat.example1", "chat.example2", "chat.example3"] as const;
+import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
 type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | "info" | null;
 
@@ -133,14 +134,14 @@ function TopMenuLink({
 /* ------------------------------------------------------------------ */
 
 /**
- * What Zaara's browser power looks like in chat. A plain website can
- * never take control of the user's browser or see their tabs — so
- * this card shows what the server really read from the link (title,
- * summary, thumbnail) and offers two honest actions:
- * - "Browser me kholo" opens the URL in the USER's own browser, in a
- *   new tab (window.open — Zaara never controls it).
- * - For a YouTube video, an embedded youtube-nocookie player plays
- *   it right inside Zaara, full-screen allowed.
+ * What Zaara's browser power looks like in chat — a RICH preview card
+ * (big-platform standard, Zaara's own pink identity, no one else's
+ * branding): large thumbnail, favicon + domain, bold title, 2-line
+ * description, clean borders/shadows. Tap the card to open the full
+ * Zaara Browser view (/browser); "Browser me kholo" opens the URL in
+ * the USER's own browser in a new tab (window.open — Zaara never
+ * controls it). For a YouTube video, an embedded youtube-nocookie
+ * player plays it right inside Zaara, full-screen allowed.
  * When the message only carries a pasted YouTube link (no server
  * preview yet), the card still shows the player + open button — the
  * player itself shows YouTube's own title/thumbnail.
@@ -152,9 +153,12 @@ function PagePreviewCard({
 }: {
   preview?: PagePreview;
   url?: string;
-  locale: "hi" | "en";
+  locale: Locale;
 }) {
+  const router = useRouter();
   const openUrl = preview?.url ?? url;
+  // Hindi-family locales (hi/mr) get the Hindi card copy; the rest get English.
+  const hi = locale === "hi" || locale === "mr";
   // Hooks must run before any early return (rules-of-hooks).
   const [playVideo, setPlayVideo] = useState(false);
   // A thumbnail that failed to load must never leave a black box —
@@ -165,12 +169,13 @@ function PagePreviewCard({
   const title = preview?.video?.title ?? preview?.title ?? (videoId ? "YouTube video" : openUrl);
   const summary = preview?.description ?? preview?.text?.slice(0, 220);
   // Thumbnail first: the real YouTube thumbnail (oEmbed, or the
-  // standard i.ytimg.com URL for the video id) is always shown, so
-  // the card never looks like a black box while the player loads.
-  // The iframe only mounts after the user taps play.
+  // standard i.ytimg.com URL for the video id) or the page's og:image
+  // is always shown, so the card never looks like a black box while
+  // the player loads. The iframe only mounts after the user taps play.
   const thumbnail = thumbFailed
     ? undefined
     : (preview?.video?.thumbnail ??
+      preview?.image ??
       (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : undefined));
   const host = (() => {
     try {
@@ -179,9 +184,11 @@ function PagePreviewCard({
       return openUrl;
     }
   })();
+  const favicon = host ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32` : undefined;
+  const openInBrowser = () => router.push(`/browser?url=${encodeURIComponent(openUrl)}`);
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-white/10 bg-[#1e1e1e]">
+    <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#1e1e1e] shadow-lift">
       {videoId ? (
         playVideo ? (
           <div className="aspect-video w-full bg-black">
@@ -199,7 +206,7 @@ function PagePreviewCard({
           <button
             type="button"
             onClick={() => setPlayVideo(true)}
-            aria-label={locale === "hi" ? `Video chalao: ${title}` : `Play video: ${title}`}
+            aria-label={hi ? `Video chalao: ${title}` : `Play video: ${title}`}
             className="relative block aspect-video w-full overflow-hidden bg-black"
           >
             {thumbnail ? (
@@ -209,7 +216,7 @@ function PagePreviewCard({
               <span className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#3a0d0d] via-[#1e1e1e] to-black px-6 text-center">
                 <span className="text-sm font-medium leading-snug text-[#ececec]">{title}</span>
                 <span className="text-xs text-[#b4b4b4]">
-                  {locale === "hi" ? "Video chalane ke liye tap karo" : "Tap to play the video"}
+                  {hi ? "Video chalane ke liye tap karo" : "Tap to play the video"}
                 </span>
               </span>
             )}
@@ -221,36 +228,54 @@ function PagePreviewCard({
           </button>
         )
       ) : thumbnail ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={thumbnail} alt="" onError={() => setThumbFailed(true)} className="aspect-video w-full object-cover" />
+        <button type="button" onClick={openInBrowser} aria-label={title} className="block w-full">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={thumbnail} alt="" onError={() => setThumbFailed(true)} className="aspect-[16/9] w-full object-cover" />
+        </button>
       ) : null}
-      <div className="p-3">
-        <p className="text-sm font-medium leading-snug text-[#ececec]">{title}</p>
-        {summary && <p className="mt-1 line-clamp-3 text-xs leading-relaxed text-[#b4b4b4]">{summary}</p>}
-        <p className="mt-1 truncate text-xs text-[#8a8a8a]">{host}</p>
+      <div className="p-4">
+        <button type="button" onClick={openInBrowser} className="block w-full text-left">
+          <span className="mb-1.5 flex items-center gap-1.5">
+            {favicon && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={favicon} alt="" className="h-4 w-4 shrink-0 rounded-sm" onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
+            )}
+            <span className="truncate text-xs font-medium text-[#9a9a9a]">{host}</span>
+          </span>
+          <span className="block text-[16px] font-semibold leading-snug text-[#ececec]">{title}</span>
+          {summary && <span className="mt-1.5 block line-clamp-2 text-sm leading-relaxed text-[#b4b4b4]">{summary}</span>}
+        </button>
         {preview?.links?.length ? (
-          <ul className="mt-2 space-y-1">
+          <ul className="mt-3 space-y-1.5 border-t border-white/10 pt-3">
             {preview.links.slice(0, 3).map((l) => (
               <li key={l.href} className="truncate text-xs">
-                <a
-                  href={l.href}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-sky-300 underline hover:text-sky-200"
+                <button
+                  type="button"
+                  onClick={() => router.push(`/browser?url=${encodeURIComponent(l.href)}`)}
+                  className="truncate text-left text-sky-300 hover:text-sky-200"
                 >
                   {l.title}
-                </a>
+                </button>
               </li>
             ))}
           </ul>
         ) : null}
-        <button
-          type="button"
-          onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}
-          className="mt-3 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
-        >
-          {locale === "hi" ? "🌐 Browser me kholo" : "🌐 Open in browser"}
-        </button>
+        <div className="mt-3.5 flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={openInBrowser}
+            className="rounded-full bg-[#7448a6] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
+          >
+            {hi ? "🌐 Zaara Browser me kholo" : "🌐 Open in Zaara Browser"}
+          </button>
+          <button
+            type="button"
+            onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}
+            className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+          >
+            {hi ? "Browser me kholo ↗" : "Open in browser ↗"}
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -263,7 +288,7 @@ function MessagePagePreview({
   allowFallback,
 }: {
   message: ChatMessage;
-  locale: "hi" | "en";
+  locale: Locale;
   /**
    * True only when this message is the designated fallback owner for
    * its video (computed in ChatBox: exactly ONE embed per video per
@@ -326,6 +351,13 @@ export default function ChatBox() {
   // ("Bhej dun?") — nothing is sent until they say yes (voice) or tap
   // "Bhej do". Reading the inbox needs no confirmation.
   const [pendingGmailSend, setPendingGmailSend] = useState<GmailPendingSend | null>(null);
+  // Kids-mode suggestion — shown once when a message looks like it
+  // comes from a child. It only SUGGESTS; it never switches the mode
+  // by itself.
+  const [kidsSuggestion, setKidsSuggestion] = useState(false);
+  // Due-schedules check runs once per mount (StrictMode double-mount
+  // safe: the ref + markScheduleRun-before-trigger guard it).
+  const schedulesCheckedRef = useRef(false);
   // Call mode: a continuous voice conversation — listen, send the
   // transcript through the same send() path, speak the reply aloud,
   // then listen again until the user ends the call.
@@ -407,6 +439,66 @@ export default function ChatBox() {
       cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
       cameraStreamRef.current = null;
     };
+  }, []);
+
+  // Due schedules — "roz subah 8 baje mujhe X ki khabar do". Runs when
+  // the app opens after the scheduled time (no server cron in V1, so
+  // the app opening IS the trigger). Each due schedule is marked as
+  // run BEFORE triggering, so a reload/double-mount never runs it
+  // twice. The worker runs on the server; its result arrives as a
+  // chat message and is saved to local memory as a fact.
+  useEffect(() => {
+    if (schedulesCheckedRef.current) return;
+    schedulesCheckedRef.current = true;
+    const due = dueSchedules();
+    if (due.length === 0) return;
+    const today = new Date().toISOString().slice(0, 10);
+    void (async () => {
+      for (const sch of due) {
+        markScheduleRun(sch.id, today);
+        try {
+          const type = sch.action === "research" ? "research" : sch.action === "monitor" ? "monitor" : sch.action === "content" ? "content" : "digest";
+          const res = await fetch("/api/workers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ type, input: sch.topic, locale }),
+          });
+          if (!res.ok) continue;
+          const data = (await res.json()) as { job?: { id: string } };
+          const jobId = data.job?.id;
+          if (!jobId) continue;
+          // Poll until the worker finishes (max ~60s).
+          let job: WorkerJob | null = null;
+          for (let i = 0; i < 30; i++) {
+            await new Promise((r) => setTimeout(r, 2000));
+            const poll = await fetch(`/api/workers?id=${encodeURIComponent(jobId)}`);
+            if (!poll.ok) break;
+            const pj = (await poll.json()) as { job?: WorkerJob };
+            if (!pj.job) break;
+            job = pj.job;
+            if (job.status === "done" || job.status === "failed" || job.status === "cancelled") break;
+          }
+          if (!job) continue;
+          saveStoredJobs([job]);
+          const text =
+            job.status === "done" && job.result
+              ? `⏰ Schedule (${sch.time}): "${sch.topic}"\n${job.result}`
+              : `⏰ Schedule (${sch.time}): "${sch.topic}" — abhi nahi ho paya (${job.error ?? job.status}). Agli baar phir koshish karungi.`;
+          setSession((prev) => {
+            if (!prev) return prev;
+            const next = { ...prev, messages: [...prev.messages, makeAssistantMessage(text)] };
+            upsertSession(next);
+            return next;
+          });
+          if (job.status === "done" && job.result) {
+            saveFact(`schedule: ${sch.topic.slice(0, 60)}`, job.result.slice(0, 300));
+          }
+        } catch {
+          // A failed schedule run must never break the chat opening.
+        }
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -616,12 +708,31 @@ export default function ChatBox() {
           // The user's own Gmail token travels with the chat request, so
           // a spoken "mere naye email dikhao" can actually read the inbox.
           gmailToken: loadGmailConnection()?.accessToken,
+          gmailScopes: loadGmailConnection()?.scopes,
           gmailConfirmedSend: opts?.confirmedSend,
           // Autonomous mode, enabled once by SANNI on this device
           // (default OFF). Travels with the request so the server
           // can gate autonomous posting by it.
           autonomous: loadAutonomousSetting(),
+          // Who is using Zaara — kids / student / young / professional /
+          // senior. Kids mode swaps the whole server persona to the
+          // kids-safe one and drops memories from the prompt.
+          audienceMode: normalizeAudienceMode(profile?.audienceMode),
         });
+        // A daily schedule the server detected ("roz subah 8 baje...") —
+        // save it on THIS device (localStorage). The server only
+        // detected it; it never writes to the device itself.
+        if (result.schedule) {
+          const existing = loadSchedules();
+          if (!existing.some((s) => s.id === result.schedule!.id)) {
+            saveSchedules([...existing, result.schedule]);
+          }
+        }
+        // Worker jobs from a fan-out reply — keep their last-known
+        // status on this device so the Workers page shows them.
+        if (result.jobs?.length) {
+          saveStoredJobs(result.jobs as WorkerJob[]);
+        }
         const assistantMessage = makeAssistantMessage(result.reply, result.image, result.truncated === true, result.pagePreview);
         const nextMessages = [...baseMessages, assistantMessage];
         persist({
@@ -780,6 +891,13 @@ export default function ChatBox() {
           showSpeakingFor(reply);
           return;
         }
+      }
+
+      // A message that looks like it comes from a child — SUGGEST Kids
+      // mode once (a banner above the composer). Never switches the
+      // mode by itself; the user (or parent) taps to switch.
+      if (normalizeAudienceMode(loadProfile().audienceMode) !== "kids" && looksLikeChildMessage(text)) {
+        setKidsSuggestion(true);
       }
 
       // Remember what matters: routines, plans, preferences — saved on
@@ -1322,7 +1440,7 @@ export default function ChatBox() {
     : t("common.tagline");
 
   return (
-    <div className="-mx-4 -my-8 flex min-h-[100dvh] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]">
+    <div className={`-mx-4 -my-8 flex min-h-[100dvh] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]${profile?.largeText ? " zaara-large-text" : ""}`}>
       {/* Mood scene — fills the whole screen behind the chat, including
           the empty sides on wide screens. CSS only, fully automatic. */}
       <MoodScene mood={scene} state={avatarState} fixed />
@@ -1674,19 +1792,22 @@ export default function ChatBox() {
           <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{zaaraText(t("chat.emptyText"))}</p>
           <p className="mt-6 text-sm font-medium text-[#ececec]">{t("chat.exampleTitle")}</p>
           <div className="mt-2 flex w-full max-w-md flex-wrap items-center justify-center gap-2">
-            {EXAMPLE_KEYS.map((key) => (
+            {examplesForMode(
+              normalizeAudienceMode(profile?.audienceMode),
+              locale === "hi" || locale === "mr" ? "hi" : "en",
+            ).map((text) => (
               <button
-                key={key}
+                key={text}
                 type="button"
                 onClick={() => {
                   // Like ChatGPT, a suggestion only fills the composer —
                   // it is sent only when the user taps send.
-                  setInput(t(key));
+                  setInput(text);
                   inputRef.current?.focus();
                 }}
                 className="rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
               >
-                {t(key)}
+                {text}
               </button>
             ))}
           </div>
@@ -1712,16 +1833,25 @@ export default function ChatBox() {
             </div>
           ))}
           {thinking && (
-            <div className="flex items-center gap-1.5 py-1" role="status">
+            <div className="flex items-center gap-3 py-1" role="status">
               <span className="sr-only">{zaaraText(t("chat.thinking"))}</span>
-              {[0, 1, 2].map((i) => (
-                <span
-                  key={i}
-                  aria-hidden
-                  className="typing-dot h-2 w-2 rounded-full bg-[#b4b4b4]"
-                  style={{ animationDelay: `${i * 0.2}s` }}
-                />
-              ))}
+              <Image
+                src="/avatar/zaara-face.webp"
+                alt=""
+                width={36}
+                height={36}
+                className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-pink-400/70"
+              />
+              <span className="flex items-center gap-1.5">
+                {[0, 1, 2].map((i) => (
+                  <span
+                    key={i}
+                    aria-hidden
+                    className="typing-dot h-2 w-2 rounded-full bg-pink-400"
+                    style={{ animationDelay: `${i * 0.2}s` }}
+                  />
+                ))}
+              </span>
             </div>
           )}
           <div ref={bottomRef} />
@@ -1780,6 +1910,38 @@ export default function ChatBox() {
             </div>
           )}
 
+          {/* Kids-mode suggestion — only a suggestion, never auto-switch. */}
+          {kidsSuggestion && (
+            <div className="mb-2 flex items-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2">
+              <span aria-hidden className="text-lg">🧒</span>
+              <span className="min-w-0 flex-1 text-sm text-[#ececec]">
+                {locale === "hi"
+                  ? "Lagta hai ek bachcha baat kar raha hai — Kids mode on karun? Usme simple, safe aur mazedaar jawab milenge."
+                  : "This looks like a child chatting — switch to Kids mode? It gives simple, safe, fun answers."}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = { ...loadProfile(), audienceMode: "kids" as const, largeText: false };
+                  saveProfile(next);
+                  setProfile(next);
+                  setKidsSuggestion(false);
+                }}
+                className="shrink-0 rounded-full bg-[#3a83f7] px-3 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+              >
+                {locale === "hi" ? "Kids mode on karo" : "Turn on Kids mode"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setKidsSuggestion(false)}
+                aria-label={t("common.cancel")}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           {(pendingImage || pendingFile) && (
             <div className="mb-2 flex items-center gap-2 rounded-2xl border border-white/10 bg-[#2f2f2f] px-3 py-2">
               {pendingImage ? (
@@ -1833,7 +1995,7 @@ export default function ChatBox() {
           />
 
           <form
-            className={`flex items-center gap-1 bg-[#2f2f2f] px-2 py-2 focus-within:ring-1 focus-within:ring-white/20 ${
+            className={`flex items-center gap-1 bg-[#2f2f2f] px-2 py-2 shadow-lift focus-within:ring-1 focus-within:ring-pink-400/60 ${
               input.includes("\n") ? "rounded-[28px]" : "rounded-full"
             }`}
             onSubmit={(e) => {

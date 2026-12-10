@@ -142,7 +142,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
           </div>
         )}
         {message.text && (
-          <div className="max-w-[85%] rounded-3xl bg-[#2f2f2f] px-4 py-3 text-white sm:max-w-[75%]">
+          <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-[#4a2b3d] px-4 py-3 text-white ring-1 ring-pink-300/20 sm:max-w-[75%]">
             <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
           </div>
         )}
@@ -165,7 +165,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
         alt=""
         width={36}
         height={36}
-        className="mt-0.5 h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-sky-300/80"
+        className="mt-0.5 h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-pink-400/70"
       />
       <div className="min-w-0 flex-1">
         <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ececec]">{message.text}</p>

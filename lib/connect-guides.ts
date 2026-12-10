@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/types";
 /**
  * Connect guides — Zaara herself explains how to connect things.
  *
@@ -126,7 +127,7 @@ function joinGuide(
   titleEn: string,
   stepsHi: string[],
   stepsEn: string[],
-  locale: "hi" | "en",
+  locale: Locale,
 ): string {
   if (locale === "hi") {
     return `${titleHi}\n\n${stepsHi.join("\n")}\n\n${NEVER_SHARE_HI}`;
@@ -135,7 +136,7 @@ function joinGuide(
 }
 
 /** Full guide text for one connector, in the user's language. */
-export function formatConnectGuide(kind: ConnectGuideKind, locale: "hi" | "en"): string {
+export function formatConnectGuide(kind: ConnectGuideKind, locale: Locale): string {
   switch (kind) {
     case "google":
       return joinGuide(

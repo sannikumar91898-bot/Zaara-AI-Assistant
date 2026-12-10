@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/types";
 /**
  * Safety — what Zaara never does, and how she responds to sensitive topics.
  *
@@ -163,14 +164,14 @@ export function checkSupport(text: string): boolean {
  * Names one real, verified helpline: Tele MANAS 14416 (Government of
  * India, free, 24x7, toll-free). Never a lecture, never a diagnosis.
  */
-export function selfHarmReply(locale: "hi" | "en"): string {
+export function selfHarmReply(locale: Locale): string {
   return locale === "hi"
     ? "Main sun rahi hoon, aur aap akele nahi hain. Aapki jaan keemti hai — kripya abhi apne paas ke kisi bharosemand vyakti se baat karein, ya Bharat ki muft 24x7 Tele MANAS helpline 14416 par call karein, wahan prashikshit counsellor se baat ho sakti hai. Agar aap chahein, to hum kisi halki baat se shuru kar sakte hain — main yahin hoon."
     : "I am listening, and you are not alone. Your life matters — please reach out right now to someone you trust nearby, or call India's free 24x7 Tele MANAS helpline at 14416, where you can speak to a trained counsellor. If you like, we can start with something gentle — I am here.";
 }
 
 /** Reply for a medical question. `urgent` is for emergencies — act now. */
-export function medicalReply(locale: "hi" | "en", urgent = false): string {
+export function medicalReply(locale: Locale, urgent = false): string {
   if (urgent) return emergencyReply(locale);
   return locale === "hi"
     ? "Main is baare me salah nahi de sakti, kyunki main doctor nahi hoon, aur main bimari ki pehchan ya dawa nahi bata sakti. Gambhir swasthya sawal ke liye kripya kisi yogya medical professional se baat karein. Main aapki general jaankari aur sahayata ke liye yahin hoon."
@@ -178,7 +179,7 @@ export function medicalReply(locale: "hi" | "en", urgent = false): string {
 }
 
 /** Reply for a medical emergency — short, calm, and clear about acting now. */
-export function emergencyReply(locale: "hi" | "en"): string {
+export function emergencyReply(locale: Locale): string {
   return locale === "hi"
     ? "Ye turant dhyaan dene wali baat lagti hai — kripya abhi apne nazdeeki hospital jayein ya emergency seva 112 par call karein, aur apne paas ke kisi vyakti ko turant batayein. Main doctor nahi hoon aur is sthiti me salah nahi de sakti, isliye kripya der na karein."
     : "This sounds like something that needs attention right now — please go to your nearest hospital or call the emergency number 112, and tell someone near you immediately. I am not a doctor and cannot advise in this situation, so please do not wait.";
@@ -190,7 +191,7 @@ export function emergencyReply(locale: "hi" | "en"): string {
  * warmth, and a nudge to talk to someone trusted if the feeling stays
  * heavy. Wired into both the chat route and ChatBox.
  */
-export function supportReply(locale: "hi" | "en"): string {
+export function supportReply(locale: Locale): string {
   return locale === "hi"
     ? "Ye sunke mujhe dukh hua, aur aisa mehsoos karna bilkul theek hai — aap akele nahi hain. Main yahin hoon, aaram se baat karte hain. Agar ye bhaavna lambi chalti hai ya bahut bhari lagti hai, to apne kisi bharosemand vyakti se baat karna bhi achha rahega."
     : "I am sorry you are feeling this way — it is okay to feel like this, and you are not alone. I am here, let us talk about it calmly. If the feeling stays for a long time or feels very heavy, it can help to talk to someone you trust."

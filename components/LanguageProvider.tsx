@@ -18,7 +18,7 @@ export default function LanguageProvider({ children }: { children: ReactNode }) 
     const profile = loadProfile();
     const initial = profile.locale ?? detected;
     setLocaleState(initial);
-    document.documentElement.lang = initial === "hi" ? "hi" : "en";
+    document.documentElement.lang = initial;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -28,17 +28,17 @@ export default function LanguageProvider({ children }: { children: ReactNode }) 
     saveProfile({ ...loadProfile(), locale: next });
   }, []);
 
-  // UI strings are ALWAYS English (SANNI's rule) — every t() call
-  // resolves from en.json whatever the chosen language is. The locale
-  // state still drives Zaara's own language: her replies (persona),
-  // greeting, and voice/TTS. Switching HI/EN switches how SHE talks,
-  // never the interface.
+  // The UI follows the chosen language (t() resolves from the active
+  // locale's JSON file). Settings itself is the ONE exception — it
+  // reads English directly via translate("en", …), per SANNI's rule.
+  // The locale also drives Zaara's own language: her replies (persona),
+  // greeting, and voice/TTS.
   const value = useMemo(
     () => ({
       locale,
       setLocale,
-      t: (path: string) => translate("en", path),
-      strings: getStrings("en"),
+      t: (path: string) => translate(locale, path),
+      strings: getStrings(locale),
     }),
     [locale, setLocale],
   );

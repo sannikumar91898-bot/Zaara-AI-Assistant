@@ -258,3 +258,13 @@ html[data-theme="dark"] .border-zaara-300 {
 html[data-theme="dark"] .border-zaara-400 {
   border-color: #6b5a8f;
 }
+
+/* Bigger text for easy reading (Senior mode turns it on; Settings can
+   switch it off). Targets the chat's 15px message/composer text. */
+.zaara-large-text [class*="text-[15px]"] {
+  font-size: 1.125rem !important;
+  line-height: 1.75rem !important;
+}
+.zaara-large-text textarea {
+  font-size: 1.125rem !important;
+}

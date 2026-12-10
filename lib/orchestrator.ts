@@ -18,6 +18,8 @@
 import { calculate, openPage, searchMemory, stockInfo, think, webSearch, youtubeSearch } from "./tools";
 import type { MemoryFact, OpenPageResult } from "./tools";
 import { detectOpenPageIntent, type PagePreview } from "./browse";
+import { runSkill } from "./skills";
+import type { GmailConnection } from "./gmail";
 
 /* ------------------------------------------------------------------ */
 /* Language detection — script first, then common words                */
@@ -428,6 +430,22 @@ export const ORCHESTRATOR_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "run_skill",
+      description:
+        "Run one of Zaara's curated skills by name — research (deep research with citations), content (today's YouTube/Instagram pack), code (write/explain/run safe code), calendar-summary (upcoming Google Calendar events), email-summary (newest Gmail), drive-list (newest Drive files), channel-analytics (channel summary, never invents numbers), digest (morning briefing), memory-recall (facts the user told her). Skills that need a connected account answer honestly when it is not connected — never fake data.",
+      parameters: {
+        type: "object",
+        properties: {
+          skill: { type: "string", description: "The skill id, e.g. 'research', 'content', 'calendar-summary', 'email-summary'." },
+          query: { type: "string", description: "What the skill should do, e.g. the research question or the code task." },
+        },
+        required: ["skill", "query"],
+      },
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -465,6 +483,10 @@ export interface RunOrchestratorOptions {
   maxTurns?: number;
   /** Same-origin base URL so open_page calls the /api/browse route. */
   browseBaseUrl?: string;
+  /** The user's own Gmail token, when connected — skills that need it use it, others ignore it. */
+  gmailToken?: string;
+  /** The user's own Gmail connection (scopes), when connected. */
+  gmailConnection?: GmailConnection | null;
 }
 
 export interface RunOrchestratorResult {
@@ -543,7 +565,7 @@ export async function runOrchestrator(opts: RunOrchestratorOptions): Promise<Run
 
       let toolText: string;
       try {
-        const executed = await executeTool(call.name, call.args, opts.memories, opts.history, scratchpad, opts.browseBaseUrl);
+        const executed = await executeTool(call.name, call.args, opts.memories, opts.history, scratchpad, opts.browseBaseUrl, opts);
         toolText = executed.text;
         if (executed.preview) pagePreview = executed.preview;
       } catch {
@@ -584,6 +606,7 @@ async function executeTool(
   history: { role: "user" | "assistant"; content: string }[],
   scratchpad: string[],
   browseBaseUrl?: string,
+  opts?: RunOrchestratorOptions,
 ): Promise<{ text: string; preview?: PagePreview }> {
   switch (name) {
     case "calculator": {
@@ -615,6 +638,22 @@ async function executeTool(
       const url = typeof args.url === "string" ? args.url : "";
       const result: OpenPageResult = await openPage(url, browseBaseUrl);
       return { text: result.text, ...(result.preview ? { preview: result.preview } : {}) };
+    }
+    case "run_skill": {
+      const skill = typeof args.skill === "string" ? args.skill : "";
+      const query = typeof args.query === "string" ? args.query : "";
+      const detected = opts?.detected ?? detectChatLanguage(query);
+      const locale: "hi" | "en" = detected.code === "hi" || detected.code === "hi-roman" || detected.code === "mr" || detected.code === "ne" ? "hi" : "en";
+      const result = await runSkill(skill, {
+        query,
+        locale,
+        memories: memories.map((m) => ({ key: m.key, value: m.value })),
+        history,
+        ...(opts?.callModel ? { callModel: opts.callModel } : {}),
+        ...(opts?.gmailToken ? { gmailToken: opts.gmailToken } : {}),
+        ...(opts?.gmailConnection ? { gmailConnection: opts.gmailConnection } : {}),
+      });
+      return { text: result.text };
     }
     default:
       return { text: `${name}: unknown tool — refused. Answer without it.` };

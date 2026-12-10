@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/types";
 /**
  * Zaara Ultron-style powers — YouTube, Meetings/Calendar, Calls,
  * Stocks — built on the web stack Zaara already has (Groq + free web
@@ -32,7 +33,7 @@ export const STOCK_DISCLAIMER_HI =
 export const STOCK_DISCLAIMER_EN =
   "This is not advice — I am not a financial advisor, and this is not a buy or sell recommendation. Before investing any money, check for yourself or talk to a licensed advisor.";
 
-export function stockDisclaimer(locale: "hi" | "en"): string {
+export function stockDisclaimer(locale: Locale): string {
   return locale === "hi" ? STOCK_DISCLAIMER_HI : STOCK_DISCLAIMER_EN;
 }
 
@@ -42,7 +43,7 @@ export function stockDisclaimer(locale: "hi" | "en"): string {
  * failure / market-closed reply, and even if the model dropped it.
  * Appends the disclaimer when it is not already in the reply.
  */
-export function ensureStockDisclaimer(reply: string, locale: "hi" | "en"): string {
+export function ensureStockDisclaimer(reply: string, locale: Locale): string {
   const clean = (reply ?? "").trim();
   const lower = clean.toLowerCase();
   if (
@@ -174,7 +175,7 @@ export function parseMeeting(text: string, toldDate = new Date()): MeetingFact |
 
 export interface DigestInput {
   name?: string;
-  locale: "hi" | "en";
+  locale: Locale;
   /** Long-term memories from earlier chats (this device only). */
   memories?: { key: string; value: string }[];
   now?: Date;

@@ -6,7 +6,11 @@ import Loading from "@/components/Loading";
 import { deleteAllSessions } from "@/lib/db/chat";
 import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
 import { clearGmailConnection, GMAIL_SCOPES, hasGoogleScope, loadGmailConnection, type GmailConnection } from "@/lib/gmail";
+import { loadGithubConnection } from "@/lib/github";
+import { loadWebhooks } from "@/lib/webhooks";
 import { translate, useLanguage } from "@/lib/i18n";
+import { LANGUAGE_OPTIONS } from "@/lib/language";
+import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 
@@ -143,6 +147,13 @@ export default function SettingsPage() {
   // only — the site owner never sees them). Loaded from localStorage.
   const [gmail, setGmail] = useState<GmailConnection | null>(null);
   const [gmailNotice, setGmailNotice] = useState("");
+  // Connector states mirror the REAL Connectors page — never hardcoded
+  // "Coming soon": GitHub + webhooks from this device, Telegram /
+  // WhatsApp from the live server status route.
+  const [githubConnected, setGithubConnected] = useState(false);
+  const [webhookCount, setWebhookCount] = useState(0);
+  const [telegramConnected, setTelegramConnected] = useState(false);
+  const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [expanded, setExpanded] = useState<ExpandedSection>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -153,6 +164,18 @@ export default function SettingsPage() {
     setMounted(true);
     setProfile(loadProfile());
     setGmail(loadGmailConnection());
+    setGithubConnected(loadGithubConnection() !== null);
+    setWebhookCount(loadWebhooks().length);
+    // Telegram / WhatsApp live status from the server (bot token /
+    // Business number actually reachable, not just configured).
+    void fetch("/api/connectors/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!d) return;
+        setTelegramConnected(Boolean(d.telegram?.connected));
+        setWhatsappConnected(Boolean(d.whatsapp?.connected));
+      })
+      .catch(() => undefined);
     // The OAuth callback lands here with ?gmail=connected or ?gmail=error;
     // show the outcome once, then clean the URL. (It now lands on
     // /connectors first; this stays for old links.)
@@ -281,24 +304,23 @@ export default function SettingsPage() {
                 href="/profile"
               />
             </div>
-            <div data-search="language hindi english bhasha">
-              <Row icon="🌐" title={st("settings.languageTitle")} subtitle={st("settings.languageText")}>
-                <span className="flex shrink-0 items-center gap-1 rounded-full bg-white/10 p-1" role="group" aria-label={st("settings.languageTitle")}>
-                  {(["hi", "en"] as const).map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      aria-pressed={locale === code}
-                      onClick={() => setLocale(code)}
-                      className={`rounded-full px-3 py-1 text-sm font-medium transition ${
-                        locale === code ? "bg-[#7448a6] text-white" : "text-[#b4b4b4] hover:text-[#ececec]"
-                      }`}
-                    >
-                      {code === "hi" ? "हिन्दी" : "English"}
-                    </button>
-                  ))}
-                </span>
-              </Row>
+            <div data-search="language hindi english bengali tamil telugu marathi gujarati punjabi bhasha">
+              <Row icon="🌐" title={st("settings.languageTitle")} subtitle={st("settings.languageText")} />
+              <div className="flex flex-wrap gap-2 px-4 pb-3.5" role="group" aria-label={st("settings.languageTitle")}>
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    aria-pressed={locale === opt.code}
+                    onClick={() => setLocale(opt.code)}
+                    className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
+                      locale === opt.code ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
         </div>
@@ -401,6 +423,59 @@ export default function SettingsPage() {
           </div>
         </div>
 
+        {/* Who is using Zaara — kids / student / young / professional /
+            senior. One face stays the same; only tone, words, speed and
+            tools change. Kids mode is safety-first (see lib/audience.ts).
+            Senior mode turns on bigger text + slower voice. */}
+        <div data-search-group className="flex flex-col gap-1.5">
+          <SectionLabel>Who is using Zaara?</SectionLabel>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            <div data-search="audience kids student young professional senior bachcha buzurg mode">
+              <div className="px-4 py-3.5">
+                <p className="text-sm text-[#9a9a9a]">
+                  One face, different styles — pick who is chatting. Kids mode is strictly safe: simple fun words, homework and stories only, no personal questions, no ads.
+                </p>
+                <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Who is using Zaara?">
+                  {AUDIENCE_MODE_INFO.map((info) => {
+                    const selected = normalizeAudienceMode(profile.audienceMode) === info.mode;
+                    return (
+                      <button
+                        key={info.mode}
+                        type="button"
+                        aria-pressed={selected}
+                        onClick={() => {
+                          const patch: Partial<UserProfile> =
+                            info.mode === "senior"
+                              ? { audienceMode: info.mode as AudienceMode, largeText: true, voiceRate: 0.8 }
+                              : { audienceMode: info.mode as AudienceMode };
+                          update(patch);
+                        }}
+                        className={`rounded-2xl border px-3 py-2.5 text-left transition ${
+                          selected ? "border-[#3a83f7] bg-[#3a83f7]/15" : "border-white/10 hover:border-white/25"
+                        }`}
+                      >
+                        <span className={`block text-sm font-medium ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
+                          {info.icon} {info.label}
+                        </span>
+                        <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{info.description}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <div data-search="large text bigger font senior reading">
+              <Row icon="🔎" title="Bigger text" subtitle="Larger, easier-to-read chat text (Senior mode turns it on).">
+                <Switch
+                  checked={profile.largeText === true}
+                  onChange={(v) => update({ largeText: v })}
+                  label="Bigger text"
+                />
+              </Row>
+            </div>
+          </div>
+        </div>
+
         {/* Connectors — Gmail and YouTube connect for real (Google
             OAuth, tokens on this device); the rows below mirror the
             Connectors page state instead of saying "Coming soon". */}
@@ -430,17 +505,34 @@ export default function SettingsPage() {
             </div>
             <div data-search="github code pull requests repos">
               <Row icon="🐙" title={st("settings.githubRow")} subtitle={st("settings.githubRowText")} href="/connectors">
-                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+                {githubConnected ? (
+                  <Badge tone="green">● {st("settings.connected")}</Badge>
+                ) : (
+                  <Badge tone="gray">{st("settings.notConnected")}</Badge>
+                )}
               </Row>
             </div>
             <div data-search="telegram whatsapp messages alerts">
               <Row icon="💬" title={st("settings.telegramWhatsapp")} subtitle={st("settings.telegramWhatsappText")} href="/connectors">
-                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+                {telegramConnected || whatsappConnected ? (
+                  <Badge tone="green">
+                    ● {st("settings.connected")}
+                    {telegramConnected && whatsappConnected ? "" : telegramConnected ? " (Telegram)" : " (WhatsApp)"}
+                  </Badge>
+                ) : (
+                  <Badge tone="gray">{st("settings.notConnected")}</Badge>
+                )}
               </Row>
             </div>
             <div data-search="custom tools webhooks zapier api">
               <Row icon="🧩" title={st("settings.customTools")} href="/connectors">
-                <Badge tone="gray">{st("settings.comingSoon")}</Badge>
+                {webhookCount > 0 ? (
+                  <Badge tone="green">
+                    ● {webhookCount} webhook{webhookCount > 1 ? "s" : ""}
+                  </Badge>
+                ) : (
+                  <Badge tone="gray">{st("settings.notConnected")}</Badge>
+                )}
               </Row>
             </div>
           </div>

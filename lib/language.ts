@@ -1,13 +1,20 @@
 import { DEFAULT_LOCALE, STORAGE_KEYS, SUPPORTED_LOCALES } from "@/lib/config";
 import type { Locale } from "@/lib/types";
 
-export const LANGUAGE_OPTIONS: { code: Locale; labelKey: string }[] = [
-  { code: "hi", labelKey: "language.hindi" },
-  { code: "en", labelKey: "language.english" },
+/** All 8 UI languages, in picker order. Labels are the language's own name. */
+export const LANGUAGE_OPTIONS: { code: Locale; label: string }[] = [
+  { code: "hi", label: "हिन्दी" },
+  { code: "en", label: "English" },
+  { code: "bn", label: "বাংলা" },
+  { code: "ta", label: "தமிழ்" },
+  { code: "te", label: "తెలుగు" },
+  { code: "mr", label: "मराठी" },
+  { code: "gu", label: "ગુજરાતી" },
+  { code: "pa", label: "ਪੰਜਾਬੀ" },
 ];
 
 export function isLocale(value: string | null | undefined): value is Locale {
-  return value === "hi" || value === "en";
+  return (SUPPORTED_LOCALES as readonly string[]).includes(value ?? "");
 }
 
 /** Detect the best locale: saved choice first, then browser, then default. */
@@ -27,7 +34,7 @@ export function detectLocale(): Locale {
 export function persistLocale(locale: Locale): void {
   try {
     window.localStorage.setItem(STORAGE_KEYS.language, locale);
-    document.documentElement.lang = locale === "hi" ? "hi" : "en";
+    document.documentElement.lang = locale;
   } catch {
     // Storage unavailable — language still works for this visit.
   }

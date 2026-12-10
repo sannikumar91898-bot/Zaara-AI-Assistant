@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
-import { isDetailedRequest, stripStageDirections, systemPromptFor } from "@/lib/persona";
+import { isDetailedRequest, stripStageDirections, systemPromptFor, personaLocale } from "@/lib/persona";
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
 import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/research";
@@ -17,10 +17,33 @@ import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orches
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
-import type { GmailPendingSend } from "@/lib/gmail";
+import type { GmailConnection, GmailPendingSend } from "@/lib/gmail";
 import { looksLikeHindi } from "@/lib/utils";
+import { normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
+import {
+  buildResearchCallModel,
+  combineJobResults,
+  createJob,
+  detectFanOut,
+  detectSplitCommand,
+  jobSummary,
+  parseScheduleCommand,
+  runJobsParallel,
+  scheduleReply,
+  workerTitle,
+} from "@/lib/workers";
+import type { Locale } from "@/lib/types";
 import hi from "@/locales/hi.json";
 import en from "@/locales/en.json";
+import bn from "@/locales/bn.json";
+import ta from "@/locales/ta.json";
+import te from "@/locales/te.json";
+import mr from "@/locales/mr.json";
+import gu from "@/locales/gu.json";
+import pa from "@/locales/pa.json";
+
+/** Offline/busy replies in all 8 UI languages (from the locale files). */
+const LOCALE_CHAT = { hi, en, bn, ta, te, mr, gu, pa } as const;
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -50,7 +73,7 @@ interface IncomingMessage {
 
 interface ChatRequestBody {
   messages?: IncomingMessage[];
-  locale?: "hi" | "en";
+  locale?: Locale;
   name?: string;
   /** The name this user gave her in chat — she answers to it. */
   assistantName?: string;
@@ -59,10 +82,14 @@ interface ChatRequestBody {
   detailed?: boolean;
   /** How Zaara talks — picked in Settings, "Personality & Tone". */
   tone?: "warm" | "playful" | "calm";
+  /** Who is using Zaara — kids / student / young / professional / senior. */
+  audienceMode?: AudienceMode;
   /** What Zaara can see through the call camera right now, if any. */
   vision?: string;
   /** The user's own Gmail access token (from their device), if connected. */
   gmailToken?: string;
+  /** Space-joined Google scopes on that token (calendar/drive/youtube), if connected. */
+  gmailScopes?: string;
   /**
    * Force the orchestrator tool loop off for this turn. When omitted,
    * the route decides: tool-worthy questions take the loop, simple chat
@@ -78,15 +105,13 @@ interface ChatRequestBody {
   continueFrom?: string;
 }
 
-function offlineReply(locale: "hi" | "en"): string {
-  return locale === "hi" ? hi.chat.offlineReply : en.chat.offlineReply;
+function offlineReply(locale: Locale): string {
+  return LOCALE_CHAT[locale]?.chat.offlineReply ?? en.chat.offlineReply;
 }
 
 /** Calm, honest message when the AI service is busy/overloaded. */
-function busyReply(locale: "hi" | "en"): string {
-  return locale === "hi"
-    ? "Abhi server thoda busy hai, isliye jawab nahi aa paya. Thodi der me phir koshish karein — aapka message surakshit hai."
-    : "The service is a little busy right now, so no reply came through. Please try again in a moment — your message is safe.";
+function busyReply(locale: Locale): string {
+  return LOCALE_CHAT[locale]?.chat.errorReply ?? en.chat.errorReply;
 }
 
 /**
@@ -114,9 +139,31 @@ function looksLikeRomanHindi(text: string): boolean {
   return hits >= 2 || (hits === 1 && words.length <= 4);
 }
 
-/** Detect the reply language from the user's own words. */
-function detectLocale(text: string): "hi" | "en" {
-  return looksLikeHindi(text) || looksLikeRomanHindi(text) ? "hi" : "en";
+/** Detect the reply language from the user's own words — script first (Devanagari, Bengali, Tamil, Telugu, Gujarati, Gurmukhi…), then Roman-script word lists. Never forces Hindi on an English message or vice versa. */
+function detectLocale(text: string): Locale {
+  const detected = detectChatLanguage(text);
+  switch (detected.code) {
+    case "hi":
+    case "hi-roman":
+    case "mr":
+    case "ne":
+      return "hi";
+    case "bn":
+    case "bn-roman":
+      return "bn";
+    case "ta":
+    case "ta-roman":
+      return "ta";
+    case "te":
+    case "te-roman":
+      return "te";
+    case "gu":
+      return "gu";
+    case "pa":
+      return "pa";
+    default:
+      return "en";
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -400,7 +447,7 @@ async function callProviderWithTools(
 async function continueTextOnce(
   partial: string,
   history: IncomingMessage[],
-  locale: "hi" | "en",
+  locale: Locale,
 ): Promise<{ ok: boolean; text?: string; truncated?: boolean }> {
   const groqKey = process.env.GROQ_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -467,7 +514,7 @@ async function finishLongReply(
   reply: string,
   wasTruncated: boolean,
   history: IncomingMessage[],
-  locale: "hi" | "en",
+  locale: Locale,
 ): Promise<{ reply: string; truncated: boolean }> {
   let text = reply;
   let truncated = wasTruncated || looksCutOff(text);
@@ -504,9 +551,11 @@ export async function POST(req: NextRequest) {
   const lastUser = [...incoming].reverse().find((m) => m.role === "user");
 
   // Language: explicit locale wins; otherwise detect from the user's words
-  // (Devanagari via looksLikeHindi, Roman Hinglish via word list).
-  const locale: "hi" | "en" =
-    body.locale === "hi" || body.locale === "en"
+  // (script + word lists — Hindi, Hinglish, English, Bengali, Tamil,
+  // Telugu, Marathi, Gujarati, Punjabi). Never forces Hindi on an
+  // English message or vice versa.
+  const locale: Locale =
+    body.locale && ["hi", "en", "bn", "ta", "te", "mr", "gu", "pa"].includes(body.locale)
       ? body.locale
       : lastUser
         ? detectLocale(lastUser.content)
@@ -651,6 +700,66 @@ export async function POST(req: NextRequest) {
         offline: false,
         model: "gmail",
         ...(gmailResult.pendingAction ? { pendingAction: gmailResult.pendingAction } : {}),
+      });
+    }
+  }
+
+  // Schedule command — "roz subah 8 baje mujhe X ki khabar do".
+  // The server detects the schedule and confirms it; the DEVICE saves
+  // it (localStorage) — the server never writes to the device. The
+  // client saves the `schedule` field from this response. Honest note
+  // in the reply: it runs when the app/site is open (no server cron
+  // in V1); whenever the app opens after the time, it runs at once.
+  if (lastUser) {
+    const schedule = parseScheduleCommand(lastUser.content);
+    if (schedule) {
+      const full = {
+        ...schedule,
+        id: `sch_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
+        createdAt: new Date().toISOString(),
+      };
+      return NextResponse.json({
+        reply: scheduleReply(full, locale),
+        offline: false,
+        model: "schedule",
+        mode: "schedule",
+        schedule: full,
+      });
+    }
+  }
+
+  // Multi-worker fan-out — Zaara herself splits a big request into
+  // parallel worker jobs ("research karo aur content pack banao",
+  // "ye kaam 3 hisso me baant kar karo"). 2+ distinct intents fan
+  // out; a single intent takes its normal branch below. Unlimited
+  // total jobs — the guard only limits how many run at the same
+  // instant (5); the rest queue and start as slots free up.
+  if (lastUser && body.orchestrator !== false) {
+    const specs = detectFanOut(lastUser.content);
+    const wantsSplit = detectSplitCommand(lastUser.content);
+    if (specs.length >= 2 || (wantsSplit && specs.length >= 1)) {
+      const callModel = buildResearchCallModel();
+      const jobs = specs.map((s) => createJob(s.type, workerTitle(s.type, s.input), s.input));
+      const audienceMode = normalizeAudienceMode(body.audienceMode);
+      const finished = await runJobsParallel(jobs, {
+        locale,
+        autonomousOn: body.autonomous === true,
+        ...(callModel ? { callModel } : {}),
+        memories:
+          audienceMode === "kids"
+            ? []
+            : (body.memories ?? [])
+                .filter((m) => m?.key && m?.value)
+                .map((m) => ({ key: m.key as string, value: m.value as string })),
+      });
+      const allSources = finished.flatMap((j) => j.sources ?? []);
+      return NextResponse.json({
+        reply: combineJobResults(finished, locale),
+        offline: false,
+        model: "workers",
+        mode: "workers",
+        jobs: finished.map(jobSummary),
+        ...(allSources.length ? { sources: allSources } : {}),
       });
     }
   }
@@ -880,29 +989,41 @@ export async function POST(req: NextRequest) {
   const detailed =
     body.detailed === true || (lastUser ? isDetailedRequest(lastUser.content) : false);
   const tone = body.tone === "playful" || body.tone === "calm" ? body.tone : "warm";
+  // Audience mode (kids / student / young / professional / senior) —
+  // kids mode swaps the whole persona for the kids-safe one AND drops
+  // memories from the prompt (a child's details are never collected
+  // or remembered).
+  const audienceMode = normalizeAudienceMode(body.audienceMode);
+  const promptMemories =
+    audienceMode === "kids"
+      ? []
+      : (body.memories ?? [])
+          .filter((m) => m?.key && m?.value)
+          .map((m) => ({ key: m.key as string, value: m.value as string }));
   const system = systemPromptFor(locale, {
     name: body.name,
     assistantName: body.assistantName,
-    memories: (body.memories ?? [])
-      .filter((m) => m?.key && m?.value)
-      .map((m) => ({ key: m.key as string, value: m.value as string })),
+    memories: promptMemories,
     detailed,
     tone,
-    vision: body.vision?.trim().slice(0, 500),
+    vision: audienceMode === "kids" ? undefined : body.vision?.trim().slice(0, 500),
+    audienceMode,
   });
   // Step 3 persona files (OpenJarvis SOUL.md / USER.md / MEMORY.md
   // pattern): the same facts, restated as a short structured block so
   // the model treats them as identity, not just a list. The server
   // stores nothing — this block lives only inside this one request.
-  const personaBlock = buildPersonaBlock({
-    name: body.name,
-    assistantName: body.assistantName,
-    locale,
-    tone,
-    memories: (body.memories ?? [])
-      .filter((m) => m?.key && m?.value)
-      .map((m) => ({ key: m.key as string, value: m.value as string })),
-  });
+  // Kids mode gets no persona block (no memory injection for a child).
+  const personaBlock =
+    audienceMode === "kids"
+      ? ""
+      : buildPersonaBlock({
+          name: body.name,
+          assistantName: body.assistantName,
+          locale: personaLocale(locale),
+          tone,
+          memories: promptMemories,
+        });
   const systemWithPersona = `${system}\n\n${personaBlock}${codeSystemExtra ? `\n\n${codeSystemExtra}` : ""}`;
   const history = incoming.slice(-CHAT_CONFIG.maxMessagesSent);
   // Code answers get the detailed budget — a half-finished code block
@@ -926,39 +1047,12 @@ export async function POST(req: NextRequest) {
   // orchestrator/simple path with an honest reply — never a fake
   // citation.
   if (lastUser && body.orchestrator !== false && needsDeepResearch(lastUser.content) && (groqKey || openRouterKey)) {
-    const researchCallModel = async (
-      messages: ModelMessage[],
-      tools: ToolDefinition[],
-    ): Promise<ModelCallResult> => {
-      const researchMaxTokens = MAX_TOKENS_DETAILED;
-      if (groqKey) {
-        const r = await callProviderWithTools(
-          { label: "groq", apiUrl: CHAT_CONFIG.apiUrl, apiKey: groqKey, model: CHAT_CONFIG.model, timeoutMs: CHAT_CONFIG.timeoutMs },
-          messages,
-          tools,
-          researchMaxTokens,
-          0.3,
-        );
-        if (r.ok) return r;
-      }
-      if (openRouterKey) {
-        return callProviderWithTools(
-          {
-            label: "openrouter",
-            apiUrl: OPENROUTER_CONFIG.apiUrl,
-            apiKey: openRouterKey,
-            model: OPENROUTER_CONFIG.model,
-            timeoutMs: OPENROUTER_CONFIG.timeoutMs,
-            extraHeaders: { "HTTP-Referer": SITE_URL, "X-Title": "Zaara" },
-          },
-          messages,
-          tools,
-          researchMaxTokens,
-          0.3,
-        );
-      }
-      return { ok: false, retryable: true, detail: "research:no-provider" };
-    };
+    // Shared research model call (Groq → OpenRouter, temp 0.3) — the
+    // same adapter the worker system uses.
+    const researchCallModel = buildResearchCallModel();
+    if (!researchCallModel) {
+      // No provider key after all — fall through to the orchestrator.
+    } else {
     const research = await runDeepResearch({
       question: lastUser.content,
       detected,
@@ -990,6 +1084,7 @@ export async function POST(req: NextRequest) {
       });
     }
     // No sources / final call failed — fall through to orchestrator.
+    }
   }
 
   // 0) Orchestrator tool loop (Step 1) — only for questions that need
@@ -1041,14 +1136,25 @@ export async function POST(req: NextRequest) {
     const orch = await runOrchestrator({
       system: systemWithPersona,
       history,
-      memories: (body.memories ?? [])
-        .filter((m) => m?.key && m?.value)
-        .map((m) => ({ key: m.key as string, value: m.value as string })),
+      memories: promptMemories,
       detected,
       maxTokens,
       callModel,
       // Same-origin base so open_page calls the /api/browse route.
       browseBaseUrl: new URL(req.url).origin,
+      // The user's own Gmail token — skills (calendar/email/drive)
+      // use it only when the orchestrator calls run_skill.
+      ...(body.gmailToken ? { gmailToken: body.gmailToken } : {}),
+      ...(body.gmailToken
+        ? {
+            gmailConnection: {
+              accessToken: body.gmailToken,
+              email: "",
+              expiresAt: 0,
+              scopes: body.gmailScopes ?? "",
+            },
+          }
+        : {}),
     });
     if (orch.ok && orch.reply) {
       const finished = await finishLongReply(

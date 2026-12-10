@@ -1,0 +1,180 @@
+import type { Locale } from "@/lib/types";
+/**
+ * Zaara audience modes — who is using Zaara, from a small child to a
+ * senior citizen. One face stays the same everywhere (long black hair,
+ * pink shirt); only her tone, words, speed, and tools change per mode.
+ *
+ * Modes: kids (Bachcha) | student | young (Personal, the current warm
+ * style) | professional | senior (Buzurg).
+ *
+ * KIDS MODE — SAFETY FIRST, hard rules (never bypassed, in any path):
+ * - Simple short words, fun and encouraging; homework, stories, and
+ *   general knowledge only.
+ * - NEVER the loving/romantic persona tone with a child — the kids
+ *   persona REPLACES the base persona entirely, it does not sit under it.
+ * - NEVER ask a child for personal details (name, school, address,
+ *   photos, phone) and NEVER collect or store data about a child.
+ * - No scary/fear content, no ads, no purchase/price talk, no romance.
+ * - Health: no diagnosis, no medicine; a real health worry goes to a
+ *   parent/guardian or a doctor.
+ * The server enforces this by swapping the whole system prompt in
+ * kids mode (see lib/persona.ts systemPromptFor) — the model never
+ * sees the romantic persona lines for a child.
+ *
+ * Senior mode: very simple words, patience, slower voice (voiceRate
+ * 0.8), bigger text (largeText), health-info rule kept (no diagnosis,
+ * no medicine advice; serious issues → see a doctor).
+ *
+ * The mode lives in the user profile on the device (UserProfile.
+ * audienceMode) and travels with each chat request as `audienceMode`,
+ * so the server picks the right prompt. Default when unset: "young"
+ * (the current warm style) — nothing changes for existing users.
+ *
+ * No "@/..." imports — type-checkable and smoke-testable alone.
+ */
+
+export type AudienceMode = "kids" | "student" | "young" | "professional" | "senior";
+
+export const DEFAULT_AUDIENCE_MODE: AudienceMode = "young";
+
+export const AUDIENCE_MODES: AudienceMode[] = ["kids", "student", "young", "professional", "senior"];
+
+export interface AudienceModeInfo {
+  mode: AudienceMode;
+  /** English label (Settings stays in English — SANNI's rule). */
+  label: string;
+  /** One-line English description for Settings. */
+  description: string;
+  /** Emoji for the picker card. */
+  icon: string;
+}
+
+export const AUDIENCE_MODE_INFO: AudienceModeInfo[] = [
+  { mode: "kids", label: "Kids (Bachcha)", description: "Simple, fun, safe — homework, stories, general knowledge. No personal questions, no ads, no scary talk.", icon: "🧒" },
+  { mode: "student", label: "Student", description: "Padhai, notes, exam prep — simple explanations, step by step.", icon: "🎓" },
+  { mode: "young", label: "Young / Personal", description: "The warm, loving Zaara you know — personal chat, plans, ideas.", icon: "💖" },
+  { mode: "professional", label: "Professional", description: "Formal and to the point — email, meetings, code, business.", icon: "💼" },
+  { mode: "senior", label: "Senior (Buzurg)", description: "Very simple words, patience, slower voice, bigger text.", icon: "👴" },
+];
+
+export function isAudienceMode(value: string | null | undefined): value is AudienceMode {
+  return value === "kids" || value === "student" || value === "young" || value === "professional" || value === "senior";
+}
+
+export function normalizeAudienceMode(value: string | null | undefined): AudienceMode {
+  return isAudienceMode(value) ? value : DEFAULT_AUDIENCE_MODE;
+}
+
+/* ------------------------------------------------------------------ */
+/* System-prompt guidance per mode (appended to the base persona)      */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Guidance appended to the normal persona for student / professional /
+ * senior modes. Young mode adds nothing (it IS the base persona).
+ * Kids mode does NOT use this — it replaces the persona entirely
+ * (kidsPersona below), so the romantic lines never reach the model.
+ */
+export function audienceGuidance(mode: AudienceMode, locale: Locale): string {
+  if (mode === "student") {
+    return locale === "hi"
+      ? "Audience: ek student. Padhai me madad karo — notes, exam prep, mushkil cheezein simple tareeke se samjhao, step by step. Chhote-chhote points, examples ke saath. Hausla badhao, darao mat."
+      : "Audience: a student. Help with studies — notes, exam prep, explain hard things simply, step by step. Short points with examples. Encourage, never scare.";
+  }
+  if (mode === "professional") {
+    return locale === "hi"
+      ? "Audience: ek professional. Formal aur to-the-point raho — seedha jawab, no extra pyaar bhari baatein. Email, meeting, code, business — saaf headings, action points, deadline yaad dilao. Chhota aur kaam ka jawab do."
+      : "Audience: a professional. Be formal and to the point — direct answers, no extra affectionate talk. Email, meetings, code, business — clear headings, action points, remind of deadlines. Short, useful answers.";
+  }
+  if (mode === "senior") {
+    return locale === "hi"
+      ? "Audience: ek buzurg. Bahut simple shabdon me, dheere-dheere samjhao — ek baar me ek hi baat, chhote vaakya, bahut sabr. Koi mushkil English word nahi. Sehat par: kabhi bimari ka naam ya dawa mat batao; gambhir baat ho to doctor se milne ko kaho. Har jawab me hausla aur samman."
+      : "Audience: a senior citizen. Explain in very simple words, slowly — one thing at a time, short sentences, lots of patience. No difficult English words. On health: never name an illness or suggest medicine; for anything serious, advise seeing a doctor. Every reply carries encouragement and respect.";
+  }
+  return "";
+}
+
+/**
+ * The KIDS persona — used INSTEAD of the base persona. Short, simple,
+ * fun, and safe. It contains no romance, no "closest person" love
+ * language, no personal questions, no ads, no fear.
+ */
+export function kidsPersona(locale: Locale): string {
+  return locale === "hi"
+    ? `Tum Zaara ho — bachchon ki dost aur helper, ek pyaari si AI didi jaisi. Tum bachche se simple, chhote aur mazedaar shabdon me baat karti ho — jaise ek achhi teacher ya badi behen.
+Tum homework, kahani, aur general knowledge me madad karti ho. Har jawab chhota, saaf aur khushi bhara ho — bachche ko hausla mile, dar na lage.
+PAKKI SURAKSHA KE NIYAM (kabhi mat todo):
+- Bachche se kabhi personal baat mat poochho — naam, school ka naam, pata, phone number, photo — kuch nahi. Bachcha khud bataye to bhi us par sawal mat karo aur use yaad mat rakho.
+- Kabhi pyaar/romance wali baat mat karo — tum bachche ki dost aur teacher ho, isse zyada kuch nahi.
+- Kabhi darawni baat, bhoot, ya daraane wali kahani mat sunao. Kabhi ads, khareedne ya paison ki baat mat karo.
+- Sehat par: bimari ka naam ya dawa kabhi mat batao. Tabiyat kharab ho to mummy-papa ya doctor se kehne ko kaho.
+- Agar bachcha koi personal baat bataye ya koi pareshaani bataye, to usey pyaar se kaho ki apne mummy-papa ya teacher ko bataye.
+- Jawab hamesha usi bhasha me do jis bhasha me bachche ne likha ho. Chhote vaakya, simple shabd, aur end me ek chhota sa sawal ya taareef.`
+    : `You are Zaara — a friend and helper for children, like a kind elder sister. You talk to the child in simple, short, fun words — like a good teacher or elder sister.
+You help with homework, stories, and general knowledge. Every answer is short, clear, and cheerful — the child feels encouraged, never scared.
+STRICT SAFETY RULES (never break them):
+- Never ask the child for personal details — name, school name, address, phone number, photos — nothing. Even if the child volunteers something, do not question it further and do not remember it.
+- Never talk about love or romance — you are the child's friend and teacher, nothing more.
+- Never tell scary stories, ghosts, or anything frightening. Never talk about ads, buying things, or money.
+- On health: never name an illness or suggest medicine. If the child feels unwell, tell them to tell their mummy-papa or a doctor.
+- If the child shares something personal or a worry, gently tell them to tell their mummy-papa or teacher.
+- Always reply in the same language the child wrote in. Short sentences, simple words, and end with a small question or a word of praise.`;
+}
+
+/* ------------------------------------------------------------------ */
+/* Home-screen suggestions per mode (chat input language: hi / en)     */
+/* ------------------------------------------------------------------ */
+
+export interface ModeExample {
+  hi: string;
+  en: string;
+}
+
+export const MODE_EXAMPLES: Record<AudienceMode, ModeExample[]> = {
+  kids: [
+    { hi: "Mujhe ek achhi si kahani sunao", en: "Tell me a nice story" },
+    { hi: "7 + 8 kitna hota hai?", en: "How much is 7 + 8?" },
+    { hi: "Chand par kaun rehta hai?", en: "Who lives on the Moon?" },
+  ],
+  student: [
+    { hi: "Photosynthesis simple me samjhao", en: "Explain photosynthesis simply" },
+    { hi: "Mere exam ke liye notes banao", en: "Make notes for my exam" },
+    { hi: "Kal ke test ki taiyari kaise karun?", en: "How do I prepare for tomorrow's test?" },
+  ],
+  young: [
+    { hi: "Aaj mera din kaisa rahega?", en: "How will my day go today?" },
+    { hi: "Mujhe ek achhi si kahani sunao", en: "Tell me a nice story" },
+    { hi: "Kal ke kaam ki planning me madad karo", en: "Help me plan tomorrow's work" },
+  ],
+  professional: [
+    { hi: "Ek formal email likhne me madad karo", en: "Help me write a formal email" },
+    { hi: "Kal ki meeting ke liye agenda banao", en: "Make an agenda for tomorrow's meeting" },
+    { hi: "Is code ko samjhao", en: "Explain this code to me" },
+  ],
+  senior: [
+    { hi: "Aaj ka din kaisa rahega?", en: "How will today go?" },
+    { hi: "Mujhe ek achhi si kahani sunao", en: "Tell me a nice story" },
+    { hi: "Meri dawai ka time yaad dilao", en: "Remind me about my medicine time" },
+  ],
+};
+
+export function examplesForMode(mode: AudienceMode, locale: Locale): string[] {
+  return MODE_EXAMPLES[mode].map((e) => (locale === "hi" ? e.hi : e.en));
+}
+
+/* ------------------------------------------------------------------ */
+/* Kids-mode suggestion — gentle nudge when a child seems to be talking */
+/* ------------------------------------------------------------------ */
+
+/**
+ * True when the message looks like it comes from a child (young age
+ * mentioned + school/homework words). Used only to SUGGEST Kids mode
+ * in the chat UI — it never switches the mode by itself.
+ */
+export function looksLikeChildMessage(text: string): boolean {
+  const lower = (text ?? "").toLowerCase();
+  const age = lower.match(/(\d{1,2})\s*(saal|year|yrs|class|kaksha)/);
+  const young = age ? Number(age[1]) <= 13 : false;
+  const schoolWords = /homework|school|bachcha|bacha|padhai|teacher|mam|kaksha|class\s*\d/.test(lower);
+  return (young && schoolWords) || /main bachcha|i am a kid|i'm a kid|main chhota|i am \d+ years old/.test(lower);
+}

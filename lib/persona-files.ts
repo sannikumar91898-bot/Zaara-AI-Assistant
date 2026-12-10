@@ -1,3 +1,4 @@
+import type { Locale } from "@/lib/types";
 /**
  * Zaara persona files — Step 3 (OpenJarvis SOUL.md / MEMORY.md / USER.md
  * pattern, re-implemented in TypeScript).
@@ -19,7 +20,7 @@ export interface PersonaBlockInput {
   /** The name this user gave her in chat — she answers to it. */
   assistantName?: string;
   /** UI locale (hi/en only). */
-  locale?: "hi" | "en";
+  locale?: Locale;
   /** How Zaara talks — warm (default), playful, calm. */
   tone?: "warm" | "playful" | "calm";
   /** Long-term memories from earlier chats (this device only). */

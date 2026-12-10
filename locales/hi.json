@@ -191,7 +191,9 @@
     "menu": "Menu",
     "openMenu": "Menu kholein",
     "profile": "Profile",
-    "settings": "सेटिंग्स"
+    "settings": "सेटिंग्स",
+    "browser": "ब्राउज़र",
+    "workers": "वर्कर्स"
   },
   "profile": {
     "chatsEmpty": "Abhi koi chat save nahi hai. Baat shuru karein, wo yahan dikhegi.",

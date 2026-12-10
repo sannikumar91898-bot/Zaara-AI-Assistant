@@ -125,3 +125,10 @@ GitHub on his computer — no deploy needed, Vercel is not involved.
 - Push (needs SANNI's haan): `extension/manifest.json`,
   `extension/popup.html`, `extension/README.md` (+ this note). No Vercel
   deploy needed — the extension installs from GitHub.
+
+## Icon fix — pushed ✅
+
+- **Pushed:** 2026-12-10 ~21:00 IST, commit `451a4c9ca8dafb7f94ac0f0de9b180728111cad1`
+- Message: "Icon fix: remove missing PNG icon refs from extension manifest, CSS Z badge in popup"
+- Files: `extension/manifest.json`, `extension/popup.html`, `extension/README.md` (+ this note). Verified: remote SHA-256 of all 4 files matches local exactly; remote manifest has no `icons` key.
+- GitHub install from the repo folder is now warning-free (Chrome default icon; pink Z comes back only after the 3 PNGs are uploaded via GitHub web).

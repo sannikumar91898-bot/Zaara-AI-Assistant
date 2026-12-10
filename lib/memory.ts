@@ -190,6 +190,12 @@ export function getMemoryStats(): {
 const EXPORT_LABELS: Record<Locale, { you: string; zaara: string }> = {
   hi: { you: "Aap", zaara: "Zaara" },
   en: { you: "You", zaara: "Zaara" },
+  bn: { you: "তুমি", zaara: "Zaara" },
+  ta: { you: "நீ", zaara: "Zaara" },
+  te: { you: "నువ్వు", zaara: "Zaara" },
+  mr: { you: "तू", zaara: "Zaara" },
+  gu: { you: "તું", zaara: "Zaara" },
+  pa: { you: "ਤੂੰ", zaara: "Zaara" },
 };
 
 /** A readable text copy of one chat — no links, no prices, just the talk. */

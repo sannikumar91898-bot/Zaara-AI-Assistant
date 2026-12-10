@@ -3,11 +3,23 @@
 import { createContext, useContext } from "react";
 import en from "@/locales/en.json";
 import hi from "@/locales/hi.json";
+import bn from "@/locales/bn.json";
+import ta from "@/locales/ta.json";
+import te from "@/locales/te.json";
+import mr from "@/locales/mr.json";
+import gu from "@/locales/gu.json";
+import pa from "@/locales/pa.json";
 import type { Locale } from "@/lib/types";
 
 export type LocaleStrings = typeof en;
 
-const dictionaries: Record<Locale, LocaleStrings> = { en, hi };
+/**
+ * 8 UI languages (file-based — add a language by adding one JSON file
+ * + one line here + one LANGUAGE_OPTIONS entry, no code changes).
+ * Settings itself always reads English directly (translate("en", …)),
+ * per SANNI's standing rule; every other screen uses the active locale.
+ */
+const dictionaries: Record<Locale, LocaleStrings> = { en, hi, bn, ta, te, mr, gu, pa };
 
 export function getStrings(locale: Locale): LocaleStrings {
   return dictionaries[locale] ?? dictionaries.en;
@@ -37,8 +49,6 @@ export interface LanguageContextValue {
 export const LanguageContext = createContext<LanguageContextValue>({
   locale: "hi",
   setLocale: () => undefined,
-  // UI strings are ALWAYS English (SANNI's rule) — the locale only
-  // drives Zaara's chat/voice language (persona, greeting, TTS).
   t: (path: string) => translate("en", path),
   strings: en,
 });

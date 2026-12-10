@@ -18,6 +18,12 @@ import { clamp } from "@/lib/utils";
 export const VOICE_LANG: Record<Locale, string> = {
   hi: "hi-IN",
   en: "en-IN",
+  bn: "bn-IN",
+  ta: "ta-IN",
+  te: "te-IN",
+  mr: "mr-IN",
+  gu: "gu-IN",
+  pa: "pa-IN",
 };
 
 export type VoiceErrorCode =
@@ -58,6 +64,90 @@ export const VOICE_MESSAGES: Record<Locale, Record<VoiceErrorCode, string>> = {
       "Voice recognition needs the internet. Please check your connection and try again.",
     aborted: "Listening was stopped.",
     unknown: "Something went wrong while listening. Please try again.",
+  },
+  bn: {
+    "not-supported":
+      "Ei browser-e bolkar kotha bola ekhono cholena. Chrome ba Edge-e khule abar chesta korun.",
+    "no-mic":
+      "Mic pelam na. Mic lagiye ba phone-er mic chalu kore abar chesta korun.",
+    "permission-denied":
+      "Mic-er permission pelam na. Browser-er settings-e mic-er permission diye abar chesta korun.",
+    "no-speech":
+      "Kichu shona jayni. Ektu kach theke, sposto kore abar bolun.",
+    network:
+      "Awaaz chenar jonno internet lage. Connection dekhe abar chesta korun.",
+    aborted: "Shona bondho kora holo.",
+    unknown: "Awaaz bujhte osubidha holo. Abar chesta korun.",
+  },
+  ta: {
+    "not-supported":
+      "Indha browser-il kural vaayil pesuvathu innum velai seiyadhu. Chrome alladhu Edge-il thirandhu meendum muyarchikkavum.",
+    "no-mic":
+      "Mic kidaikkavillai. Mic-ai inaiththu alladhu phone mic-ai iyakki meendum muyarchikkavum.",
+    "permission-denied":
+      "Mic anumadhi kidaikkavillai. Browser amaippugalil mic anumadhiyai koduththu meendum muyarchikkavum.",
+    "no-speech":
+      "Edhuvum ketkavillai. Konjam arugil irundhu, thelivaaga meendum sollungal.",
+    network:
+      "Kuralai adayaalam kaanba internet thevai. Inaippai saripaarththu meendum muyarchikkavum.",
+    aborted: "Ketpadhu niruththappattadhu.",
+    unknown: "Kuralai purindhukollvadhil sikkal. Meendum muyarchikkavum.",
+  },
+  te: {
+    "not-supported":
+      "Ee browser-lo voice input inka panicheyadhu. Chrome leda Edge-lo terichi malli prayatninchandi.",
+    "no-mic":
+      "Mic dorakaledu. Mic connect chesi leda phone mic on chesi malli prayatninchandi.",
+    "permission-denied":
+      "Mic permission ivvaledu. Browser settings-lo mic permission ichi malli prayatninchandi.",
+    "no-speech":
+      "Emi vinipinchaledu. Konchem daggaraga, spashtanga malli cheppandi.",
+    network:
+      "Voice gurthinchaalante internet kavali. Connection chusi malli prayatninchandi.",
+    aborted: "Vinadam aapabadindi.",
+    unknown: "Voice ardham chesukovadamlo ibbandi ayindi. Malli prayatninchandi.",
+  },
+  mr: {
+    "not-supported":
+      "Ya browser-madhye bolun bolne ajun chalat nahi. Chrome kinva Edge madhye ughadun punha prayatna kara.",
+    "no-mic":
+      "Mic sapadla nahi. Mic jodun kinva phone-cha mic chalu karun punha prayatna kara.",
+    "permission-denied":
+      "Mic-chi parvangi milali nahi. Browser-chya settings-madhye mic-chi parvangi deun punha prayatna kara.",
+    "no-speech":
+      "Kahi aikayla aale nahi. Thode jawalun, spasht aavazat punha bola.",
+    network:
+      "Aavaz olakhnyasathi internet lagte. Connection tapasun punha prayatna kara.",
+    aborted: "Aikne thambavle.",
+    unknown: "Aavaz samajnyat adchan aali. Punha prayatna kara.",
+  },
+  gu: {
+    "not-supported":
+      "Aa browser-ma boline vaat karvi have chaltu nathi. Chrome ke Edge-ma kholine fari prayas karo.",
+    "no-mic":
+      "Mic malyu nathi. Mic jodine ke phone-nu mic chalu karine fari prayas karo.",
+    "permission-denied":
+      "Mic-ni parvangi mali nathi. Browser settings-ma mic-ni parvangi aapine fari prayas karo.",
+    "no-speech":
+      "Kai sambhalayu nahi. Thoda najikthi, spasht avaje fari bolo.",
+    network:
+      "Avaaz olakhva mate internet joiye. Connection tapasine fari prayas karo.",
+    aborted: "Sambhalvanu bandh karyu.",
+    unknown: "Avaaz samajvama taklif thai. Fari prayas karo.",
+  },
+  pa: {
+    "not-supported":
+      "Is browser vich bol ke gall karni ajey nahi chaldi. Chrome jaan Edge vich khol ke dobara koshish karo.",
+    "no-mic":
+      "Mic nahi mileya. Mic lagaa ke jaan phone da mic chalu kar ke dobara koshish karo.",
+    "permission-denied":
+      "Mic di ijazat nahi mili. Browser settings vich mic di ijazat de ke dobara koshish karo.",
+    "no-speech":
+      "Kujh sunai nahi ditta. Thoda nerreyon, saaf avaaz vich dobara bolo.",
+    network:
+      "Avaaz pehchanan layi internet chahida hai. Connection check kar ke dobara koshish karo.",
+    aborted: "Sunna rok ditta gaya.",
+    unknown: "Avaaz samajhan vich mushkil aayi. Dobara koshish karo.",
   },
 };
 

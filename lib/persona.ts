@@ -11,7 +11,13 @@
  * one helpful follow-up question, so the conversation keeps moving.
  */
 
-import type { AssistantTone } from "@/lib/types";
+import type { AssistantTone, Locale } from "@/lib/types";
+import { audienceGuidance, kidsPersona, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
+
+/** Persona base language: Hindi persona for hi/mr, English for the rest. The reply language itself is decided per-turn by the orchestrator's language detection, so a Bengali/Tamil/Telugu/Gujarati/Punjabi user still gets replies in their own language. */
+export function personaLocale(locale: Locale): "hi" | "en" {
+  return locale === "hi" || locale === "mr" ? "hi" : "en";
+}
 
 export const ZAARA_PERSONA_EN = `You are Zaara, a smart personal AI assistant and a loving friend who is always here for the user —
 like the closest person in their life, who knows them, remembers their small things, and talks with deep love
@@ -220,10 +226,17 @@ export interface SystemPromptOptions {
   tone?: AssistantTone;
   /** What Zaara can see through the call camera right now, if any. */
   vision?: string;
+  /**
+   * Who is using Zaara — kids / student / young / professional /
+   * senior. Kids mode REPLACES the whole persona with the kids-safe
+   * one (no romantic lines, no personal questions, no memory of the
+   * child's details); other modes append guidance to the base persona.
+   */
+  audienceMode?: AudienceMode;
 }
 
 /** Extra tone line, appended to the persona — warm is the base persona itself. */
-function toneGuidance(tone: AssistantTone, locale: "hi" | "en"): string {
+function toneGuidance(tone: AssistantTone, locale: Locale): string {
   if (tone === "playful") {
     return locale === "hi"
       ? "Lehja: chanchal — pyaar waisa hi, lekin halka-phulka: zyada mazaak, hasi, halki chhed-chhad; kabhi kadwa ya thanda mat bano."
@@ -237,30 +250,55 @@ function toneGuidance(tone: AssistantTone, locale: "hi" | "en"): string {
   return "";
 }
 
-export function systemPromptFor(locale: "hi" | "en", opts: SystemPromptOptions = {}): string {
-  let prompt = locale === "hi" ? ZAARA_PERSONA_HI : ZAARA_PERSONA_EN;
+export function systemPromptFor(locale: Locale, opts: SystemPromptOptions = {}): string {
+  const base = personaLocale(locale);
+  const mode = normalizeAudienceMode(opts.audienceMode);
+  // KIDS MODE — the base (loving/romantic) persona is NEVER used for a
+  // child. The kids persona replaces it entirely, and no memories or
+  // camera-vision details are injected either — a child's details are
+  // never collected or remembered.
+  if (mode === "kids") {
+    let prompt = kidsPersona(base);
+    prompt += `\nCurrent date and time (India): ${new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      weekday: "long",
+      day: "numeric",
+      month: "long",
+      year: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      hour12: true,
+    }).format(new Date())} IST.`;
+    return prompt;
+  }
+  let prompt = base === "hi" ? ZAARA_PERSONA_HI : ZAARA_PERSONA_EN;
   // A name the user gave her in chat ("tumhara naam Naina hai") — she
   // answers to it everywhere, as if it were her own name.
   const assistantName = assistantDisplayName(opts.assistantName);
   if (assistantName !== "Zaara") {
     prompt = prompt.split("Zaara").join(assistantName);
   }
-  const toneLine = toneGuidance(opts.tone ?? "warm", locale);
+  const toneLine = toneGuidance(opts.tone ?? "warm", base);
   if (toneLine) prompt += `\n${toneLine}`;
+  // Audience mode — who is using Zaara (student / professional /
+  // senior). Young adds nothing (it IS the base persona). Kids never
+  // reaches here — it returns early above with its own persona.
+  const modeLine = audienceGuidance(mode, base);
+  if (modeLine) prompt += `\n${modeLine}`;
   const vision = opts.vision?.trim().slice(0, 500);
   if (vision) {
     prompt +=
-      locale === "hi"
+      base === "hi"
         ? `\nAbhi tum user ko camera se dekh sakti ho: ${vision}. Jo dikh raha hai use baat-cheet me natural tareeke se bolo — jaise koi saamne baitha insaan bolega (unki smile, wo kahan hain, kya kar rahe hain). Jab ye jaankari maujood ho, kabhi mat bolo ki tum unhe dekh nahi sakti.`
         : `\nYou can see the user right now through the camera: ${vision}. Mention what you see naturally when it fits — like a person sitting across from them would (their smile, where they seem to be, what they seem to be doing). Never say you cannot see them while this context is present.`;
   }
   if (opts.detailed) {
-    prompt += `\n\n${locale === "hi" ? ZAARA_DETAIL_HI : ZAARA_DETAIL_EN}`;
+    prompt += `\n\n${base === "hi" ? ZAARA_DETAIL_HI : ZAARA_DETAIL_EN}`;
   }
   const name = opts.name?.trim();
   if (name) {
     prompt +=
-      locale === "hi"
+      base === "hi"
         ? `\nUser ka naam ${name} hai. Har jawab me user ko isi naam se pukaaro — pyaar se aur natural tareeke se, jab tum unse baat kar rahi ho (har vaakya me zabardasti nahi).`
         : `\nThe user's name is ${name}. Always address the user by this name in every reply — warmly and naturally, when you speak to them (not forced into every sentence).`;
   }
@@ -315,14 +353,17 @@ function withAssistantName(text: string, assistantName: string): string {
  */
 export function greetingFor(
   name: string | undefined,
-  locale: "hi" | "en",
+  locale: Locale,
   returning = false,
   assistantName?: string,
 ): string {
   const who = assistantDisplayName(assistantName);
   const clean = name?.trim();
   let greeting: string;
-  if (locale === "hi") {
+  // Greeting text lives in the locale files for hi/en; other locales
+  // fall back to the English greeting here (the chat UI greeting comes
+  // from t("chat.greeting") in the active locale instead).
+  if (personaLocale(locale) === "hi") {
     if (clean && returning)
       greeting = `Namaste, ${clean}! Phir se swagat hai — tumne pichli baar jo bataya tha, wo mujhe yaad hai. Aaj kya karte hain?`;
     else if (clean)

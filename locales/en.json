@@ -191,7 +191,9 @@
     "menu": "Menu",
     "openMenu": "Open menu",
     "profile": "Profile",
-    "settings": "Settings"
+    "settings": "Settings",
+    "browser": "Browser",
+    "workers": "Workers"
   },
   "profile": {
     "chatsEmpty": "No chats saved yet. Start a conversation and it will appear here.",
