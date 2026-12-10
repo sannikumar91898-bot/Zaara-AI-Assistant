@@ -15,6 +15,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   avatarMotion: true,
   theme: "system",
   tone: "warm",
+  moodBackground: true,
   createdAt: Date.now(),
 };
 

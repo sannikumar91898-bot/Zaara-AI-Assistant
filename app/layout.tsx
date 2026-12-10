@@ -11,7 +11,20 @@ const DESCRIPTION =
   "Zaara is a smart personal AI assistant with a face and a voice. Chat, research, and talk — in Hindi or English. Free in V1.";
 
 export const viewport: Viewport = {
-  themeColor: "#fdf9f3",
+  // One theme colour per colour mode, so the browser chrome matches
+  // the app instead of staying cream in dark mode.
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#fdf9f3" },
+    { media: "(prefers-color-scheme: dark)", color: "#17131f" },
+  ],
+  width: "device-width",
+  initialScale: 1,
+  // Fill the whole screen (notch / home indicator included); the
+  // chat input bar pads itself with env(safe-area-inset-bottom).
+  viewportFit: "cover",
+  // The mobile keyboard resizes the layout instead of covering it,
+  // so the chat input stays visible while typing.
+  interactiveWidget: "resizes-content",
 };
 
 export const metadata: Metadata = {
@@ -80,10 +93,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
-        {/* Colour mode before first paint — no light flash in dark mode. */}
+        {/* Colour mode + mood background before first paint — no light
+            flash in dark mode, and the time-of-day / tone tint is there
+            from the first frame. Mirrors lib/mood-bg.ts (same hour
+            bands, same tone → tint map) so server and client agree. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `(function(){try{var p=JSON.parse(localStorage.getItem("zaara.profile.v1")||"{}");var m=p.theme||"system";var d=m==="dark"||(m==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";}catch(e){}})();`,
+            __html: `(function(){try{var p=JSON.parse(localStorage.getItem("zaara.profile.v1")||"{}");var m=p.theme||"system";var d=m==="dark"||(m==="system"&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.dataset.theme=d?"dark":"light";var h=new Date().getHours();document.documentElement.dataset.time=h>=5&&h<11?"morning":h>=11&&h<17?"afternoon":h>=17&&h<21?"evening":"night";document.documentElement.dataset.mood=p.tone==="calm"?"blue":p.tone==="playful"?"violet":"pink";document.documentElement.dataset.moodBg=p.moodBackground===false?"off":"on";}catch(e){}})();`,
           }}
         />
       </head>

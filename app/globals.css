@@ -17,6 +17,80 @@ body {
   color: var(--zaara-ink);
   font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
+  /* App shell fills the real viewport height on mobile (100vh counts
+     the browser chrome; 100dvh does not). The chat screen's own
+     min-h-[100dvh] already does this; this covers the rest. */
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+/* ---- Mood background (lib/mood-bg.ts) ---------------------------------
+   A faint wash behind the content — tone tint from the top, time-of-day
+   tint from the bottom. Alpha stays ≤ 0.16 so text contrast never
+   suffers; when Settings turns it off (data-mood-bg="off") there is
+   no wash at all. */
+html[data-mood="pink"] {
+  --mood-wash: rgba(229, 106, 142, 0.1);
+}
+html[data-mood="violet"] {
+  --mood-wash: rgba(139, 92, 246, 0.1);
+}
+html[data-mood="blue"] {
+  --mood-wash: rgba(96, 165, 250, 0.1);
+}
+html[data-time="morning"] {
+  --time-wash: rgba(251, 191, 36, 0.1);
+}
+html[data-time="afternoon"] {
+  --time-wash: rgba(148, 163, 184, 0.05);
+}
+html[data-time="evening"] {
+  --time-wash: rgba(249, 115, 22, 0.1);
+}
+html[data-time="night"] {
+  --time-wash: rgba(76, 47, 108, 0.16);
+}
+html[data-theme="dark"][data-mood="pink"] {
+  --mood-wash: rgba(229, 106, 142, 0.14);
+}
+html[data-theme="dark"][data-mood="violet"] {
+  --mood-wash: rgba(139, 92, 246, 0.14);
+}
+html[data-theme="dark"][data-mood="blue"] {
+  --mood-wash: rgba(96, 165, 250, 0.14);
+}
+html[data-theme="dark"][data-time="night"] {
+  --time-wash: rgba(76, 47, 108, 0.2);
+}
+html[data-mood-bg="on"] body {
+  background-image:
+    radial-gradient(90% 45% at 50% 0%, var(--mood-wash, transparent), transparent 70%),
+    radial-gradient(100% 50% at 50% 100%, var(--time-wash, transparent), transparent 70%);
+  background-attachment: fixed;
+}
+
+/* ---- Chat composer safe-area ------------------------------------------
+   The chat input bar (ChatBox.tsx) is a sticky bottom-0 bar with
+   pb-3; give it the iPhone home-indicator space without editing
+   ChatBox. Only that bar matches `.sticky.bottom-0` (the top bar is
+   `sticky top-0`). max() keeps the normal 0.75rem on devices with no
+   safe area. */
+.sticky.bottom-0 {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+/* ---- Loading-screen logo glow (app/chat/loading.tsx) ------------------ */
+@keyframes logo-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(229, 106, 142, 0.45);
+  }
+  50% {
+    box-shadow: 0 0 32px 6px rgba(229, 106, 142, 0.45);
+  }
+}
+.animate-logo-glow {
+  animation: logo-glow 2.2s ease-in-out infinite;
 }
 
 ::selection {
@@ -192,6 +266,7 @@ body {
   .scene-sway,
   .scene-twinkle,
   .scene-ember,
+  .animate-logo-glow,
   .animate-pulse-ring,
   .animate-fade-up {
     animation: none !important;

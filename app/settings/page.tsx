@@ -12,6 +12,7 @@ import { translate, useLanguage } from "@/lib/i18n";
 import { LANGUAGE_OPTIONS } from "@/lib/language";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
+import { applyMoodBackground } from "@/lib/mood-bg";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
@@ -224,6 +225,9 @@ export default function SettingsPage() {
     setProfile(next);
     saveProfile(next);
     if (patch.theme) applyTheme(patch.theme);
+    if (patch.tone !== undefined || patch.moodBackground !== undefined) {
+      applyMoodBackground({ tone: next.tone, moodBackground: next.moodBackground });
+    }
   };
 
   const clearChats = () => {
@@ -618,6 +622,17 @@ export default function SettingsPage() {
                 </button>
               ))}
             </div>
+          </div>
+          {/* Mood background — subtle time-of-day + tone tint on the app
+              shell. Default ON; turning it off removes the tint at once. */}
+          <div data-search="appearance mood background tint color time day" className="rounded-3xl bg-[#262626]">
+            <Row icon="🎨" title={st("settings.moodBackground")} subtitle={st("settings.moodBackgroundText")}>
+              <Switch
+                checked={profile.moodBackground !== false}
+                onChange={(v) => update({ moodBackground: v })}
+                label={st("settings.moodBackground")}
+              />
+            </Row>
           </div>
         </div>
 

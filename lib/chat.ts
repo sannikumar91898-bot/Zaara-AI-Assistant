@@ -98,6 +98,15 @@ export interface SendChatOptions {
   audienceMode?: AudienceMode;
   /** A cut-off reply to continue ("Aage likho") — sent with the partial text. */
   continueFrom?: string;
+  /**
+   * Stream Zaara's reply token-by-token: called with each text chunk
+   * and the full text so far, as the server streams it. Only simple
+   * chat turns stream — orchestrator, research, Gmail and the other
+   * branches answer one JSON body, and sendChat returns their reply
+   * whole (onToken is simply not called for those turns). Omit it
+   * for the classic one-shot request.
+   */
+  onToken?: (token: string, fullText: string) => void;
 }
 
 export interface SendChatResult {
@@ -131,6 +140,8 @@ export interface SendChatResult {
   sources?: { title: string; url: string }[];
   /** Deep-research hops actually used (1–8). */
   hops?: number;
+  /** True when a streamed reply stopped mid-stream (provider broke). */
+  streamError?: boolean;
 }
 
 /**
@@ -139,7 +150,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -164,6 +175,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(autonomous ? { autonomous: true } : {}),
         ...(audienceMode ? { audienceMode } : {}),
         ...(continueFrom ? { continueFrom } : {}),
+        ...(onToken ? { stream: true } : {}),
       }),
       signal,
     });
@@ -175,6 +187,75 @@ export async function sendChat({ messages, locale, name, assistantName, memories
 
   if (!res.ok) {
     return { reply: networkErrorReply(locale), offline: true };
+  }
+
+  // Streamed reply (only when onToken was passed and the server chose
+  // the simple path): `data: {"token": "..."}` chunks, then a final
+  // `data: {"done": true, ...}` event. Any other content type is the
+  // normal JSON answer (orchestrator / research / local branches) —
+  // parsed below, exactly as before.
+  const contentType = res.headers.get("content-type") ?? "";
+  if (onToken && contentType.includes("text/event-stream") && res.body) {
+    let fullText = "";
+    let doneMeta: { model?: string; truncated?: boolean; canContinue?: boolean; streamError?: boolean } = {};
+    try {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const handleLine = (line: string) => {
+        if (!line.startsWith("data:")) return;
+        const payload = line.slice(5).trim();
+        if (!payload) return;
+        try {
+          const event = JSON.parse(payload) as {
+            token?: string;
+            done?: boolean;
+            model?: string;
+            truncated?: boolean;
+            canContinue?: boolean;
+            streamError?: boolean;
+          };
+          if (typeof event.token === "string" && event.token) {
+            fullText += event.token;
+            onToken(event.token, fullText);
+          }
+          if (event.done) {
+            doneMeta = {
+              ...(event.model ? { model: event.model } : {}),
+              ...(event.truncated ? { truncated: true } : {}),
+              ...(event.canContinue ? { canContinue: true } : {}),
+              ...(event.streamError ? { streamError: true } : {}),
+            };
+          }
+        } catch {
+          // Skip a malformed event — the reply continues.
+        }
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          handleLine(buffer.slice(0, newline).trim());
+          buffer = buffer.slice(newline + 1);
+          newline = buffer.indexOf("\n");
+        }
+      }
+      const tail = buffer.trim();
+      if (tail) handleLine(tail);
+    } catch (error) {
+      // Stream broke (or the user stopped it): keep what arrived.
+      if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+      if (!fullText) return { reply: networkErrorReply(locale), offline: true };
+      doneMeta = { ...doneMeta, streamError: true, truncated: true, canContinue: true };
+    }
+    return {
+      reply: fullText.trim() || networkErrorReply(locale),
+      offline: false,
+      mode: "simple",
+      ...doneMeta,
+    };
   }
 
   let data: {

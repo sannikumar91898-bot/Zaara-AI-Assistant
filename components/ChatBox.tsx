@@ -14,7 +14,7 @@ import Message, { copyText } from "@/components/Message";
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
-import { handleNameCommand, handleRememberCommand, makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
+import { handleNameCommand, handleRememberCommand, makeAssistantMessage, makeUserMessage, networkErrorReply, sendChat, sessionTitle, toApiTurns, type SendChatResult } from "@/lib/chat";
 import { addAutonomousLog, autonomousReply, loadAutonomousSetting, parseAutonomousCommand, saveAutonomousSetting } from "@/lib/autonomous";
 import { handleFactsForMessage } from "@/lib/facts";
 import { recallFactsForPrompt, saveFact } from "@/lib/db/memory";
@@ -22,7 +22,7 @@ import { getSession, startSession, upsertSession } from "@/lib/db/chat";
 import { loadActiveSession, loadProfile, saveActiveSessionId, saveProfile } from "@/lib/memory";
 import { loadGmailConnection } from "@/lib/gmail";
 import { addSchedule, dueSchedules, loadSchedules, markScheduleRun, saveSchedules, saveStoredJobs, type WorkerJob } from "@/lib/workers";
-import { examplesForMode, looksLikeChildMessage, normalizeAudienceMode } from "@/lib/audience";
+import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
@@ -31,7 +31,8 @@ import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
-import { assistantDisplayName, greetingFor } from "@/lib/persona";
+import { LANGUAGE_OPTIONS } from "@/lib/language";
+import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/persona";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
@@ -317,7 +318,7 @@ function MessagePagePreview({
 }
 
 export default function ChatBox() {
-  const { locale, t } = useLanguage();
+  const { locale, setLocale, t } = useLanguage();
   const router = useRouter();
   // Call-screen chrome is ALWAYS in English — SANNI's rule.
   // Her spoken words/subtitles stay in the user's language;
@@ -347,6 +348,10 @@ export default function ChatBox() {
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
+  // Which assistant message is still streaming in (its live cursor).
+  const [streamingId, setStreamingId] = useState<string | null>(null);
+  // Which picker is open inside the ⋮ menu: language or audience mode.
+  const [menuSection, setMenuSection] = useState<"language" | "mode" | null>(null);
   // A Gmail send draft awaiting the user's explicit confirmation
   // ("Bhej dun?") — nothing is sent until they say yes (voice) or tap
   // "Bhej do". Reading the inbox needs no confirmation.
@@ -401,6 +406,79 @@ export default function ChatBox() {
   // The in-flight reply: Stop cancels the request for real (not just
   // hides its result) and stops any voice that is already speaking.
   const abortRef = useRef<AbortController | null>(null);
+  // Streaming: the in-progress reply's text buffer + throttled flush,
+  // and whether the user is near the bottom — auto-scroll only then,
+  // so reading older messages never yanks the screen.
+  const nearBottomRef = useRef(true);
+  const scrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const streamTextRef = useRef("");
+  const streamFlushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const streamPersistedAtRef = useRef(0);
+
+  /** Smooth auto-scroll, throttled and only when the user is already near the bottom. */
+  const maybeScrollToBottom = useCallback(() => {
+    if (!nearBottomRef.current) return;
+    if (scrollTimerRef.current) return;
+    scrollTimerRef.current = setTimeout(() => {
+      scrollTimerRef.current = null;
+      bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    }, 150);
+  }, []);
+
+  /**
+   * Flush the streaming buffer into the in-progress message. State
+   * updates are cheap; the localStorage persist is throttled (~500ms)
+   * plus a final write, so a long streamed reply doesn't hammer disk.
+   * The thinking dots go away as soon as the first chunk lands.
+   */
+  const flushStreamText = useCallback(
+    (id: string, final = false) => {
+      const text = streamTextRef.current;
+      setSession((prev) => {
+        if (!prev) return prev;
+        const next: ChatSession = {
+          ...prev,
+          messages: prev.messages.map((m) => (m.id === id ? { ...m, text } : m)),
+        };
+        if (final || Date.now() - streamPersistedAtRef.current > 500) {
+          streamPersistedAtRef.current = Date.now();
+          upsertSession(next);
+        }
+        return next;
+      });
+      if (text) setThinking(false);
+      maybeScrollToBottom();
+    },
+    [maybeScrollToBottom],
+  );
+
+  /** Coalesce rapid chunk arrivals into one render every ~120ms — no jitter. */
+  const scheduleStreamFlush = useCallback(
+    (id: string) => {
+      if (streamFlushTimerRef.current) return;
+      streamFlushTimerRef.current = setTimeout(() => {
+        streamFlushTimerRef.current = null;
+        flushStreamText(id);
+      }, 120);
+    },
+    [flushStreamText],
+  );
+
+  // Track whether the user is near the bottom, so streamed chunks
+  // auto-scroll only when they were already reading the latest reply.
+  useEffect(() => {
+    const update = () => {
+      nearBottomRef.current =
+        window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 160;
+    };
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      window.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
   // Visual "bol rahi hai" window after a reply arrives — a timer, not
   // TTS, owns it (see showSpeakingFor below).
   const speakVisualTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -649,6 +727,217 @@ export default function ChatBox() {
     [handlePhotoFile],
   );
 
+  /**
+   * Try Zaara's reply as a stream. The request body mirrors sendChat
+   * exactly (same turns, memories, Gmail token, tone, audience mode),
+   * so the server sees one identical request either way.
+   *
+   * - Server streams (SSE `data:` lines with a text/delta/content
+   *   field, or plain-text chunks): chunks append to the in-progress
+   *   message, throttled, with a live cursor — no fake typing delay.
+   * - Server answers plain JSON (today's /api/chat): the whole reply
+   *   is returned at once and renders normally, exactly as before.
+   * - Transport failure before any text: null, so the caller falls
+   *   back to the plain sendChat path (which returns the honest
+   *   offline reply). A stop mid-stream keeps the partial text.
+   */
+  const attemptStreamReply = useCallback(
+    async (
+      baseMessages: ChatMessage[],
+      signal: AbortSignal,
+      placeholderId: string,
+      vision: string | undefined,
+      opts?: { confirmedSend?: GmailPendingSend },
+    ): Promise<(SendChatResult & { streamed: boolean }) | null> => {
+      type StreamJson = {
+        reply?: string;
+        offline?: boolean;
+        image?: string;
+        pendingAction?: GmailPendingSend;
+        mode?: SendChatResult["mode"];
+        pagePreview?: PagePreview;
+        turns?: number;
+        toolsUsed?: string[];
+        language?: string;
+        sources?: { title: string; url: string }[];
+        hops?: number;
+        truncated?: boolean;
+        canContinue?: boolean;
+        continued?: boolean;
+        schedule?: SendChatResult["schedule"];
+        jobs?: SendChatResult["jobs"];
+        delta?: string;
+        text?: string;
+        content?: string;
+      };
+      const toResult = (data: StreamJson): SendChatResult => ({
+        reply: data.reply ?? networkErrorReply(locale),
+        offline: Boolean(data.offline),
+        ...(data.image ? { image: data.image } : {}),
+        ...(data.pendingAction ? { pendingAction: data.pendingAction } : {}),
+        ...(data.mode ? { mode: data.mode } : {}),
+        ...(data.pagePreview ? { pagePreview: data.pagePreview } : {}),
+        ...(typeof data.turns === "number" ? { turns: data.turns } : {}),
+        ...(data.toolsUsed ? { toolsUsed: data.toolsUsed } : {}),
+        ...(data.language ? { language: data.language } : {}),
+        ...(data.sources ? { sources: data.sources } : {}),
+        ...(typeof data.hops === "number" ? { hops: data.hops } : {}),
+        ...(data.truncated ? { truncated: true } : {}),
+        ...(data.canContinue ? { canContinue: true } : {}),
+        ...(data.continued ? { continued: true } : {}),
+        ...(data.schedule ? { schedule: data.schedule } : {}),
+        ...(data.jobs ? { jobs: data.jobs } : {}),
+      });
+      const lastUser = [...baseMessages].reverse().find((m) => m.role === "user");
+      const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
+      const memories = recallFactsForPrompt();
+      const gmail = loadGmailConnection();
+      let res: Response;
+      try {
+        res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            messages: toApiTurns(baseMessages),
+            locale,
+            name: profile?.name || undefined,
+            ...(profile?.assistantName ? { assistantName: profile.assistantName } : {}),
+            ...(memories.length ? { memories } : {}),
+            detailed,
+            ...(profile?.tone ? { tone: profile.tone } : {}),
+            ...(vision ? { vision } : {}),
+            ...(gmail?.accessToken ? { gmailToken: gmail.accessToken } : {}),
+            ...(gmail?.scopes ? { gmailScopes: gmail.scopes } : {}),
+            ...(opts?.confirmedSend ? { gmailConfirmedSend: opts.confirmedSend } : {}),
+            ...(loadAutonomousSetting() ? { autonomous: true } : {}),
+            ...(profile?.audienceMode ? { audienceMode: normalizeAudienceMode(profile.audienceMode) } : {}),
+          }),
+          signal,
+        });
+      } catch (error) {
+        if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+        return null;
+      }
+      if (!res.ok) return null;
+      const contentType = res.headers.get("content-type") ?? "";
+      const isStream = contentType.includes("text/event-stream") || contentType.includes("text/plain");
+      if (!isStream || !res.body) {
+        let data: StreamJson;
+        try {
+          data = (await res.json()) as StreamJson;
+        } catch {
+          return null;
+        }
+        return { ...toResult(data), streamed: false };
+      }
+      // Streaming body — append chunks to the in-progress message.
+      streamTextRef.current = "";
+      const meta: { final?: StreamJson } = {};
+      const processSsePayload = (payload: string) => {
+        if (!payload || payload === "[DONE]") return;
+        try {
+          const obj = JSON.parse(payload) as StreamJson;
+          const delta = obj.delta ?? obj.text ?? obj.content;
+          if (typeof delta === "string" && delta) {
+            streamTextRef.current += delta;
+            scheduleStreamFlush(placeholderId);
+          } else if (typeof obj.reply === "string") {
+            meta.final = obj;
+          }
+        } catch {
+          streamTextRef.current += payload;
+          scheduleStreamFlush(placeholderId);
+        }
+      };
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      const isSse = contentType.includes("text/event-stream");
+      let lineBuffer = "";
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const text = decoder.decode(value, { stream: true });
+          if (!isSse) {
+            if (text) {
+              streamTextRef.current += text;
+              scheduleStreamFlush(placeholderId);
+            }
+            continue;
+          }
+          lineBuffer += text;
+          const lines = lineBuffer.split("\n");
+          lineBuffer = lines.pop() ?? "";
+          for (const raw of lines) {
+            const line = raw.trim();
+            if (line.startsWith("data:")) processSsePayload(line.slice(5).trim());
+          }
+        }
+        const tail = decoder.decode();
+        if (tail) {
+          if (!isSse) {
+            streamTextRef.current += tail;
+          } else {
+            lineBuffer += tail;
+            for (const raw of lineBuffer.split("\n")) {
+              const line = raw.trim();
+              if (line.startsWith("data:")) processSsePayload(line.slice(5).trim());
+            }
+          }
+        }
+      } catch (error) {
+        if ((error as { name?: string } | null)?.name === "AbortError") {
+          // Stopped mid-stream — keep whatever arrived so far.
+          if (streamFlushTimerRef.current) {
+            clearTimeout(streamFlushTimerRef.current);
+            streamFlushTimerRef.current = null;
+          }
+          flushStreamText(placeholderId, true);
+          throw error;
+        }
+        // Transport failed mid-stream with nothing arrived — caller falls back.
+        if (!streamTextRef.current.trim()) return null;
+        // …with text arrived — keep the partial reply below.
+      }
+      if (streamFlushTimerRef.current) {
+        clearTimeout(streamFlushTimerRef.current);
+        streamFlushTimerRef.current = null;
+      }
+      const accumulated = streamTextRef.current;
+      // A plain-text stream that turned out to be one JSON object —
+      // the server sent the whole reply at once, not chunks.
+      const trimmed = accumulated.trim();
+      if (trimmed.startsWith("{")) {
+        try {
+          const obj = JSON.parse(trimmed) as StreamJson;
+          if (typeof obj.reply === "string") {
+            streamTextRef.current = obj.reply;
+            flushStreamText(placeholderId, true);
+            return { ...toResult(obj), streamed: false };
+          }
+        } catch {
+          // Not JSON — keep the raw text as the reply.
+        }
+      }
+      if (!accumulated.trim() && meta.final && typeof meta.final.reply === "string") {
+        streamTextRef.current = meta.final.reply;
+        flushStreamText(placeholderId, true);
+        return { ...toResult(meta.final), streamed: false };
+      }
+      if (!accumulated.trim()) return null;
+      flushStreamText(placeholderId, true);
+      return {
+        reply: accumulated,
+        offline: false,
+        streamed: true,
+        ...(meta.final?.truncated ? { truncated: true } : {}),
+        ...(meta.final?.pagePreview ? { pagePreview: meta.final.pagePreview } : {}),
+        ...(meta.final?.image ? { image: meta.final.image } : {}),
+      };
+    },
+    [flushStreamText, locale, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, scheduleStreamFlush],
+  );
+
   const fetchReply = useCallback(
     async (baseMessages: ChatMessage[], opts?: { confirmedSend?: GmailPendingSend }) => {
       if (!session) return;
@@ -658,6 +947,9 @@ export default function ChatBox() {
       abortRef.current = controller;
       setThinking(true);
       setNotice(null);
+      // The in-progress message's id, so the catch below can drop it
+      // when it stayed empty (stopped before the first chunk).
+      let streamPlaceholderId: string | null = null;
       try {
         // Vision (call-only): one frame from the camera, described by the
         // server, so Zaara's reply can talk about what she sees. Capped at
@@ -694,6 +986,53 @@ export default function ChatBox() {
             if (controller.signal.aborted) return;
           }
         }
+        // Streaming first: the in-progress message exists from the
+        // start, so chunks have somewhere to land and the cursor
+        // shows while the reply arrives.
+        const placeholder = makeAssistantMessage("");
+        streamPlaceholderId = placeholder.id;
+        setStreamingId(placeholder.id);
+        persist({
+          ...session,
+          messages: [...baseMessages, placeholder],
+          title: sessionTitle([...baseMessages, placeholder]),
+        });
+        let streamed: (SendChatResult & { streamed: boolean }) | null = null;
+        try {
+          streamed = await attemptStreamReply(baseMessages, controller.signal, placeholder.id, vision, opts);
+        } catch (error) {
+          if ((error as { name?: string } | null)?.name === "AbortError") throw error;
+          streamed = null;
+        }
+        if (streamed) {
+          const finalMessage: ChatMessage = {
+            ...placeholder,
+            text: streamed.reply,
+            ...(streamed.image ? { image: streamed.image } : {}),
+            ...(streamed.truncated ? { truncated: true } : {}),
+            ...(streamed.pagePreview ? { pagePreview: streamed.pagePreview } : {}),
+          };
+          if (streamed.schedule) {
+            const existing = loadSchedules();
+            if (!existing.some((s) => s.id === streamed.schedule!.id)) {
+              saveSchedules([...existing, streamed.schedule]);
+            }
+          }
+          if (streamed.jobs?.length) {
+            saveStoredJobs(streamed.jobs as WorkerJob[]);
+          }
+          const nextMessages = [...baseMessages, finalMessage];
+          persist({ ...session, messages: nextMessages, title: sessionTitle(nextMessages) });
+          setPendingGmailSend(streamed.pendingAction ?? null);
+          showSpeakingFor(streamed.reply);
+          return;
+        }
+        // No stream (or the attempt failed before any text) — drop
+        // the empty placeholder and use the plain JSON reply path.
+        setSession((prev) =>
+          prev ? { ...prev, messages: prev.messages.filter((m) => m.id !== placeholder.id) } : prev,
+        );
+        setStreamingId(null);
         const result = await sendChat({
           messages: baseMessages,
           locale,
@@ -751,15 +1090,24 @@ export default function ChatBox() {
       } catch (error) {
         // Stopped by the user — that is not a failure, so no error notice.
         clearSpeakVisual();
+        // An empty in-progress message never lingers; a partial
+        // streamed reply stays, so the user keeps what arrived.
+        if (streamPlaceholderId) {
+          const id = streamPlaceholderId;
+          setSession((prev) =>
+            prev ? { ...prev, messages: prev.messages.filter((m) => !(m.id === id && m.text.trim() === "")) } : prev,
+          );
+        }
         if ((error as { name?: string } | null)?.name !== "AbortError") {
           setNotice("sendFailed");
         }
       } finally {
         if (abortRef.current === controller) abortRef.current = null;
+        setStreamingId(null);
         setThinking(false);
       }
     },
-    [captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.assistantName, profile?.name, session, showSpeakingFor],
+    [attemptStreamReply, captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, session, showSpeakingFor],
   );
 
   const send = useCallback(
@@ -984,6 +1332,7 @@ export default function ChatBox() {
     abortRef.current = null;
     stopSpeaking();
     clearSpeakVisual();
+    setStreamingId(null);
     setThinking(false);
     setNotice("stopped");
   }, [clearSpeakVisual]);
@@ -993,15 +1342,34 @@ export default function ChatBox() {
     abortRef.current = null;
     stopSpeaking();
     clearSpeakVisual();
+    setStreamingId(null);
     setNotice(null);
     const fresh = startSession();
     persist(fresh);
   }, [clearSpeakVisual, persist]);
 
+  /**
+   * Switch who is using Zaara (kids / student / young / professional /
+   * senior) from the chat menu — the same save Settings does, so the
+   * server picks the right persona on the next turn. Senior also turns
+   * on bigger text + slower voice, exactly like Settings.
+   */
+  const applyAudienceMode = useCallback((mode: AudienceMode) => {
+    const base = loadProfile();
+    const next: UserProfile =
+      mode === "senior"
+        ? { ...base, audienceMode: mode, largeText: true, voiceRate: 0.8 }
+        : { ...base, audienceMode: mode };
+    saveProfile(next);
+    setProfile(next);
+    setMenuSection(null);
+  }, []);
+
   const clearChat = useCallback(() => {
     if (!session) return;
     stopSpeaking();
     clearSpeakVisual();
+    setStreamingId(null);
     setNotice(null);
     persist({ ...session, messages: [], title: "Chat" });
   }, [clearSpeakVisual, persist, session]);
@@ -1475,7 +1843,10 @@ export default function ChatBox() {
           <div className="relative">
             <button
               type="button"
-              onClick={() => setTopMenuOpen((v) => !v)}
+              onClick={() => {
+                setTopMenuOpen((v) => !v);
+                setMenuSection(null);
+              }}
               aria-label={t("chat.menu")}
               aria-expanded={topMenuOpen}
               className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
@@ -1488,7 +1859,10 @@ export default function ChatBox() {
                   type="button"
                   aria-hidden
                   tabIndex={-1}
-                  onClick={() => setTopMenuOpen(false)}
+                  onClick={() => {
+                    setTopMenuOpen(false);
+                    setMenuSection(null);
+                  }}
                   className="fixed inset-0 z-30 cursor-default"
                 />
                 <div className="absolute right-0 top-11 z-40 w-72 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
@@ -1510,6 +1884,88 @@ export default function ChatBox() {
                       router.push("/settings#personality");
                     }}
                   />
+                  <div className="my-1 border-t border-white/10" />
+                  {/* Direct entries — the same pages, reachable from chat
+                      instead of buried in Settings. Every row does
+                      something real: a page link or an in-menu picker. */}
+                  <TopMenuLink
+                    icon="🧑‍💻"
+                    title={t("nav.workers")}
+                    href="/workers"
+                    onNavigate={() => {
+                      setTopMenuOpen(false);
+                      setMenuSection(null);
+                    }}
+                  />
+                  <TopMenuLink
+                    icon="🧭"
+                    title={t("nav.browser")}
+                    href="/browser"
+                    onNavigate={() => {
+                      setTopMenuOpen(false);
+                      setMenuSection(null);
+                    }}
+                  />
+                  <TopMenuItem
+                    icon="🌐"
+                    title={t("settings.languageTitle")}
+                    subtitle={LANGUAGE_OPTIONS.find((o) => o.code === locale)?.label}
+                    onClick={() => setMenuSection((v) => (v === "language" ? null : "language"))}
+                  />
+                  {menuSection === "language" && (
+                    <div className="flex flex-wrap gap-1.5 px-3 py-2" role="group" aria-label={t("language.choose")}>
+                      {LANGUAGE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          aria-pressed={locale === opt.code}
+                          onClick={() => {
+                            setLocale(opt.code);
+                            setMenuSection(null);
+                          }}
+                          className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
+                            locale === opt.code ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"
+                          }`}
+                        >
+                          {opt.label}
+                          {locale === opt.code ? " ✓" : ""}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <TopMenuItem
+                    icon="👤"
+                    title="Who is using Zaara?"
+                    subtitle={AUDIENCE_MODE_INFO.find((m) => m.mode === normalizeAudienceMode(profile?.audienceMode))?.label}
+                    onClick={() => setMenuSection((v) => (v === "mode" ? null : "mode"))}
+                  />
+                  {menuSection === "mode" && (
+                    <div className="px-1.5 pb-1.5">
+                      {AUDIENCE_MODE_INFO.map((info) => {
+                        const selected = normalizeAudienceMode(profile?.audienceMode) === info.mode;
+                        return (
+                          <button
+                            key={info.mode}
+                            type="button"
+                            aria-pressed={selected}
+                            onClick={() => applyAudienceMode(info.mode)}
+                            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/10"
+                          >
+                            <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                              {info.icon}
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block text-[15px] font-medium text-[#ececec]">
+                                {info.label}
+                                {selected ? " ✓" : ""}
+                              </span>
+                              <span className="mt-0.5 block text-xs text-[#9a9a9a]">{info.description}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   <TopMenuItem
                     icon="🔍"
                     title={t("chat.menuSearchMemory")}
@@ -1826,6 +2282,7 @@ export default function ChatBox() {
               <Message
                 message={message}
                 isLast={i === session.messages.length - 1}
+                streaming={streamingId === message.id}
                 onRegenerate={regenerate}
                 onContinue={continueLastReply}
               />
@@ -1861,6 +2318,30 @@ export default function ChatBox() {
       {/* Notices and the composer — pinned to the bottom. */}
       <div className="sticky bottom-0 z-20 bg-gradient-to-t from-black via-black to-transparent px-4 pb-3 pt-8">
         <div className="mx-auto w-full max-w-3xl">
+          {/* Quick prompts above the input bar, only while the chat is
+              empty — the same fill-the-composer behaviour as the
+              empty-state chips (tap fills, never auto-sends), for the
+              three jobs SANNI asks most: pack, channel, briefing. */}
+          {session.messages.length === 0 && !inCall && (
+            <div className="mb-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {(locale === "hi" || locale === "mr"
+                ? ["Aaj ka pack banao", "Mere channel ka haal batao", "Subah ki briefing"]
+                : ["Make today's pack", "How is my channel doing?", "Morning briefing"]
+              ).map((text) => (
+                <button
+                  key={text}
+                  type="button"
+                  onClick={() => {
+                    setInput(text);
+                    inputRef.current?.focus();
+                  }}
+                  className="shrink-0 rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
+                >
+                  {text}
+                </button>
+              ))}
+            </div>
+          )}
           {notice && (
             <div
               role={notice === "stopped" || notice === "info" ? "status" : "alert"}

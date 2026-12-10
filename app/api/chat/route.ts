@@ -103,6 +103,15 @@ interface ChatRequestBody {
   autonomous?: boolean;
   /** A cut-off reply the user asked to continue ("Aage likho"). */
   continueFrom?: string;
+  /**
+   * Ask for a streamed reply (Server-Sent Events) instead of one JSON
+   * body. Only the simple 1-turn chat path streams — orchestrator,
+   * deep-research, Gmail, code and the other deterministic branches
+   * always answer JSON, and the client falls back to JSON for those
+   * turns. The client enables this only when it can render tokens
+   * as they arrive (lib/chat.ts `onToken`).
+   */
+  stream?: boolean;
 }
 
 function offlineReply(locale: Locale): string {
@@ -352,6 +361,301 @@ async function callGeminiOnce(
   } finally {
     clearTimeout(timeout);
   }
+}
+
+/**
+ * ---- Streaming (simple 1-turn path only) ----
+ * The client asks with body.stream === true and renders tokens as
+ * they arrive (lib/chat.ts `onToken`). This is REAL provider
+ * streaming — Groq/OpenRouter `stream: true` and Gemini
+ * `streamGenerateContent` — never a typing delay over a finished
+ * reply. The orchestrator tool loop, deep research, and the
+ * deterministic branches (Gmail, code, stocks, digest, …) do NOT
+ * stream: they need the whole answer before they can finish, and
+ * they keep answering JSON. The client falls back to JSON for those
+ * turns automatically.
+ */
+
+/** One text delta from a streamed provider chunk. */
+interface StreamDelta {
+  text: string;
+  /** Provider finish reason when this is the last chunk ("length" = cut off). */
+  finishReason: string | null;
+}
+
+/**
+ * Read a provider SSE body and yield text deltas. One `data:` line =
+ * one JSON object; "[DONE]" ends the stream. A malformed line is
+ * skipped, never fatal — the stream just ends with what arrived.
+ */
+async function* readSseDeltas(
+  body: ReadableStream<Uint8Array>,
+  extract: (data: Record<string, unknown>) => StreamDelta | null,
+): AsyncGenerator<StreamDelta> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let newline = buffer.indexOf("\n");
+      while (newline !== -1) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        if (line.startsWith("data:")) {
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") return;
+          try {
+            const parsed = JSON.parse(payload) as Record<string, unknown>;
+            const delta = extract(parsed);
+            if (delta && (delta.text || delta.finishReason)) yield delta;
+          } catch {
+            // Skip a malformed chunk — the reply continues.
+          }
+        }
+        newline = buffer.indexOf("\n");
+      }
+    }
+    // A final line without a trailing newline.
+    const tail = buffer.trim();
+    if (tail.startsWith("data:")) {
+      const payload = tail.slice(5).trim();
+      if (payload !== "[DONE]") {
+        try {
+          const parsed = JSON.parse(payload) as Record<string, unknown>;
+          const delta = extract(parsed);
+          if (delta && (delta.text || delta.finishReason)) yield delta;
+        } catch {
+          // Ignore.
+        }
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
+
+/** OpenAI-compatible streaming extract: choices[0].delta.content. */
+function openAiDelta(data: Record<string, unknown>): StreamDelta | null {
+  const choices = data.choices as
+    | { delta?: { content?: string }; finish_reason?: string | null }[]
+    | undefined;
+  const first = choices?.[0];
+  if (!first) return null;
+  return {
+    text: typeof first.delta?.content === "string" ? first.delta.content : "",
+    finishReason: first.finish_reason ?? null,
+  };
+}
+
+/** Gemini streaming extract: candidates[0].content.parts[].text. */
+function geminiDelta(data: Record<string, unknown>): StreamDelta | null {
+  const candidates = data.candidates as
+    | { content?: { parts?: { text?: string }[] }; finishReason?: string | null }[]
+    | undefined;
+  const first = candidates?.[0];
+  if (!first) return null;
+  return {
+    text: (first.content?.parts ?? []).map((p) => p.text ?? "").join(""),
+    finishReason: first.finishReason ?? null,
+  };
+}
+
+interface StreamAttempt {
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  label: string;
+  extraHeaders?: Record<string, string>;
+  gemini?: boolean;
+}
+
+/**
+ * Try ONE provider as a stream. Returns the server-sent stream to the
+ * client, or null when this provider could not start streaming (the
+ * caller then tries the next provider). A stream is only returned
+ * after the provider answered 200 — a failed start never becomes an
+ * empty stream.
+ *
+ * Limits, stated plainly: the streamed tokens are the model's raw
+ * text — the JSON path's stage-direction strip and continuation pass
+ * do not run mid-stream (the system prompt already forbids stage
+ * directions). The final `done` event reports truncated/canContinue,
+ * so the client can offer "Aage likho" exactly like the JSON path.
+ * The stock disclaimer IS appended as trailing tokens when the turn
+ * is a stock question.
+ */
+async function tryStreamProvider(
+  attempt: StreamAttempt,
+  system: string,
+  history: IncomingMessage[],
+  maxTokens: number,
+  isStockQuestion: boolean,
+  locale: Locale,
+): Promise<ReadableStream<Uint8Array> | null> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), CHAT_CONFIG.timeoutMs);
+  let res: Response;
+  try {
+    if (attempt.gemini) {
+      res = await fetch(
+        `${attempt.apiUrl}/${attempt.model}:streamGenerateContent?alt=sse`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": attempt.apiKey,
+          },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: system }] },
+            contents: history.map((m) => ({
+              role: m.role === "assistant" ? "model" : "user",
+              parts: [{ text: m.content }],
+            })),
+            generationConfig: { temperature: 0.7, maxOutputTokens: maxTokens },
+          }),
+          signal: controller.signal,
+        },
+      );
+    } else {
+      res = await fetch(attempt.apiUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${attempt.apiKey}`,
+          ...(attempt.extraHeaders ?? {}),
+        },
+        body: JSON.stringify({
+          model: attempt.model,
+          messages: [{ role: "system", content: system }, ...history],
+          temperature: 0.7,
+          max_tokens: maxTokens,
+          stream: true,
+        }),
+        signal: controller.signal,
+      });
+    }
+  } catch {
+    clearTimeout(timeout);
+    return null;
+  }
+  if (!res.ok || !res.body) {
+    clearTimeout(timeout);
+    return null;
+  }
+
+  const extract = attempt.gemini ? geminiDelta : openAiDelta;
+  const encoder = new TextEncoder();
+  let fullText = "";
+  let finishReason: string | null = null;
+
+  const stream = new ReadableStream<Uint8Array>({
+    async start(ctrl) {
+      try {
+        for await (const delta of readSseDeltas(res.body as ReadableStream<Uint8Array>, extract)) {
+          if (delta.text) {
+            fullText += delta.text;
+            ctrl.enqueue(encoder.encode(`data: ${JSON.stringify({ token: delta.text })}\n\n`));
+          }
+          if (delta.finishReason) finishReason = delta.finishReason;
+        }
+        // Stock disclaimer, appended as real trailing tokens (same
+        // rule as the JSON path: every stock reply carries it).
+        if (isStockQuestion) {
+          const disclaimer = ensureStockDisclaimer("", locale);
+          if (disclaimer && !fullText.includes(disclaimer.trim())) {
+            fullText += disclaimer;
+            ctrl.enqueue(encoder.encode(`data: ${JSON.stringify({ token: disclaimer })}\n\n`));
+          }
+        }
+        const truncated =
+          finishReason === "length" || finishReason === "MAX_TOKENS" || looksCutOff(fullText);
+        ctrl.enqueue(
+          encoder.encode(
+            `data: ${JSON.stringify({
+              done: true,
+              model: attempt.model,
+              offline: false,
+              truncated,
+              canContinue: truncated,
+            })}\n\n`,
+          ),
+        );
+        ctrl.close();
+      } catch {
+        // The provider stream broke mid-reply: tell the client the
+        // reply stopped, with what arrived so far kept on screen.
+        try {
+          ctrl.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({ done: true, model: attempt.model, offline: false, truncated: true, canContinue: true, streamError: true })}\n\n`,
+            ),
+          );
+          ctrl.close();
+        } catch {
+          // The client already went away; nothing to send to.
+        }
+      } finally {
+        clearTimeout(timeout);
+      }
+    },
+    cancel() {
+      clearTimeout(timeout);
+      try {
+        void res.body?.cancel();
+      } catch {
+        // Already closed.
+      }
+    },
+  });
+  return stream;
+}
+
+/**
+ * Stream the simple 1-turn reply: Groq → OpenRouter → Gemini, first
+ * provider that starts streaming wins. Returns null when no provider
+ * could start — the caller falls through to the JSON waterfall, which
+ * answers with the honest busy/offline reply.
+ */
+async function streamSimpleReply(
+  system: string,
+  history: IncomingMessage[],
+  maxTokens: number,
+  isStockQuestion: boolean,
+  locale: Locale,
+): Promise<ReadableStream<Uint8Array> | null> {
+  const groqKey = process.env.GROQ_API_KEY;
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
+  const geminiKey = process.env.GEMINI_API_KEY;
+  const attempts: StreamAttempt[] = [];
+  if (groqKey) {
+    attempts.push({ apiUrl: CHAT_CONFIG.apiUrl, apiKey: groqKey, model: CHAT_CONFIG.model, label: "groq" });
+  }
+  if (openRouterKey) {
+    attempts.push({
+      apiUrl: OPENROUTER_CONFIG.apiUrl,
+      apiKey: openRouterKey,
+      model: OPENROUTER_CONFIG.model,
+      label: "openrouter",
+      extraHeaders: { "HTTP-Referer": SITE_URL, "X-Title": "Zaara" },
+    });
+  }
+  if (geminiKey) {
+    attempts.push({
+      apiUrl: GEMINI_CONFIG.apiUrl,
+      apiKey: geminiKey,
+      model: GEMINI_CONFIG.model,
+      label: "gemini",
+      gemini: true,
+    });
+  }
+  for (const attempt of attempts) {
+    const stream = await tryStreamProvider(attempt, system, history, maxTokens, isStockQuestion, locale);
+    if (stream) return stream;
+  }
+  return null;
 }
 
 interface ToolProviderConfig {
@@ -1176,6 +1480,32 @@ export async function POST(req: NextRequest) {
       });
     }
     // Loop failed — fall through to the simple provider waterfall.
+  }
+
+  // 0b) Streaming — only the simple 1-turn path, only when the client
+  // asked (body.stream) and can render tokens as they arrive. Every
+  // branch above already returned, so a streamed turn is always a
+  // plain chat turn. If no provider can start streaming, fall through
+  // to the JSON waterfall, which answers with the honest busy/offline
+  // reply instead of an empty stream.
+  if (body.stream === true) {
+    const stream = await streamSimpleReply(
+      systemForChat,
+      history,
+      maxTokens,
+      isStockQuestion,
+      locale,
+    );
+    if (stream) {
+      return new Response(stream, {
+        headers: {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
+        },
+      });
+    }
   }
 
   // 1) Groq first, with retry + backoff.

@@ -56,6 +56,11 @@ export interface UserProfile {
    */
   largeText?: boolean;
   /**
+   * Subtle mood background tint (time of day + Zaara's tone) on the
+   * app shell. Default ON; Settings can switch it off. Unset = on.
+   */
+  moodBackground?: boolean;
+  /**
    * The name this user gave her in chat ("tumhara naam Naina hai") —
    * a per-user nickname she adopts. Empty/unset means her real name,
    * "Zaara". Stored on this device only, never on the server.

@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLanguage } from "@/lib/i18n";
 import VoiceButton from "@/components/VoiceButton";
 import type { ChatMessage } from "@/lib/types";
@@ -83,9 +83,128 @@ interface MessageProps {
   onRegenerate?: () => void;
   /** Fetch the rest of a cut-off reply ("Aage likho") — only for a truncated last reply. */
   onContinue?: () => void;
+  /** True while this reply is still streaming in — shows a live cursor. */
+  streaming?: boolean;
 }
 
-export default function Message({ message, isLast = false, onRegenerate, onContinue }: MessageProps) {
+/* ------------------------------------------------------------------ */
+/* Code blocks in replies: fenced ``` blocks get a header with the     */
+/* language + a "Copy code" button, and light syntax highlighting     */
+/* (comments / strings / keywords / numbers). No dependency, no       */
+/* dangerouslySetInnerHTML — every token is a React text node.        */
+/* ------------------------------------------------------------------ */
+
+/** comments | strings | keywords | numbers — in that order, so a keyword inside a string stays a string. */
+const TOKEN_RE =
+  /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|#[^\n]*)|("(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`)|\b(const|let|var|function|return|if|else|for|while|do|switch|case|break|continue|class|extends|import|from|export|default|new|try|catch|finally|throw|typeof|await|async|def|print|True|False|None)\b|(\b\d+(?:\.\d+)?\b)/g;
+
+function highlightTokens(code: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  let last = 0;
+  let key = 0;
+  TOKEN_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = TOKEN_RE.exec(code)) !== null) {
+    if (match.index > last) nodes.push(code.slice(last, match.index));
+    const [full, comment, str, keyword, number] = match;
+    const className = comment
+      ? "italic text-[#7a7a7a]"
+      : str
+        ? "text-amber-300"
+        : keyword
+          ? "text-pink-300"
+          : number
+            ? "text-sky-300"
+            : undefined;
+    nodes.push(
+      <span key={key++} className={className}>
+        {full}
+      </span>,
+    );
+    last = match.index + full.length;
+  }
+  if (last < code.length) nodes.push(code.slice(last));
+  return nodes;
+}
+
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const { locale } = useLanguage();
+  const [copiedCode, setCopiedCode] = useState(false);
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
+  const onCopyCode = async () => {
+    if (!(await copyText(code))) return;
+    setCopiedCode(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setCopiedCode(false), 2000);
+  };
+
+  return (
+    <div className="my-2 overflow-hidden rounded-2xl border border-white/10 bg-[#171717]">
+      <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5">
+        <span className="text-xs font-medium text-[#9a9a9a]">{lang || "code"}</span>
+        <button
+          type="button"
+          onClick={() => void onCopyCode()}
+          aria-label={locale === "hi" ? "Code copy karo" : "Copy code"}
+          className="rounded-full px-2.5 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/10"
+        >
+          {copiedCode ? (locale === "hi" ? "✓ Copy ho gaya" : "✓ Copied") : locale === "hi" ? "⧉ Code copy karo" : "⧉ Copy code"}
+        </button>
+      </div>
+      <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
+        <code className="whitespace-pre font-mono">{highlightTokens(code)}</code>
+      </pre>
+    </div>
+  );
+}
+
+/** Inline `code` inside a prose segment — small pill, no block. */
+function renderInlineCode(text: string): ReactNode[] {
+  return text.split(/(`[^`\n]+`)/g).map((part, i) =>
+    part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
+      <code key={i} className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[13px] text-[#ececec]">
+        {part.slice(1, -1)}
+      </code>
+    ) : (
+      <span key={i}>{part}</span>
+    ),
+  );
+}
+
+/**
+ * Render a reply: plain prose stays a pre-wrapped paragraph (as
+ * before), fenced ``` blocks become CodeBlocks with a copy button.
+ * A reply with no code renders exactly like it used to.
+ */
+function renderMessageText(text: string): ReactNode[] {
+  // split() with 2 capture groups -> [prose, lang, code, prose, lang, code, ...]
+  const parts = text.split(/```(\w*)\n?([\s\S]*?)```/g);
+  const nodes: ReactNode[] = [];
+  for (let i = 0; i < parts.length; i += 3) {
+    const prose = parts[i] ?? "";
+    if (prose.trim() !== "") {
+      nodes.push(
+        <p key={`p-${i}`} className="whitespace-pre-wrap">
+          {renderInlineCode(prose)}
+        </p>,
+      );
+    }
+    const code = parts[i + 2];
+    if (code !== undefined) {
+      nodes.push(<CodeBlock key={`c-${i}`} lang={parts[i + 1] ?? ""} code={code.replace(/\n$/, "")} />);
+    }
+  }
+  return nodes;
+}
+
+export default function Message({ message, isLast = false, onRegenerate, onContinue, streaming = false }: MessageProps) {
   const { locale, t } = useLanguage();
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -168,7 +287,12 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
         className="mt-0.5 h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-pink-400/70"
       />
       <div className="min-w-0 flex-1">
-        <p className="whitespace-pre-wrap text-[15px] leading-relaxed text-[#ececec]">{message.text}</p>
+        <div className="text-[15px] leading-relaxed text-[#ececec]">
+          {renderMessageText(message.text)}
+          {streaming && (
+            <span aria-hidden className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-pink-400 align-middle" />
+          )}
+        </div>
         {message.image && (
           <div className="mt-2">
             <img

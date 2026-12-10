@@ -224,6 +224,8 @@
     "languageTitle": "Language",
     "memoryText": "Your name and chats are stored on this device only.",
     "memoryTitle": "Memory",
+    "moodBackground": "Mood background",
+    "moodBackgroundText": "A soft tint that changes with the time of day and Zaara's mood. Very subtle — text always stays easy to read.",
     "subtitle": "Language, voice, avatar, and memory — make Zaara yours.",
     "title": "Settings",
     "voiceRate": "Speaking speed",
