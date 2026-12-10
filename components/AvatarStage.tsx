@@ -8,7 +8,15 @@ import type { AvatarState } from "@/lib/types";
 /**
  * Zaara's "stage" at the top of the chat — she stays present while you
  * talk, like a video call. Same face image as everywhere else, only CSS
- * motion. Sticky, so she never scrolls away mid-conversation.
+ * motion.
+ *
+ * FIX (live failure 2026-12-10): this used to be `sticky top-[122px]`
+ * with a TRANSPARENT background — while scrolling, message text slid
+ * underneath the ~100px avatar and the avatar covered the words
+ * ("Seedhe shabdon me kahein..." line was hidden). It is now STATIC
+ * in the normal flow (it scrolls away with the chat, like every other
+ * row), with a solid black background and a small 48px face, so it
+ * can NEVER overlap message text — phone or desktop.
  *
  * States reuse the avatar.* locale keys: "Zaara yahin hai",
  * "Zaara soch rahi hai", "Zaara bol rahi hai", "Zaara sun rahi hai".
@@ -36,9 +44,9 @@ export default function AvatarStage({
   const status = name === "Zaara" ? t(stateKey) : t(stateKey).replace("Zaara", name);
 
   return (
-    <div className="sticky top-[122px] z-10 -mx-4 bg-transparent px-4 py-2.5">
+    <div className="border-b border-white/10 bg-black px-4 py-2.5">
       <div className="mx-auto flex w-full max-w-3xl items-center gap-3">
-        <AvatarBox state={state} motionEnabled={motionEnabled} size={88} showState={false} />
+        <AvatarBox state={state} motionEnabled={motionEnabled} size={48} showState={false} />
         <div className="min-w-0">
           <p className="text-base font-semibold text-[#ececec]">{name}</p>
           <p className="truncate text-sm text-[#b4b4b4]" aria-live="polite">

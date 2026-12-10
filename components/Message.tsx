@@ -81,9 +81,11 @@ interface MessageProps {
   /** True for the last message in the chat — only it can be regenerated. */
   isLast?: boolean;
   onRegenerate?: () => void;
+  /** Fetch the rest of a cut-off reply ("Aage likho") — only for a truncated last reply. */
+  onContinue?: () => void;
 }
 
-export default function Message({ message, isLast = false, onRegenerate }: MessageProps) {
+export default function Message({ message, isLast = false, onRegenerate, onContinue }: MessageProps) {
   const { locale, t } = useLanguage();
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -122,7 +124,7 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
   // sits above the text, right-aligned like the bubble.
   if (isUser) {
     return (
-      <div className="flex animate-fade-up scroll-mt-[240px] flex-col items-end gap-2">
+      <div className="flex animate-fade-up scroll-mt-[120px] flex-col items-end gap-2">
         {message.image && (
           <img
             src={message.image}
@@ -157,7 +159,7 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
   const actionBtnActive = "bg-white/10 text-[#ececec]";
 
   return (
-    <div className="flex animate-fade-up scroll-mt-[240px] gap-3 py-1">
+    <div className="flex animate-fade-up scroll-mt-[120px] gap-3 py-1">
       <Image
         src="/avatar/zaara-face.webp"
         alt=""
@@ -182,6 +184,18 @@ export default function Message({ message, isLast = false, onRegenerate }: Messa
               {locale === "hi" ? "Download karo" : "Download"}
             </a>
           </div>
+        )}
+        {/* Cut-off reply (token limit): never pretend it finished —
+            offer "Aage likho" so the user can fetch the rest. */}
+        {message.truncated && isLast && onContinue && (
+          <button
+            type="button"
+            onClick={onContinue}
+            className="mt-2 flex items-center gap-1.5 rounded-full bg-blush-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400"
+          >
+            <span aria-hidden>▶</span>
+            {locale === "hi" ? "Aage likho — jawab adhoora hai" : "Continue — this reply was cut off"}
+          </button>
         )}
         <div className="mt-2 flex items-center gap-1">
           <VoiceButton text={message.text} locale={locale} dark iconOnly />

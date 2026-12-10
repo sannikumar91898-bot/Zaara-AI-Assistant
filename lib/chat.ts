@@ -36,12 +36,13 @@ export function makeUserMessage(
   };
 }
 
-export function makeAssistantMessage(text: string, image?: string): ChatMessage {
+export function makeAssistantMessage(text: string, image?: string, truncated?: boolean): ChatMessage {
   return {
     id: newId(),
     role: "assistant",
     text: text.trim(),
     ...(image ? { image } : {}),
+    ...(truncated ? { truncated: true } : {}),
     createdAt: Date.now(),
   };
 }
@@ -87,6 +88,8 @@ export interface SendChatOptions {
   orchestrator?: boolean;
   /** Autonomous mode on this device (SANNI enabled it once). */
   autonomous?: boolean;
+  /** A cut-off reply to continue ("Aage likho") — sent with the partial text. */
+  continueFrom?: string;
 }
 
 export interface SendChatResult {
@@ -96,8 +99,14 @@ export interface SendChatResult {
   image?: string;
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
-  /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "content-pack" / "analytics" / "publish" for the Full Advanced plan, "simple" otherwise (when present). */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish";
+  /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "content-pack" / "analytics" / "publish" for the Full Advanced plan, "code" for the code assistant, "simple" otherwise (when present). */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code";
+  /** True when the reply was cut off mid-sentence — UI shows "Aage likho". */
+  truncated?: boolean;
+  /** True when a "Continue" button can fetch the rest of this reply. */
+  canContinue?: boolean;
+  /** True when this reply is only the continuation of a cut-off reply. */
+  continued?: boolean;
   /** Orchestrator turns used (1–10), when the loop ran. */
   turns?: number;
   /** Tool names the loop used, e.g. ["calculator"], when the loop ran. */
@@ -116,7 +125,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailConfirmedSend, orchestrator, autonomous }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailConfirmedSend, orchestrator, autonomous, continueFrom }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -138,6 +147,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(gmailConfirmedSend ? { gmailConfirmedSend } : {}),
         ...(orchestrator !== undefined ? { orchestrator } : {}),
         ...(autonomous ? { autonomous: true } : {}),
+        ...(continueFrom ? { continueFrom } : {}),
       }),
       signal,
     });
@@ -156,12 +166,15 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     offline?: boolean;
     image?: string;
     pendingAction?: GmailPendingSend;
-    mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish";
+    mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code";
     turns?: number;
     toolsUsed?: string[];
     language?: string;
     sources?: { title: string; url: string }[];
     hops?: number;
+    truncated?: boolean;
+    canContinue?: boolean;
+    continued?: boolean;
   };
   try {
     data = (await res.json()) as typeof data;
@@ -180,6 +193,9 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     ...(data.language ? { language: data.language } : {}),
     ...(data.sources ? { sources: data.sources } : {}),
     ...(typeof data.hops === "number" ? { hops: data.hops } : {}),
+    ...(data.truncated ? { truncated: true } : {}),
+    ...(data.canContinue ? { canContinue: true } : {}),
+    ...(data.continued ? { continued: true } : {}),
   };
 }
 

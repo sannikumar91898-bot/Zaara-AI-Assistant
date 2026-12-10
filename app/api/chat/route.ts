@@ -7,6 +7,8 @@ import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/resea
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
 import { stockInfo } from "@/lib/tools";
 import { buildContentPack, buildChannelSummary, detectAnalyticsIntent, detectContentIntent, formatContentPack } from "@/lib/content";
+import { checkCodeSafety, codeSystemInstruction, detectCodeIntent, runSafeSnippet, staticExplain, templateFor, unsafeCodeReply } from "@/lib/code";
+import type { CodeIntent } from "@/lib/code";
 import { detectPublishIntent, instagramStatus, youtubeStatus } from "@/lib/publish";
 import { canAutonomousAction } from "@/lib/autonomous";
 import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
@@ -27,8 +29,17 @@ export const maxDuration = 60;
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503]);
 /** Retry waits: 800ms, then 1800ms (max 2 retries). */
 const RETRY_DELAYS_MS = [800, 1800];
-const MAX_TOKENS_SHORT = 800;
-const MAX_TOKENS_DETAILED = 1500;
+/**
+ * Token limits — FIX (live failure 2026-12-10): the Navier-Stokes reply
+ * stopped mid-sentence ("kya viscosity") because 1500 detailed tokens
+ * are not enough for a long structured Hindi answer. Short 800→1500,
+ * detailed 1500→3500, so long answers finish instead of cutting off.
+ * A continuation pass below still catches any reply the provider
+ * itself cuts at its own limit.
+ */
+const MAX_TOKENS_SHORT = 1500;
+const MAX_TOKENS_DETAILED = 3500;
+const MAX_TOKENS_CONTINUE = 2000;
 
 interface IncomingMessage {
   role: "user" | "assistant";
@@ -61,6 +72,8 @@ interface ChatRequestBody {
   gmailConfirmedSend?: GmailPendingSend;
   /** Autonomous mode, enabled once by SANNI on his device (default OFF). */
   autonomous?: boolean;
+  /** A cut-off reply the user asked to continue ("Aage likho"). */
+  continueFrom?: string;
 }
 
 function offlineReply(locale: "hi" | "en"): string {
@@ -123,6 +136,21 @@ function retryDelayMs(res: Response, attempt: number): number {
 interface GroqSuccess {
   ok: true;
   reply: string;
+  /** True when the provider stopped at its token limit (finish_reason "length") — the reply is cut off, not finished. */
+  truncated?: boolean;
+}
+
+/**
+ * A reply is cut off when it ends mid-sentence: long enough to be a
+ * real answer, but no closing punctuation / bracket / code fence.
+ * Used with the provider's finish_reason, so a short "Haan!" is
+ * never mistaken for a cut-off reply.
+ */
+function looksCutOff(text: string): boolean {
+  const t = (text ?? "").trim();
+  if (t.length < 200) return false;
+  if (t.endsWith("```")) return false;
+  return !/[.!?…।”"'`)\]}:;]$/.test(t);
 }
 
 interface GroqFailure {
@@ -168,11 +196,11 @@ async function callGroqOnce(
     }
 
     const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
+      choices?: { message?: { content?: string }; finish_reason?: string }[];
     };
     const reply = data.choices?.[0]?.message?.content?.trim();
     if (!reply) return { ok: false, retryable: false, detail: "groq:empty" };
-    return { ok: true, reply };
+    return { ok: true, reply, truncated: data.choices?.[0]?.finish_reason === "length" };
   } catch {
     // Network error / timeout: retryable — the service may just be slow.
     return { ok: false, retryable: true, detail: "groq:network" };
@@ -216,11 +244,11 @@ async function callOpenRouterOnce(
     }
 
     const data = (await res.json()) as {
-      choices?: { message?: { content?: string } }[];
+      choices?: { message?: { content?: string }; finish_reason?: string }[];
     };
     const reply = data.choices?.[0]?.message?.content?.trim();
     if (!reply) return { ok: false, retryable: false, detail: "openrouter:empty" };
-    return { ok: true, reply };
+    return { ok: true, reply, truncated: data.choices?.[0]?.finish_reason === "length" };
   } catch {
     // Network error / timeout: retryable — the service may just be slow.
     return { ok: false, retryable: true, detail: "openrouter:network" };
@@ -262,14 +290,14 @@ async function callGeminiOnce(
       return { ok: false, retryable: RETRYABLE_STATUS.has(res.status), detail: `gemini:${res.status}` };
     }
     const data = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
     };
     const reply = data.candidates?.[0]?.content?.parts
       ?.map((p) => p.text ?? "")
       .join("")
       .trim();
     if (!reply) return { ok: false, retryable: false, detail: "gemini:empty" };
-    return { ok: true, reply };
+    return { ok: true, reply, truncated: data.candidates?.[0]?.finishReason === "MAX_TOKENS" };
   } catch {
     return { ok: false, retryable: true, detail: "gemini:network" };
   } finally {
@@ -362,6 +390,95 @@ async function callProviderWithTools(
 }
 
 /**
+ * One continuation call: the model picks up exactly where a cut-off
+ * reply stopped (the partial reply is passed back as its own last
+ * assistant turn). Groq first, then OpenRouter. Max 1 provider
+ * attempt each — the caller loops at most twice.
+ */
+async function continueTextOnce(
+  partial: string,
+  history: IncomingMessage[],
+  locale: "hi" | "en",
+): Promise<{ ok: boolean; text?: string; truncated?: boolean }> {
+  const groqKey = process.env.GROQ_API_KEY;
+  const openRouterKey = process.env.OPENROUTER_API_KEY;
+  const continueInstruction =
+    locale === "hi"
+      ? "Aage likho — jahan ruka tha wahin se jaari rakho, kuch dobara mat likho, aur jawab ko poora karke khatm karo."
+      : "Continue — pick up exactly where you stopped, do not repeat anything, and finish the answer.";
+  const system =
+    locale === "hi"
+      ? "Tum Zaara ho. Pichla jawab beech me kat gaya tha — use wahin se poora karo, shuru se mat likho."
+      : "You are Zaara. The previous reply was cut off mid-sentence — finish it from exactly where it stopped, do not start over.";
+  const messages = [
+    { role: "system", content: system },
+    ...history.slice(-6),
+    { role: "assistant", content: partial },
+    { role: "user", content: continueInstruction },
+  ];
+  const attempts: { apiUrl: string; apiKey: string; model: string; label: string; headers?: Record<string, string> }[] = [];
+  if (groqKey) attempts.push({ apiUrl: CHAT_CONFIG.apiUrl, apiKey: groqKey, model: CHAT_CONFIG.model, label: "groq" });
+  if (openRouterKey) {
+    attempts.push({
+      apiUrl: OPENROUTER_CONFIG.apiUrl,
+      apiKey: openRouterKey,
+      model: OPENROUTER_CONFIG.model,
+      label: "openrouter",
+      headers: { "HTTP-Referer": SITE_URL, "X-Title": "Zaara" },
+    });
+  }
+  for (const a of attempts) {
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), CHAT_CONFIG.timeoutMs);
+      try {
+        const res = await fetch(a.apiUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${a.apiKey}`, ...(a.headers ?? {}) },
+          body: JSON.stringify({ model: a.model, messages, temperature: 0.7, max_tokens: MAX_TOKENS_CONTINUE }),
+          signal: controller.signal,
+        });
+        if (!res.ok) continue;
+        const data = (await res.json()) as {
+          choices?: { message?: { content?: string }; finish_reason?: string }[];
+        };
+        const text = data.choices?.[0]?.message?.content?.trim();
+        if (!text) continue;
+        return { ok: true, text, truncated: data.choices?.[0]?.finish_reason === "length" || looksCutOff(text) };
+      } finally {
+        clearTimeout(timeout);
+      }
+    } catch {
+      continue;
+    }
+  }
+  return { ok: false };
+}
+
+/**
+ * Finish a possibly cut-off reply: if the provider flagged "length"
+ * or the text ends mid-sentence, ask it to continue (max 2 passes)
+ * and append the continuation. Returns the finished text and whether
+ * it is STILL cut off — in that case the client shows "Aage likho".
+ */
+async function finishLongReply(
+  reply: string,
+  wasTruncated: boolean,
+  history: IncomingMessage[],
+  locale: "hi" | "en",
+): Promise<{ reply: string; truncated: boolean }> {
+  let text = reply;
+  let truncated = wasTruncated || looksCutOff(text);
+  for (let pass = 0; pass < 2 && truncated; pass++) {
+    const cont = await continueTextOnce(text, history, locale);
+    if (!cont.ok || !cont.text) break;
+    text = `${text} ${cont.text}`.trim();
+    truncated = Boolean(cont.truncated) || looksCutOff(text);
+  }
+  return { reply: text, truncated };
+}
+
+/**
  * POST /api/chat — Zaara's brain.
  * Provider order: Groq first (if GROQ_API_KEY is set), then OpenRouter
  * (if OPENROUTER_API_KEY is set), then Gemini backup (if GEMINI_API_KEY
@@ -405,6 +522,30 @@ export async function POST(req: NextRequest) {
    * disclaimer to EVERY stock reply, on every path, even failures. */
   const applyStockDisclaimer = (reply: string): string =>
     isStockQuestion ? ensureStockDisclaimer(reply, locale) : reply;
+
+  // "Aage likho" — continue a cut-off reply. The client sends the
+  // partial reply in body.continueFrom; the server asks the provider
+  // to pick up exactly where it stopped and returns ONLY the new
+  // part (the client appends it). No key = honest offline reply.
+  if (body.continueFrom?.trim()) {
+    const partial = body.continueFrom.trim();
+    const cont = await continueTextOnce(partial, incoming, locale);
+    if (!cont.ok || !cont.text) {
+      return NextResponse.json({ reply: busyReply(locale), offline: true });
+    }
+    return NextResponse.json({
+      reply: cont.text,
+      offline: false,
+      continued: true,
+      truncated: Boolean(cont.truncated),
+      canContinue: Boolean(cont.truncated),
+    });
+  }
+
+  // Code assistant (Step 8) — set here so the model path below can
+  // use it in the system prompt; local (no-key) cases answer below.
+  let codeIntent: CodeIntent | null = lastUser ? detectCodeIntent(lastUser.content) : null;
+  let codeSystemExtra = "";
 
   // Sensitive topics are answered locally, with care.
   // Emergency first (112 / hospital, act now), then self-harm (14416),
@@ -578,6 +719,86 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Code assistant (Step 8, owner-only, sandboxed) — local cases
+  // answer here with NO provider key: run a safe snippet, explain
+  // pasted code statically, or return a built-in template. Write /
+  // fix / deep-explain fall through to the model below (with the
+  // code instruction in the system prompt) when a key exists.
+  if (lastUser && codeIntent) {
+    const hasKey = Boolean(process.env.GROQ_API_KEY || process.env.OPENROUTER_API_KEY || process.env.GEMINI_API_KEY);
+    if (codeIntent.kind === "run") {
+      if (!codeIntent.code) {
+        return NextResponse.json({
+          reply:
+            locale === "hi"
+              ? "Code chalane ke liye code bhi bhej do — ```python ... ``` me likh kar bhejo, main safe sandbox me chala kar output dikha dungi."
+              : "Send the code too, in a ```python ... ``` block, and I'll run it in the safe sandbox and show the output.",
+          offline: false,
+          model: "code-sandbox",
+          mode: "code",
+        });
+      }
+      const safety = checkCodeSafety(codeIntent.code);
+      if (!safety.safe) {
+        return NextResponse.json({ reply: unsafeCodeReply(locale, safety.reason ?? "unsafe"), offline: false, model: "code-sandbox", mode: "code" });
+      }
+      const run = runSafeSnippet(codeIntent.code, codeIntent.language);
+      if (run.ok) {
+        return NextResponse.json({
+          reply:
+            locale === "hi"
+              ? `✅ Code chal gaya (safe sandbox):\n\`\`\`\n${run.output || "(koi output nahi)"}\n\`\`\``
+              : `✅ Code ran (safe sandbox):\n\`\`\`\n${run.output || "(no output)"}\n\`\`\``,
+          offline: false,
+          model: "code-sandbox",
+          mode: "code",
+        });
+      }
+      const runFail =
+        run.detail === "unsafe"
+          ? unsafeCodeReply(locale, "unsafe code")
+          : run.detail === "too-long"
+            ? locale === "hi"
+              ? "Ye code sandbox ke liye bahut bada hai (max 50 lines / 2000 characters) — chhota karke bhejo."
+              : "This code is too big for the sandbox (max 50 lines / 2000 characters) — send a smaller piece."
+            : run.detail === "unsupported"
+              ? locale === "hi"
+                ? `Ye code sandbox me nahi chal sakta — mera sandbox sirf simple cheezein chalata hai (print, hisab, variable, range loop). ${run.output ? `Wajah: ${run.output}` : "Isme import / file / network wali line hai."} Code likhna / samjhana ho to batao, wo kar dungi.`
+                : `This code can't run in the sandbox — it only runs simple things (print, maths, variables, range loops). ${run.output ? `Reason: ${run.output}` : "It has an import / file / network line."} Ask me to write or explain it instead.`
+              : locale === "hi"
+                ? `Code chala nahi — ${run.output || "kuch gadbad hui"}.`
+                : `The code did not run — ${run.output || "something went wrong"}.`;
+      return NextResponse.json({ reply: runFail, offline: false, model: "code-sandbox", mode: "code" });
+    }
+    if (!hasKey) {
+      if (codeIntent.kind === "explain" && codeIntent.code) {
+        return NextResponse.json({
+          reply: staticExplain(codeIntent.code, codeIntent.language, locale),
+          offline: false,
+          model: "code-sandbox",
+          mode: "code",
+        });
+      }
+      if (codeIntent.kind === "write") {
+        const tpl = templateFor(codeIntent.task, codeIntent.language);
+        if (tpl) {
+          return NextResponse.json({
+            reply:
+              locale === "hi"
+                ? `Ye lo, ${tpl.title} ka code (${codeIntent.language}):\n\`\`\`${codeIntent.language}\n${tpl.code}\n\`\`\`\nYe code poora hai — copy karke chala sakte ho.`
+                : `Here is the ${tpl.title} code (${codeIntent.language}):\n\`\`\`${codeIntent.language}\n${tpl.code}\n\`\`\`\nThis code is complete — copy it and run it.`,
+            offline: false,
+            model: "code-sandbox",
+            mode: "code",
+          });
+        }
+      }
+      return NextResponse.json({ reply: offlineReply(locale), offline: true, mode: "code" });
+    }
+    // Provider key exists — the model writes / fixes / explains below.
+    codeSystemExtra = codeSystemInstruction(codeIntent.language, codeIntent.kind, locale);
+  }
+
   const groqKey = process.env.GROQ_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
@@ -613,9 +834,11 @@ export async function POST(req: NextRequest) {
       .filter((m) => m?.key && m?.value)
       .map((m) => ({ key: m.key as string, value: m.value as string })),
   });
-  const systemWithPersona = `${system}\n\n${personaBlock}`;
+  const systemWithPersona = `${system}\n\n${personaBlock}${codeSystemExtra ? `\n\n${codeSystemExtra}` : ""}`;
   const history = incoming.slice(-CHAT_CONFIG.maxMessagesSent);
-  const maxTokens = detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
+  // Code answers get the detailed budget — a half-finished code block
+  // is worse than a long answer.
+  const maxTokens = codeIntent ? MAX_TOKENS_DETAILED : detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
 
   // Language of this turn, detected from the user's own words — not
   // hard-coded to Hindi/English. The UI locale stays hi/en; this only
@@ -673,11 +896,19 @@ export async function POST(req: NextRequest) {
       callModel: researchCallModel,
     });
     if (research.ok && research.reply) {
+      // Truncation fix: a long research answer cut at the token limit
+      // is continued here instead of shown half-finished.
+      const finished = await finishLongReply(
+        ensureCitations(stripStageDirections(research.reply), research.sources),
+        false,
+        history,
+        locale,
+      );
       return NextResponse.json({
         // FIX (live failure 2026-12-10): enforce citations server-side
         // — even if the model dropped [1]/[2] or the Sources list, the
         // reply leaves here with the real Sources list attached.
-        reply: ensureCitations(stripStageDirections(research.reply), research.sources),
+        reply: finished.reply,
         offline: false,
         model: groqKey ? CHAT_CONFIG.model : OPENROUTER_CONFIG.model,
         mode: "deep-research",
@@ -686,6 +917,7 @@ export async function POST(req: NextRequest) {
         language: detected.code,
         sources: research.sources.map((s) => ({ title: s.title, url: s.url })),
         hops: research.hops,
+        ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
       });
     }
     // No sources / final call failed — fall through to orchestrator.
@@ -748,15 +980,21 @@ export async function POST(req: NextRequest) {
       callModel,
     });
     if (orch.ok && orch.reply) {
+      const finished = await finishLongReply(
+        applyStockDisclaimer(stripStageDirections(orch.reply)),
+        Boolean(orch.truncated),
+        history,
+        locale,
+      );
       return NextResponse.json({
-        reply: applyStockDisclaimer(stripStageDirections(orch.reply)),
+        reply: finished.reply,
         offline: false,
         model: orchestratorModel,
-        mode: "orchestrator",
+        mode: codeIntent ? "code" : "orchestrator",
         turns: orch.turns,
         toolsUsed: orch.toolsUsed,
         language: detected.code,
-        ...(orch.truncated ? { truncated: true } : {}),
+        ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
       });
     }
     // Loop failed — fall through to the simple provider waterfall.
@@ -768,7 +1006,19 @@ export async function POST(req: NextRequest) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
-        return NextResponse.json({ reply: applyStockDisclaimer(stripStageDirections(result.reply)), offline: false, model: CHAT_CONFIG.model });
+        const finished = await finishLongReply(
+          applyStockDisclaimer(stripStageDirections(result.reply)),
+          Boolean(result.truncated),
+          history,
+          locale,
+        );
+        return NextResponse.json({
+          reply: finished.reply,
+          offline: false,
+          model: CHAT_CONFIG.model,
+          ...(codeIntent ? { mode: "code" } : {}),
+          ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
+        });
       }
       if (result.detail) providerDetails.push(result.detail);
       if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
@@ -788,10 +1038,18 @@ export async function POST(req: NextRequest) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
+        const finished = await finishLongReply(
+          applyStockDisclaimer(stripStageDirections(result.reply)),
+          Boolean(result.truncated),
+          history,
+          locale,
+        );
         return NextResponse.json({
-          reply: applyStockDisclaimer(stripStageDirections(result.reply)),
+          reply: finished.reply,
           offline: false,
           model: OPENROUTER_CONFIG.model,
+          ...(codeIntent ? { mode: "code" } : {}),
+          ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
         });
       }
       if (result.detail) providerDetails.push(result.detail);
@@ -810,10 +1068,18 @@ export async function POST(req: NextRequest) {
   if (geminiKey) {
     const geminiResult = await callGeminiOnce(geminiKey, systemForChat, history, maxTokens);
     if (geminiResult.ok) {
+      const finished = await finishLongReply(
+        applyStockDisclaimer(stripStageDirections(geminiResult.reply)),
+        Boolean(geminiResult.truncated),
+        history,
+        locale,
+      );
       return NextResponse.json({
-        reply: applyStockDisclaimer(stripStageDirections(geminiResult.reply)),
+        reply: finished.reply,
         offline: false,
         model: GEMINI_CONFIG.model,
+        ...(codeIntent ? { mode: "code" } : {}),
+        ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
       });
     }
     if (geminiResult.detail) providerDetails.push(geminiResult.detail);

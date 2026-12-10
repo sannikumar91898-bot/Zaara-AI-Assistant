@@ -458,7 +458,7 @@ export default function ChatBox() {
           // can gate autonomous posting by it.
           autonomous: loadAutonomousSetting(),
         });
-        const assistantMessage = makeAssistantMessage(result.reply, result.image);
+        const assistantMessage = makeAssistantMessage(result.reply, result.image, result.truncated === true);
         const nextMessages = [...baseMessages, assistantMessage];
         persist({
           ...session,
@@ -651,6 +651,49 @@ export default function ChatBox() {
     persist({ ...session, messages: base, title: sessionTitle(base) });
     void fetchReply(base);
   }, [clearSpeakVisual, fetchReply, persist, session, thinking]);
+
+  /**
+   * "Aage likho" — continue a cut-off reply (token limit, live failure
+   * 2026-12-10: the Navier-Stokes answer stopped at "kya viscosity"
+   * with finished buttons). Fetches ONLY the continuation from the
+   * server and appends it to the same message — never a fresh reply,
+   * never a repeat from the start.
+   */
+  const continueLastReply = useCallback(async () => {
+    if (!session || thinking) return;
+    const last = session.messages[session.messages.length - 1];
+    if (!last || last.role !== "assistant" || !last.truncated) return;
+    setThinking(true);
+    try {
+      const result = await sendChat({
+        messages: session.messages,
+        locale,
+        name: profile?.name || undefined,
+        assistantName: profile?.assistantName || undefined,
+        memories: recallFactsForPrompt(),
+        tone: profile?.tone ?? "warm",
+        continueFrom: last.text,
+      });
+      if (result.continued && result.reply) {
+        const merged: ChatMessage = {
+          ...last,
+          text: `${last.text} ${result.reply}`.trim(),
+          ...(result.truncated ? { truncated: true } : {}),
+        };
+        const nextMessages = [...session.messages.slice(0, -1), merged];
+        persist({ ...session, messages: nextMessages, title: sessionTitle(nextMessages) });
+        showSpeakingFor(result.reply);
+      } else if (result.reply) {
+        // Server could not continue — show its honest reply as a new message.
+        const nextMessages = [...session.messages, makeAssistantMessage(result.reply)];
+        persist({ ...session, messages: nextMessages, title: sessionTitle(nextMessages) });
+      }
+    } catch {
+      setNotice("sendFailed");
+    } finally {
+      setThinking(false);
+    }
+  }, [locale, persist, profile?.assistantName, profile?.name, profile?.tone, session, showSpeakingFor, thinking]);
 
   const stopGenerating = useCallback(() => {
     // Cancel the request for real, stop any voice already speaking,
@@ -1458,6 +1501,7 @@ export default function ChatBox() {
               message={message}
               isLast={i === session.messages.length - 1}
               onRegenerate={regenerate}
+              onContinue={continueLastReply}
             />
           ))}
           {thinking && (

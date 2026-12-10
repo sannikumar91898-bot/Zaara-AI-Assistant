@@ -14,6 +14,8 @@ export interface ChatMessage {
   text: string;
   /** Generated image (data URI) — shown in this chat only, never stored. */
   image?: string;
+  /** True when this reply was cut off mid-sentence (token limit) — the UI shows an "Aage likho" / Continue button. */
+  truncated?: boolean;
   /** Attached file (non-image): shown by name + size, never stored. */
   fileName?: string;
   fileSize?: number;
@@ -62,7 +64,9 @@ export interface ChatApiResponse {
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
   /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer, "content-pack" for a YouTube/Reels pack, "analytics" for a channel summary, "publish" for a YouTube/Instagram post attempt. */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish";
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish" | "code";
+  /** True when a "Continue" button can fetch the rest of this reply. */
+  canContinue?: boolean;
   /** Orchestrator turns used (1–10), when the loop ran. */
   turns?: number;
   /** Tool names the loop used, when the loop ran. */
