@@ -70,6 +70,21 @@ export function extractPatternFacts(text: string, toldDate = new Date()): Extrac
     });
   }
 
+  // 1b) Meeting with a date + time: "kal 11 baje Sharma ji se meeting
+  // hai" — saved as its own fact so the Morning Digest can list it.
+  // A vague "meeting hai" with no when is not saved (the plan rule
+  // above already needs a time too).
+  if (/\b(meeting|meetin|appointment|मीटिंग)\b/i.test(sentence) && plan) {
+    const days = DATE_WORD_DAYS[plan[1].toLowerCase()] ?? 0;
+    const target = dateShifted(toldDate, days);
+    const hour = plan[2];
+    const min = plan[3] ? `-${plan[3]}` : "";
+    out.push({
+      key: `meeting:${target}-${hour}${min}`,
+      value: `${sentence} (told on ${told})`,
+    });
+  }
+
   // 2) Recurring routine: "roz subah 8 baje khana khata hoon".
   const routineRe =
     /\b(roz|har roz|daily|every day|har subah|har shaam|रोज|हर रोज|हर सुबह|हर शाम)\b[^.!?]{0,80}?\b(\d{1,2})(?::(\d{2}))?\s*(baje|am|pm|o'clock|बजे)?\s*([A-Za-z\u0900-\u097F]{2,20})?/i;

@@ -238,6 +238,59 @@ export interface WebSearchResult {
   text: string;
 }
 
+/* ------------------------------------------------------------------ */
+/* Ultron powers — YouTube + Stocks (both are web search, honestly)    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * YouTube search (no API key): searches the public web for the video
+ * or channel and returns its real title/description/link. Zaara
+ * CANNOT watch the video or read its transcript — the result says so.
+ * Never invents a video, a summary, or a link.
+ */
+export async function youtubeSearch(query: string): Promise<WebSearchResult> {
+  const clean = (query ?? "").trim().slice(0, 200);
+  if (!clean) return { ok: false, text: "youtube_search: no video or channel to look for." };
+  const result = await webSearch(`${clean} YouTube video`);
+  if (!result.ok) {
+    return {
+      ok: false,
+      text: "youtube_search: I could not search YouTube right now — say so honestly instead of guessing.",
+    };
+  }
+  return {
+    ok: true,
+    text:
+      `YouTube search (public web results only — I cannot watch the video itself, only search its public title and description):\n${result.text}`,
+  };
+}
+
+/** The disclaimer every stock answer must carry — never drop it. */
+export const STOCK_DISCLAIMER =
+  "Ye salah nahi hai — main koi financial advisor nahi hoon, aur ye khareedne ya bechne ki salah nahi hai. Koi bhi paisa lagane se pehle khud jaanch lein ya ek licensed advisor se baat karein. / This is not advice — I am not a financial advisor, and this is not a buy or sell recommendation.";
+
+/**
+ * Stock / market info (no trading, no recommendation): a public web
+ * summary of a share, index or market. The disclaimer is part of the
+ * tool result, so the model repeats it in the reply. Never invents
+ * a price — when the search finds nothing, it says so.
+ */
+export async function stockInfo(query: string): Promise<WebSearchResult> {
+  const clean = (query ?? "").trim().slice(0, 200);
+  if (!clean) return { ok: false, text: `stock_info: no share or market to look up. ${STOCK_DISCLAIMER}` };
+  const result = await webSearch(`${clean} share price today`);
+  if (!result.ok) {
+    return {
+      ok: false,
+      text: `stock_info: I could not look up this share/market right now — say so honestly instead of guessing. ${STOCK_DISCLAIMER}`,
+    };
+  }
+  return {
+    ok: true,
+    text: `${result.text}\n${STOCK_DISCLAIMER}`,
+  };
+}
+
 /**
  * Public web summary via the DuckDuckGo Instant Answer API (no key,
  * no signup). Returns the short abstract + up to 3 related results

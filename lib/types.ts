@@ -61,8 +61,8 @@ export interface ChatApiResponse {
   model?: string;
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
-  /** "orchestrator" when the server used the Step 1 tool loop. */
-  mode?: "simple" | "orchestrator";
+  /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest. */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest";
   /** Orchestrator turns used (1–10), when the loop ran. */
   turns?: number;
   /** Tool names the loop used, when the loop ran. */
@@ -71,4 +71,8 @@ export interface ChatApiResponse {
   language?: string;
   /** True when the 10-turn cap was hit and the reply summarises the work so far. */
   truncated?: boolean;
+  /** Real cited sources, only for deep-research replies — never invented. */
+  sources?: { title: string; url: string }[];
+  /** Deep-research hops actually used (1–8). */
+  hops?: number;
 }

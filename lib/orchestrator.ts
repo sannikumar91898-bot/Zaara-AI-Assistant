@@ -15,7 +15,7 @@
  *   be type-checked on its own.
  */
 
-import { calculate, searchMemory, think, webSearch } from "./tools";
+import { calculate, searchMemory, stockInfo, think, webSearch, youtubeSearch } from "./tools";
 import type { MemoryFact } from "./tools";
 
 /* ------------------------------------------------------------------ */
@@ -370,6 +370,36 @@ export const ORCHESTRATOR_TOOLS: ToolDefinition[] = [
       },
     },
   },
+  {
+    type: "function",
+    function: {
+      name: "youtube_search",
+      description:
+        "Search YouTube (public web results, no API key) for a video or channel. Returns the real title/description/link, or an honest failure. Zaara cannot watch the video or read its transcript — say so, never invent a video summary.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "The video or channel to look for, e.g. 'Shivang Sharma Ultron'." },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "stock_info",
+      description:
+        "Look up a public summary of a share, index or market (no trading, no recommendation). The result always carries the 'ye salah nahi hai' disclaimer — repeat it in your reply. If it finds no price, say so honestly, never invent a price.",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "The share/index/market, e.g. 'Sensex today' or 'Reliance share price'." },
+        },
+        required: ["query"],
+      },
+    },
+  },
 ];
 
 /* ------------------------------------------------------------------ */
@@ -535,6 +565,14 @@ async function executeTool(
     case "web_search": {
       const query = typeof args.query === "string" ? args.query : "";
       return (await webSearch(query)).text;
+    }
+    case "youtube_search": {
+      const query = typeof args.query === "string" ? args.query : "";
+      return (await youtubeSearch(query)).text;
+    }
+    case "stock_info": {
+      const query = typeof args.query === "string" ? args.query : "";
+      return (await stockInfo(query)).text;
     }
     default:
       return `${name}: unknown tool — refused. Answer without it.`;

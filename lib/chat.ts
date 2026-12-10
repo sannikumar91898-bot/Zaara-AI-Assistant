@@ -1,8 +1,10 @@
 import type { AssistantTone, ChatMessage, ChatRole, Locale } from "@/lib/types";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { setAssistantName, setUserName } from "@/lib/db/user";
+import { saveFact } from "@/lib/db/memory";
 import { looksLikeHindi, newId, titleFromText } from "@/lib/utils";
 import { greetingFor, isDetailedRequest } from "@/lib/persona";
+import { detectRememberCommand, rememberReply } from "@/lib/persona-files";
 
 export interface ChatTurn {
   role: ChatRole;
@@ -92,14 +94,18 @@ export interface SendChatResult {
   image?: string;
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
-  /** "orchestrator" when the server used the tool loop, "simple" otherwise (when present). */
-  mode?: "simple" | "orchestrator";
+  /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "simple" otherwise (when present). */
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest";
   /** Orchestrator turns used (1–10), when the loop ran. */
   turns?: number;
   /** Tool names the loop used, e.g. ["calculator"], when the loop ran. */
   toolsUsed?: string[];
   /** Detected reply language code, e.g. "hi", "hi-roman", "bn", "es". */
   language?: string;
+  /** Real cited sources, only for deep-research replies. */
+  sources?: { title: string; url: string }[];
+  /** Deep-research hops actually used (1–8). */
+  hops?: number;
 }
 
 /**
@@ -147,10 +153,12 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     offline?: boolean;
     image?: string;
     pendingAction?: GmailPendingSend;
-    mode?: "simple" | "orchestrator";
+    mode?: "simple" | "orchestrator" | "deep-research" | "digest";
     turns?: number;
     toolsUsed?: string[];
     language?: string;
+    sources?: { title: string; url: string }[];
+    hops?: number;
   };
   try {
     data = (await res.json()) as typeof data;
@@ -167,7 +175,36 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     ...(typeof data.turns === "number" ? { turns: data.turns } : {}),
     ...(data.toolsUsed ? { toolsUsed: data.toolsUsed } : {}),
     ...(data.language ? { language: data.language } : {}),
+    ...(data.sources ? { sources: data.sources } : {}),
+    ...(typeof data.hops === "number" ? { hops: data.hops } : {}),
   };
+}
+
+/* ---- "Remember this" — explicit save commands (Step 3) ---- */
+// The user tells her in chat — "yaad rakhna ki mujhe chai pasand hai",
+// "remember that I like cricket" — and she saves it herself on this
+// device (her on-device memory) and confirms warmly. No LLM call
+// happens for that turn; the confirmation IS the reply. The server
+// never sees the fact: it lives in localStorage only, per device.
+
+export interface RememberCommandResult {
+  key: string;
+  value: string;
+  reply: string;
+}
+
+/**
+ * Handle an explicit "remember this" command: save it on this device
+ * and return her warm confirmation. Returns null when the message is
+ * not a remember command — the caller then sends it to the chat API
+ * as usual. Only explicit commands save here; ordinary chat facts are
+ * handled by handleFactsForMessage in lib/facts.ts.
+ */
+export function handleRememberCommand(text: string): RememberCommandResult | null {
+  const found = detectRememberCommand(text);
+  if (!found) return null;
+  if (!saveFact(found.key, found.value)) return null;
+  return { key: found.key, value: found.value, reply: rememberReply(found, text) };
 }
 
 /** Calm, honest message when the reply could not be fetched at all. */

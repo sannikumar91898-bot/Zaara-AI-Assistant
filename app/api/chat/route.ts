@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 import { isDetailedRequest, stripStageDirections, systemPromptFor } from "@/lib/persona";
+import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
+import { needsDeepResearch, runDeepResearch } from "@/lib/research";
+import { buildMorningDigest, detectUltronIntent } from "@/lib/ultron";
 import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
 import { handleGmailChat } from "@/lib/gmail-actions";
@@ -288,6 +291,8 @@ async function callProviderWithTools(
   messages: ModelMessage[],
   tools: ToolDefinition[],
   maxTokens: number,
+  /** Research uses 0.3 (careful, factual); chat uses 0.7 (warm). */
+  temperature = 0.7,
 ): Promise<ModelCallResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), cfg.timeoutMs);
@@ -303,7 +308,7 @@ async function callProviderWithTools(
         model: cfg.model,
         messages,
         ...(tools.length > 0 ? { tools } : {}),
-        temperature: 0.7,
+        temperature,
         max_tokens: maxTokens,
       }),
       signal: controller.signal,
@@ -443,6 +448,21 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Morning Digest (Step 4 hook, text-only): "good morning" / "subah ki
+  // briefing" — built from on-device facts only, no provider, no key,
+  // works even offline. Google Calendar / Gmail triage is owner-only
+  // later; this digest never invents a meeting or an email.
+  if (lastUser && detectUltronIntent(lastUser.content) === "digest") {
+    const digest = buildMorningDigest({
+      name: body.name,
+      locale,
+      memories: (body.memories ?? [])
+        .filter((m) => m?.key && m?.value)
+        .map((m) => ({ key: m.key as string, value: m.value as string })),
+    });
+    return NextResponse.json({ reply: digest, offline: false, model: "digest", mode: "digest" });
+  }
+
   const groqKey = process.env.GROQ_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
@@ -465,6 +485,20 @@ export async function POST(req: NextRequest) {
     tone,
     vision: body.vision?.trim().slice(0, 500),
   });
+  // Step 3 persona files (OpenJarvis SOUL.md / USER.md / MEMORY.md
+  // pattern): the same facts, restated as a short structured block so
+  // the model treats them as identity, not just a list. The server
+  // stores nothing — this block lives only inside this one request.
+  const personaBlock = buildPersonaBlock({
+    name: body.name,
+    assistantName: body.assistantName,
+    locale,
+    tone,
+    memories: (body.memories ?? [])
+      .filter((m) => m?.key && m?.value)
+      .map((m) => ({ key: m.key as string, value: m.value as string })),
+  });
+  const systemWithPersona = `${system}\n\n${personaBlock}`;
   const history = incoming.slice(-CHAT_CONFIG.maxMessagesSent);
   const maxTokens = detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
 
@@ -475,8 +509,69 @@ export async function POST(req: NextRequest) {
   const detected = lastUser ? detectChatLanguage(lastUser.content) : detectChatLanguage("");
   const systemForChat =
     detected.code === "en" || detected.code === "hi"
-      ? system
-      : `${system}\n${languageInstruction(detected)}`;
+      ? systemWithPersona
+      : `${systemWithPersona}\n${languageInstruction(detected)}`;
+
+  // 0a) Deep Research (Step 2) — multi-hop research with real
+  // citations, low temperature (0.3). Runs before the orchestrator:
+  // a research question gets cited sources, not just a tool-loop
+  // answer. If no source is found, it falls through to the
+  // orchestrator/simple path with an honest reply — never a fake
+  // citation.
+  if (lastUser && body.orchestrator !== false && needsDeepResearch(lastUser.content) && (groqKey || openRouterKey)) {
+    const researchCallModel = async (
+      messages: ModelMessage[],
+      tools: ToolDefinition[],
+    ): Promise<ModelCallResult> => {
+      const researchMaxTokens = MAX_TOKENS_DETAILED;
+      if (groqKey) {
+        const r = await callProviderWithTools(
+          { label: "groq", apiUrl: CHAT_CONFIG.apiUrl, apiKey: groqKey, model: CHAT_CONFIG.model, timeoutMs: CHAT_CONFIG.timeoutMs },
+          messages,
+          tools,
+          researchMaxTokens,
+          0.3,
+        );
+        if (r.ok) return r;
+      }
+      if (openRouterKey) {
+        return callProviderWithTools(
+          {
+            label: "openrouter",
+            apiUrl: OPENROUTER_CONFIG.apiUrl,
+            apiKey: openRouterKey,
+            model: OPENROUTER_CONFIG.model,
+            timeoutMs: OPENROUTER_CONFIG.timeoutMs,
+            extraHeaders: { "HTTP-Referer": SITE_URL, "X-Title": "Zaara" },
+          },
+          messages,
+          tools,
+          researchMaxTokens,
+          0.3,
+        );
+      }
+      return { ok: false, retryable: true, detail: "research:no-provider" };
+    };
+    const research = await runDeepResearch({
+      question: lastUser.content,
+      detected,
+      callModel: researchCallModel,
+    });
+    if (research.ok && research.reply) {
+      return NextResponse.json({
+        reply: stripStageDirections(research.reply),
+        offline: false,
+        model: groqKey ? CHAT_CONFIG.model : OPENROUTER_CONFIG.model,
+        mode: "deep-research",
+        turns: research.hops,
+        toolsUsed: ["web_search"],
+        language: detected.code,
+        sources: research.sources.map((s) => ({ title: s.title, url: s.url })),
+        hops: research.hops,
+      });
+    }
+    // No sources / final call failed — fall through to orchestrator.
+  }
 
   // 0) Orchestrator tool loop (Step 1) — only for questions that need
   // a tool (maths, memory, web, research). Simple chat skips it and
@@ -525,7 +620,7 @@ export async function POST(req: NextRequest) {
     };
 
     const orch = await runOrchestrator({
-      system,
+      system: systemWithPersona,
       history,
       memories: (body.memories ?? [])
         .filter((m) => m?.key && m?.value)

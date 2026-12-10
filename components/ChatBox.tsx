@@ -13,7 +13,7 @@ import Message, { copyText } from "@/components/Message";
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
-import { handleNameCommand, makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
+import { handleNameCommand, handleRememberCommand, makeAssistantMessage, makeUserMessage, sendChat, sessionTitle } from "@/lib/chat";
 import { handleFactsForMessage } from "@/lib/facts";
 import { recallFactsForPrompt } from "@/lib/db/memory";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
@@ -580,6 +580,19 @@ export default function ChatBox() {
         }
       }
 
+      // A "remember this" command ("yaad rakhna ki mujhe chai pasand
+      // hai") — typed chat only, never in a call. She saves the fact
+      // herself on this device and confirms warmly; no LLM call for
+      // this turn. The fact survives into every later chat.
+      if (!callActiveRef.current) {
+        const remembered = handleRememberCommand(text);
+        if (remembered) {
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(remembered.reply)] });
+          showSpeakingFor(remembered.reply);
+          return;
+        }
+      }
+
       // Remember what matters: routines, plans, preferences — saved on
       // this device so a new chat still knows them. Pattern facts save
       // instantly; the LLM extraction runs in the background and never
@@ -903,8 +916,15 @@ export default function ChatBox() {
     })();
     // Call karte hi Zaara pehle bolti hai — user ko chupchaap intezaar
     // nahi karna padta. Greeting bolkar hi sunna shuru karti hai.
-    // The greeting also shows as the first subtitle.
-    const callGreeting = greetingFor(undefined, locale, false, assistantName);
+    // The greeting also shows as the first subtitle. It uses the
+    // user's name when known, and "welcome back" when they have
+    // chatted before — like an old friend, not a stranger.
+    const callGreeting = greetingFor(
+      profile?.name || undefined,
+      locale,
+      (session?.messages.length ?? 0) > 0,
+      assistantName,
+    );
     setCallCaption(callGreeting);
     callPhaseRef.current = "speaking";
     setSpeaking(true);
@@ -917,7 +937,7 @@ export default function ChatBox() {
     };
     const started = speak(callGreeting, locale, rate, afterGreeting);
     if (!started) afterGreeting();
-  }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, profile?.voiceRate, startCamera]);
+  }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, profile?.name, profile?.voiceRate, session?.messages.length, startCamera]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
   const toggleSpeaker = useCallback(() => {
