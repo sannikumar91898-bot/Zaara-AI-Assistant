@@ -52,6 +52,15 @@ async function postToken(body: URLSearchParams): Promise<TokenResponse | null> {
   const clientId = process.env.GOOGLE_CLIENT_ID;
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET;
   if (!clientId || !clientSecret) return null;
+  // FIX (2026-12-10, live failure): Google's token endpoint for a
+  // confidential Web client REQUIRES client_id + client_secret in the
+  // token request. They were only checked for existence here and never
+  // sent, so every code exchange failed with invalid_client and the
+  // callback always landed on /connectors?gmail=error — even though
+  // sign-in itself opened fine. The GitHub callback already sends
+  // both values; Google needs the same, as form fields.
+  body.set("client_id", clientId);
+  body.set("client_secret", clientSecret);
   let res: Response;
   try {
     res = await fetch(GOOGLE_TOKEN_URL, {
