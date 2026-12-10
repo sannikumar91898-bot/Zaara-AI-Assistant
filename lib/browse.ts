@@ -117,11 +117,45 @@ const OPEN_WORDS = [
   // Roman Hinglish / Hindi
   "kholo", "khol", "dekho", "dekh", "khol kar", "kholkar", "ye link", "is link",
   "ye page", "is page", "ye video", "is video", "ye site", "is site", "ye website",
+  "is website", "website ke baare",
   "chala", "chalao", "bajao", "dikhao",
   // Devanagari Hindi
   "खोलो", "खोल", "देखो", "देख", "यह लिंक", "इस लिंक", "यह पेज", "इस पेज",
   "यह वीडियो", "इस वीडियो", "चलाओ", "दिखाओ",
 ];
+
+/**
+ * Bare domains typed without a scheme — "example.com", "www.youtube.com/
+ * watch?v=...", "youtu.be/dQw4w9WgXcQ". Email addresses are stripped
+ * first (so "mera email example@gmail.com hai" never opens a page),
+ * and http(s) URLs are stripped too (extractUrls already owns those).
+ * Returns the domain token as typed, without a scheme.
+ */
+export function extractBareDomains(text: string): string[] {
+  const noEmails = (text ?? "").replace(
+    /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
+    " ",
+  );
+  const noUrls = noEmails.replace(/https?:\/\/[^\s<>"')\]]+/g, " ");
+  const matches = noUrls.matchAll(
+    /(?:^|[\s(])((?:www\.)?[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)*\.[A-Za-z]{2,}(?:\/[^\s<>"')\]]*)?)/g,
+  );
+  const out: string[] = [];
+  for (const m of matches) {
+    const token = (m[1] ?? "").replace(/[.,;:!?)]+$/, "").replace(/\)+$/, "");
+    if (token.length < 4 || token.length > 2000) continue;
+    // Must parse as a host with a real TLD — "v1.2.3" and "file."
+    // do not, "file.txt" does (and then fails honestly on fetch).
+    try {
+      const host = new URL(`https://${token}`).hostname;
+      if (!host.includes(".") || !/\.[A-Za-z]{2,}$/.test(host)) continue;
+    } catch {
+      continue;
+    }
+    out.push(token);
+  }
+  return out;
+}
 
 /**
  * Detect "open / check this link" intent in a chat message.
@@ -137,16 +171,38 @@ const OPEN_WORDS = [
  * is essentially just one URL (the text around it is empty or very
  * short), open it. A link mentioned inside a longer message is
  * still not an open request.
+ *
+ * FIX2 (live failure 2026-12-10, commit 927fbe6c): the scheme-less
+ * form never worked at all — "example.com" (no https://) has no
+ * http(s) URL for extractUrls to find, so it fell to the model,
+ * which dismissed it as a stray link ("Are re, ye kahan kho gaye
+ * tum?"). Verified live: bare "https://example.com" DOES return
+ * mode "browse" now, but bare "example.com" still takes the model
+ * path. A bare domain is the same request — normalise it to
+ * https:// and open it, with the same open-word / bare-paste rules.
+ * Email addresses are never treated as links.
  */
 export function detectOpenPageIntent(text: string): string | null {
-  const urls = extractUrls(text);
-  if (urls.length === 0) return null;
   const lower = (text ?? "").toLowerCase();
-  if (OPEN_WORDS.some((w) => lower.includes(w))) return urls[0];
-  if (isYouTubeVideoUrl(urls[0])) return urls[0];
-  if (urls.length === 1) {
-    const rest = (text ?? "").replace(urls[0], "").replace(/https?:\/\/[^\s<>"')\]]+/g, "").trim();
-    if (rest.length <= 80) return urls[0];
+  const hasOpenWord = OPEN_WORDS.some((w) => lower.includes(w));
+  const urls = extractUrls(text);
+  if (urls.length > 0) {
+    if (hasOpenWord) return urls[0];
+    if (isYouTubeVideoUrl(urls[0])) return urls[0];
+    if (urls.length === 1) {
+      const rest = (text ?? "").replace(urls[0], "").replace(/https?:\/\/[^\s<>"')\]]+/g, "").trim();
+      if (rest.length <= 80) return urls[0];
+    }
+    return null;
+  }
+  const bare = extractBareDomains(text);
+  if (bare.length === 0) return null;
+  const first = `https://${bare[0]}`;
+  if (hasOpenWord) return first;
+  if (isYouTubeVideoUrl(first)) return first;
+  if (bare.length === 1) {
+    const rest = (text ?? "").replace(bare[0], "").trim();
+    if (rest.length <= 80) return first;
   }
   return null;
 }

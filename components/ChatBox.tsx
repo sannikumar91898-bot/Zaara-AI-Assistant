@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import VideoAvatar from "@/components/VideoAvatar";
@@ -157,6 +157,9 @@ function PagePreviewCard({
   const openUrl = preview?.url ?? url;
   // Hooks must run before any early return (rules-of-hooks).
   const [playVideo, setPlayVideo] = useState(false);
+  // A thumbnail that failed to load must never leave a black box —
+  // fall back to a title placeholder instead (see below).
+  const [thumbFailed, setThumbFailed] = useState(false);
   if (!openUrl) return null;
   const videoId = preview?.video?.videoId ?? extractYouTubeId(openUrl);
   const title = preview?.video?.title ?? preview?.title ?? (videoId ? "YouTube video" : openUrl);
@@ -165,9 +168,10 @@ function PagePreviewCard({
   // standard i.ytimg.com URL for the video id) is always shown, so
   // the card never looks like a black box while the player loads.
   // The iframe only mounts after the user taps play.
-  const thumbnail =
-    preview?.video?.thumbnail ??
-    (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : undefined);
+  const thumbnail = thumbFailed
+    ? undefined
+    : (preview?.video?.thumbnail ??
+      (videoId ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : undefined));
   const host = (() => {
     try {
       return new URL(openUrl).hostname.replace(/^www\./, "");
@@ -200,9 +204,14 @@ function PagePreviewCard({
           >
             {thumbnail ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={thumbnail} alt="" className="h-full w-full object-cover" />
+              <img src={thumbnail} alt="" onError={() => setThumbFailed(true)} className="h-full w-full object-cover" />
             ) : (
-              <span className="block h-full w-full bg-[#111]" />
+              <span className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#3a0d0d] via-[#1e1e1e] to-black px-6 text-center">
+                <span className="text-sm font-medium leading-snug text-[#ececec]">{title}</span>
+                <span className="text-xs text-[#b4b4b4]">
+                  {locale === "hi" ? "Video chalane ke liye tap karo" : "Tap to play the video"}
+                </span>
+              </span>
             )}
             <span className="absolute inset-0 flex items-center justify-center">
               <span className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 text-2xl text-white shadow-lg">
@@ -213,7 +222,7 @@ function PagePreviewCard({
         )
       ) : thumbnail ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={thumbnail} alt="" className="aspect-video w-full object-cover" />
+        <img src={thumbnail} alt="" onError={() => setThumbFailed(true)} className="aspect-video w-full object-cover" />
       ) : null}
       <div className="p-3">
         <p className="text-sm font-medium leading-snug text-[#ececec]">{title}</p>
@@ -248,12 +257,32 @@ function PagePreviewCard({
 }
 
 /** The preview card for one chat message: its open_page result, or a YouTube link inside its text. */
-function MessagePagePreview({ message, locale }: { message: ChatMessage; locale: "hi" | "en" }) {
+function MessagePagePreview({
+  message,
+  locale,
+  previewedVideoIds,
+}: {
+  message: ChatMessage;
+  locale: "hi" | "en";
+  /** Video ids the server already previewed in this chat — the
+      URL fallback must not render a second, identical card for them. */
+  previewedVideoIds?: ReadonlySet<string>;
+}) {
   if (message.pagePreview) {
     return <PagePreviewCard preview={message.pagePreview} locale={locale} />;
   }
+  // FIX (live failure 2026-12-10): the fallback used to render for
+  // EVERY message carrying a YouTube link — so one pasted video made
+  // TWO identical embeds: one on the user's message (URL fallback)
+  // and one on Zaara's reply (server pagePreview). Now a video the
+  // server already previewed never gets a fallback card; the fallback
+  // only covers videos with no server preview (e.g. a video link
+  // inside a research answer, or a fetch that failed on the server).
   const urls = extractUrls(message.text ?? "");
-  const ytUrl = urls.find((u) => extractYouTubeId(u));
+  const ytUrl = urls.find((u) => {
+    const id = extractYouTubeId(u);
+    return id !== null && !previewedVideoIds?.has(id);
+  });
   if (!ytUrl) return null;
   return <PagePreviewCard url={ytUrl} locale={locale} />;
 }
@@ -1221,6 +1250,20 @@ export default function ChatBox() {
     if (!started) afterSpeech();
   }, [beginListening, inCall, locale, profile?.voiceRate, session]);
 
+  // Video ids the server already previewed in this chat — the
+  // per-message URL fallback must not render a second, identical
+  // embed for them (FIX, live failure 2026-12-10). This hook MUST
+  // sit above the early return below (rules-of-hooks).
+  const previewedVideoIds = useMemo(
+    () =>
+      new Set(
+        (session?.messages ?? [])
+          .map((m) => m.pagePreview?.video?.videoId)
+          .filter((v): v is string => Boolean(v)),
+      ),
+    [session?.messages],
+  );
+
   if (!mounted || !session || !profile) return <Loading />;
 
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
@@ -1634,7 +1677,7 @@ export default function ChatBox() {
                 onRegenerate={regenerate}
                 onContinue={continueLastReply}
               />
-              <MessagePagePreview message={message} locale={locale} />
+              <MessagePagePreview message={message} locale={locale} previewedVideoIds={previewedVideoIds} />
             </div>
           ))}
           {thinking && (
