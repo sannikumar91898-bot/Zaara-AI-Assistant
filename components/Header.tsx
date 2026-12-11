@@ -4,7 +4,6 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Menu from "@/components/Menu";
 import { useLanguage } from "@/lib/i18n";
 
@@ -68,9 +67,6 @@ export default function Header() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <div className="hidden sm:block">
-            <LanguageSwitcher compact />
-          </div>
           <Link
             href="/login"
             className="hidden rounded-full bg-zaara-600 px-4 py-2 text-sm font-semibold text-white shadow-soft transition hover:bg-zaara-700 sm:block"

@@ -32,7 +32,6 @@ import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
-import { LANGUAGE_OPTIONS } from "@/lib/language";
 import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/persona";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, type FalKind } from "@/lib/fal-intent";
@@ -161,8 +160,7 @@ function PagePreviewCard({
 }) {
   const router = useRouter();
   const openUrl = preview?.url ?? url;
-  // Hindi-family locales (hi/mr) get the Hindi card copy; the rest get English.
-  const hi = locale === "hi" || locale === "mr";
+  // Card labels are UI chrome, always English (SANNI 2026-12-11).
   // Hooks must run before any early return (rules-of-hooks).
   const [playVideo, setPlayVideo] = useState(false);
   // Site links start as a SMALL preview card (favicon + host + title
@@ -212,7 +210,7 @@ function PagePreviewCard({
           <span className="block truncate text-[16px] font-semibold leading-snug text-[#ececec]">{title}</span>
           {summary && <span className="mt-1 block truncate text-sm leading-relaxed text-[#b4b4b4]">{summary}</span>}
           <span className="mt-2 block text-xs font-medium text-[#c9a7e8]">
-            {hi ? "▼ Bada karke dekho" : "▼ Tap to expand"}
+            ▼ Tap to expand
           </span>
         </button>
       </div>
@@ -238,7 +236,7 @@ function PagePreviewCard({
           <button
             type="button"
             onClick={() => setPlayVideo(true)}
-            aria-label={hi ? `Video chalao: ${title}` : `Play video: ${title}`}
+            aria-label={`Play video: ${title}`}
             className="relative block aspect-video w-full overflow-hidden bg-black"
           >
             {thumbnail ? (
@@ -248,7 +246,7 @@ function PagePreviewCard({
               <span className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-[#3a0d0d] via-[#1e1e1e] to-black px-6 text-center">
                 <span className="text-sm font-medium leading-snug text-[#ececec]">{title}</span>
                 <span className="text-xs text-[#b4b4b4]">
-                  {hi ? "Video chalane ke liye tap karo" : "Tap to play the video"}
+                  Tap to play the video
                 </span>
               </span>
             )}
@@ -298,14 +296,14 @@ function PagePreviewCard({
             onClick={openInBrowser}
             className="rounded-full bg-[#7448a6] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
           >
-            {hi ? "🌐 Zaara Browser me kholo" : "🌐 Open in Zaara Browser"}
+            🌐 Open in Zaara Browser
           </button>
           <button
             type="button"
             onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}
             className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
           >
-            {hi ? "Browser me kholo ↗" : "Open in browser ↗"}
+            Open in browser ↗
           </button>
           {!videoId && (
             <button
@@ -313,7 +311,7 @@ function PagePreviewCard({
               onClick={() => setExpanded(false)}
               className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
             >
-              {hi ? "▲ Chhota karo" : "▲ Collapse"}
+              ▲ Collapse
             </button>
           )}
         </div>
@@ -425,7 +423,7 @@ async function pollFalUntilDone(
 }
 
 export default function ChatBox() {
-  const { locale, setLocale, t } = useLanguage();
+  const { locale, t } = useLanguage();
   const router = useRouter();
   // Call-screen chrome is ALWAYS in English — SANNI's rule.
   // Her spoken words/subtitles stay in the user's language;
@@ -459,7 +457,7 @@ export default function ChatBox() {
   // Which assistant message is still streaming in (its live cursor).
   const [streamingId, setStreamingId] = useState<string | null>(null);
   // Which picker is open inside the ⋮ menu: language or audience mode.
-  const [menuSection, setMenuSection] = useState<"language" | "mode" | null>(null);
+  const [menuSection, setMenuSection] = useState<"mode" | null>(null);
   // A Gmail send draft awaiting the user's explicit confirmation
   // ("Bhej dun?") — nothing is sent until they say yes (voice) or tap
   // "Bhej do". Reading the inbox needs no confirmation.
@@ -2334,33 +2332,9 @@ export default function ChatBox() {
                       setMenuSection(null);
                     }}
                   />
-                  <TopMenuItem
-                    icon="🌐"
-                    title={t("settings.languageTitle")}
-                    subtitle={LANGUAGE_OPTIONS.find((o) => o.code === locale)?.label}
-                    onClick={() => setMenuSection((v) => (v === "language" ? null : "language"))}
-                  />
-                  {menuSection === "language" && (
-                    <div className="flex flex-wrap gap-1.5 px-3 py-2" role="group" aria-label={t("language.choose")}>
-                      {LANGUAGE_OPTIONS.map((opt) => (
-                        <button
-                          key={opt.code}
-                          type="button"
-                          aria-pressed={locale === opt.code}
-                          onClick={() => {
-                            setLocale(opt.code);
-                            setMenuSection(null);
-                          }}
-                          className={`rounded-full px-3 py-1.5 text-sm font-medium transition ${
-                            locale === opt.code ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"
-                          }`}
-                        >
-                          {opt.label}
-                          {locale === opt.code ? " ✓" : ""}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {/* App language is always English (SANNI 2026-12-11) —
+                      no picker here. Zaara still replies in the language
+                      you speak; that follows your words, not a setting. */}
                   <TopMenuItem
                     icon="👤"
                     title="Who is using Zaara?"
@@ -2679,10 +2653,7 @@ export default function ChatBox() {
           <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{zaaraText(t("chat.emptyText"))}</p>
           <p className="mt-6 text-sm font-medium text-[#ececec]">{t("chat.exampleTitle")}</p>
           <div className="mt-2 flex w-full max-w-md flex-wrap items-center justify-center gap-2">
-            {examplesForMode(
-              normalizeAudienceMode(profile?.audienceMode),
-              locale === "hi" || locale === "mr" ? "hi" : "en",
-            ).map((text) => (
+            {examplesForMode(normalizeAudienceMode(profile?.audienceMode), "en").map((text) => (
               <button
                 key={text}
                 type="button"
@@ -2755,10 +2726,7 @@ export default function ChatBox() {
               three jobs SANNI asks most: pack, channel, briefing. */}
           {session.messages.length === 0 && !inCall && (
             <div className="mb-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {(locale === "hi" || locale === "mr"
-                ? ["Aaj ka pack banao", "Mere channel ka haal batao", "Subah ki briefing"]
-                : ["Make today's pack", "How is my channel doing?", "Morning briefing"]
-              ).map((text) => (
+              {["Make today's pack", "How is my channel doing?", "Morning briefing"].map((text) => (
                 <button
                   key={text}
                   type="button"
@@ -2841,7 +2809,7 @@ export default function ChatBox() {
                 }}
                 className="shrink-0 rounded-full bg-[#3a83f7] px-3 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
               >
-                {locale === "hi" ? "Kids mode on karo" : "Turn on Kids mode"}
+                Turn on Kids mode
               </button>
               <button
                 type="button"

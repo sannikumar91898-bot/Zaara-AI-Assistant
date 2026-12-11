@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import LanguageSwitcher from "@/components/LanguageSwitcher";
 import Loading from "@/components/Loading";
 import { getSessions } from "@/lib/db/chat";
 import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
@@ -67,9 +66,13 @@ export default function ProfilePage() {
         />
         <p className="mt-2 text-xs text-zaara-700/70">{t("profile.saved")}</p>
 
+        {/* App language is always English (SANNI 2026-12-11) — no picker.
+            Zaara still replies in the language you speak. */}
         <div className="mt-5">
           <p className="mb-2 text-sm font-medium text-zaara-800">{t("profile.languageLabel")}</p>
-          <LanguageSwitcher />
+          <p className="rounded-2xl bg-zaara-50 px-4 py-3 text-sm text-zaara-700">
+            English — always. Zaara replies in the language you speak.
+          </p>
         </div>
       </section>
 

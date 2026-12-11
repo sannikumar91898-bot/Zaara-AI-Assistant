@@ -9,7 +9,6 @@ import { clearGmailConnection, GMAIL_SCOPES, hasGoogleScope, loadGmailConnection
 import { loadGithubConnection } from "@/lib/github";
 import { loadWebhooks } from "@/lib/webhooks";
 import { translate, useLanguage } from "@/lib/i18n";
-import { LANGUAGE_OPTIONS } from "@/lib/language";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
@@ -32,13 +31,13 @@ function Switch({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition ${
-        checked ? "bg-[#3a83f7]" : "bg-white/20"
+      className={`relative h-8 w-[52px] shrink-0 rounded-full transition ${
+        checked ? "bg-[#8b63c2] shadow-[0_2px_10px_rgba(139,99,194,0.5)]" : "bg-white/20"
       }`}
     >
       <span
         aria-hidden
-        className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${
+        className={`absolute top-0.5 h-7 w-7 rounded-full bg-white shadow transition-all ${
           checked ? "left-[22px]" : "left-0.5"
         }`}
       />
@@ -47,7 +46,11 @@ function Switch({
 }
 
 function SectionLabel({ children }: { children: ReactNode }) {
-  return <p className="px-2 text-sm text-[#9a9a9a]">{children}</p>;
+  return (
+    <p className="px-3 text-xs font-semibold uppercase tracking-[0.14em] text-[#8a8a8e]">
+      {children}
+    </p>
+  );
 }
 
 function Row({
@@ -65,22 +68,25 @@ function Row({
 }) {
   const inner = (
     <>
-      <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+      <span
+        aria-hidden
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8b63c2]/15 text-xl"
+      >
         {icon}
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[16px] text-[#ececec]">{title}</span>
-        {subtitle && <span className="mt-0.5 block text-sm text-[#9a9a9a]">{subtitle}</span>}
+        <span className="block text-[16px] font-medium text-[#ececec]">{title}</span>
+        {subtitle && <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">{subtitle}</span>}
       </span>
       {children}
       {href && (
-        <span aria-hidden className="shrink-0 text-lg text-[#9a9a9a]">
+        <span aria-hidden className="shrink-0 text-xl text-[#8a8a8e]">
           ›
         </span>
       )}
     </>
   );
-  const classes = "flex items-center gap-3 px-4 py-3.5";
+  const classes = "flex items-center gap-3.5 px-4 py-3.5";
   return href ? (
     <Link href={href} className={`${classes} transition hover:bg-white/5`}>
       {inner}
@@ -93,17 +99,23 @@ function Row({
 function Badge({ tone, children }: { tone: "green" | "gray"; children: ReactNode }) {
   return (
     <span
-      className={`shrink-0 rounded-full px-2.5 py-1 text-xs font-medium ${
-        tone === "green" ? "bg-green-500/15 text-green-400" : "bg-white/10 text-[#b4b4b4]"
+      className={`flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+        tone === "green"
+          ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30"
+          : "bg-white/[0.07] text-[#b4b4b4] ring-1 ring-white/10"
       }`}
     >
+      <span
+        aria-hidden
+        className={`h-1.5 w-1.5 rounded-full ${tone === "green" ? "bg-emerald-400" : "bg-[#8a8a8e]"}`}
+      />
       {children}
     </span>
   );
 }
 
 function ModePreview({ mode }: { mode: ThemeMode }) {
-  const base = "relative h-16 w-full overflow-hidden rounded-xl border border-white/15";
+  const base = "relative h-20 w-full overflow-hidden rounded-2xl border border-white/15";
   if (mode === "light") {
     return (
       <div className={`${base} bg-white`}>
@@ -137,7 +149,7 @@ function ModePreview({ mode }: { mode: ThemeMode }) {
 type ExpandedSection = "personality" | "voice" | null;
 
 export default function SettingsPage() {
-  const { locale, setLocale } = useLanguage();
+  const { locale } = useLanguage();
   // Settings is ALWAYS in English — SANNI's rule, whatever language
   // the rest of the site uses. `st` reads the English strings directly.
   const st = (path: string) => translate("en", path);
@@ -256,17 +268,23 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="-mx-4 -my-8 min-h-[100dvh] bg-[#171717] px-4 py-6 text-[#ececec]">
-      <div ref={listRef} className="mx-auto flex w-full max-w-2xl flex-col gap-5 animate-fade-up">
-        <div className="relative flex items-center justify-center">
+    <div className="-mx-4 -my-8 min-h-[100dvh] bg-[#141416] px-4 pb-10 pt-0 text-[#ececec]">
+      {/* Soft brand wash at the top — the only decoration on the page. */}
+      <div
+        aria-hidden
+        className="pointer-events-none fixed inset-x-0 top-0 h-72 bg-[radial-gradient(80%_100%_at_50%_0%,rgba(139,99,194,0.22),transparent_70%)]"
+      />
+      <div ref={listRef} className="relative mx-auto flex w-full max-w-2xl flex-col gap-6 animate-fade-up">
+        {/* Sticky header with blur — title stays visible while scrolling. */}
+        <div className="sticky top-0 z-20 -mx-4 flex items-center justify-center bg-[#141416]/85 px-4 pb-3 pt-4 backdrop-blur-xl">
           <Link
             href="/chat"
             aria-label="Back to chat"
-            className="absolute left-0 flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+            className="absolute left-4 flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10 active:scale-95"
           >
             <span aria-hidden>←</span>
           </Link>
-          <h1 className="text-center text-xl font-semibold">{st("settings.title")}</h1>
+          <h1 className="text-center text-xl font-bold tracking-tight">{st("settings.title")}</h1>
           <button
             type="button"
             onClick={() => {
@@ -275,7 +293,7 @@ export default function SettingsPage() {
             }}
             aria-label={st("settings.searchSettings")}
             aria-expanded={searchOpen}
-            className="absolute right-0 flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+            className="absolute right-4 flex h-11 w-11 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10 active:scale-95"
           >
             <span aria-hidden>🔍</span>
           </button>
@@ -289,7 +307,7 @@ export default function SettingsPage() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={st("settings.searchSettings")}
             aria-label={st("settings.searchSettings")}
-            className="w-full rounded-full border border-white/15 bg-[#262626] px-4 py-2.5 text-[15px] text-[#ececec] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
+            className="w-full rounded-2xl border border-white/15 bg-[#262626] px-4 py-3 text-[15px] text-[#ececec] shadow-[0_10px_32px_rgba(0,0,0,0.35)] outline-none placeholder:text-[#9a9a9a] focus:border-[#8b63c2]/60"
           />
         )}
 
@@ -298,8 +316,8 @@ export default function SettingsPage() {
         )}
 
         {/* Account — who is using Zaara. */}
-        <div data-search-group className="flex flex-col gap-1.5">
-          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+        <div data-search-group className="flex flex-col gap-2.5">
+          <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="manage account profile name guest">
               <Row
                 icon="👤"
@@ -308,32 +326,22 @@ export default function SettingsPage() {
                 href="/profile"
               />
             </div>
-            <div data-search="language hindi english bengali tamil telugu marathi gujarati punjabi bhasha">
-              <Row icon="🌐" title={st("settings.languageTitle")} subtitle={st("settings.languageText")} />
-              <div className="flex flex-wrap gap-2 px-4 pb-3.5" role="group" aria-label={st("settings.languageTitle")}>
-                {LANGUAGE_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    aria-pressed={locale === opt.code}
-                    onClick={() => setLocale(opt.code)}
-                    className={`rounded-full px-3.5 py-1.5 text-sm font-medium transition ${
-                      locale === opt.code ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"
-                    }`}
-                  >
-                    {opt.label}
-                    {locale === opt.code ? " ✓" : ""}
-                  </button>
-                ))}
-              </div>
+            {/* App language is always English (SANNI 2026-12-11) — no
+                picker here. Zaara still replies in the language you speak. */}
+            <div data-search="language english app language">
+              <Row icon="🌐" title="App language" subtitle="Always English — Zaara replies in the language you speak.">
+                <span className="shrink-0 rounded-full bg-[#8b63c2] px-2.5 py-1 text-xs font-semibold text-white">
+                  English ✓
+                </span>
+              </Row>
             </div>
           </div>
         </div>
 
         {/* Preferences — how Zaara looks, sounds, and talks. */}
-        <div data-search-group className="flex flex-col gap-1.5">
+        <div data-search-group className="flex flex-col gap-2.5">
           <SectionLabel>{st("settings.preferences")}</SectionLabel>
-          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+          <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="avatar motion face">
               <Row icon="🖼️" title={st("settings.avatarTitle")} subtitle={st("settings.avatarText")}>
                 <Switch
@@ -348,9 +356,12 @@ export default function SettingsPage() {
                 type="button"
                 onClick={() => toggleExpanded("personality")}
                 aria-expanded={expanded === "personality"}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/5"
+                className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-white/[0.04]"
               >
-                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                <span
+                  aria-hidden
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8b63c2]/15 text-xl"
+                >
                   💖
                 </span>
                 <span className="min-w-0 flex-1">
@@ -375,19 +386,19 @@ export default function SettingsPage() {
                           onClick={() => update({ tone: option.key })}
                           className={`relative rounded-2xl border px-2.5 py-2.5 text-left transition ${
                             selected
-                              ? "border-[#3a83f7] bg-[#3a83f7]/15"
+                              ? "border-[#8b63c2] bg-[#8b63c2]/15"
                               : "border-white/10 hover:border-white/25"
                           }`}
                         >
                           {selected && (
                             <span
                               aria-hidden
-                              className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#3a83f7] text-[11px] font-bold text-white"
+                              className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#8b63c2] text-[11px] font-bold text-white"
                             >
                               ✓
                             </span>
                           )}
-                          <span className={`block text-[15px] font-semibold ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
+                          <span className={`block text-[15px] font-semibold ${selected ? "text-[#c3aee4]" : "text-[#ececec]"}`}>
                             {option.name}
                           </span>
                           <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{option.text}</span>
@@ -403,9 +414,12 @@ export default function SettingsPage() {
                 type="button"
                 onClick={() => toggleExpanded("voice")}
                 aria-expanded={expanded === "voice"}
-                className="flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-white/5"
+                className="flex w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-white/[0.04]"
               >
-                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+                <span
+                  aria-hidden
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8b63c2]/15 text-xl"
+                >
                   🎙️
                 </span>
                 <span className="min-w-0 flex-1">
@@ -440,9 +454,9 @@ export default function SettingsPage() {
             senior. One face stays the same; only tone, words, speed and
             tools change. Kids mode is safety-first (see lib/audience.ts).
             Senior mode turns on bigger text + slower voice. */}
-        <div data-search-group className="flex flex-col gap-1.5">
+        <div data-search-group className="flex flex-col gap-2.5">
           <SectionLabel>Who is using Zaara?</SectionLabel>
-          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+          <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="audience kids student young professional senior bachcha buzurg mode">
               <div className="px-4 py-3.5">
                 <p className="text-sm text-[#9a9a9a]">
@@ -464,18 +478,18 @@ export default function SettingsPage() {
                           update(patch);
                         }}
                         className={`relative rounded-2xl border px-3 py-2.5 text-left transition ${
-                          selected ? "border-[#3a83f7] bg-[#3a83f7]/15" : "border-white/10 hover:border-white/25"
+                          selected ? "border-[#8b63c2] bg-[#8b63c2]/15" : "border-white/10 hover:border-white/25"
                         }`}
                       >
                         {selected && (
                           <span
                             aria-hidden
-                            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#3a83f7] text-[11px] font-bold text-white"
+                            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#8b63c2] text-[11px] font-bold text-white"
                           >
                             ✓
                           </span>
                         )}
-                        <span className={`block text-[15px] font-semibold ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
+                        <span className={`block text-[15px] font-semibold ${selected ? "text-[#c3aee4]" : "text-[#ececec]"}`}>
                           {info.icon} {info.label}
                         </span>
                         <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{info.description}</span>
@@ -500,9 +514,9 @@ export default function SettingsPage() {
         {/* Connectors — Gmail and YouTube connect for real (Google
             OAuth, tokens on this device); the rows below mirror the
             Connectors page state instead of saying "Coming soon". */}
-        <div data-search-group className="flex flex-col gap-1.5">
+        <div data-search-group className="flex flex-col gap-2.5">
           <SectionLabel>{st("settings.connectors")}</SectionLabel>
-          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+          <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="connectors gmail youtube google workspace github telegram whatsapp webhooks">
               <Row icon="🔌" title={st("settings.connectors")} subtitle={st("settings.connectorsRowText")} href="/connectors" />
             </div>
@@ -576,23 +590,26 @@ export default function SettingsPage() {
         </div>
 
         {/* Data & privacy — everything stays on this device. */}
-        <div data-search-group className="flex flex-col gap-1.5">
+        <div data-search-group className="flex flex-col gap-2.5">
           <SectionLabel>{st("settings.dataPrivacy")}</SectionLabel>
-          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+          <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="memory clear chats delete">
-              <div className="flex items-center gap-3 px-4 py-3.5">
-                <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+              <div className="m-2 flex items-center gap-3.5 rounded-2xl border border-red-500/25 bg-red-500/[0.07] px-4 py-3.5">
+                <span
+                  aria-hidden
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-red-500/15 text-xl"
+                >
                   🗑️
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[16px]">{st("settings.memoryTitle")}</span>
-                  <span className="mt-0.5 block text-sm text-[#9a9a9a]">{st("settings.memoryText")}</span>
-                  {notice && <span className="mt-1 block text-sm text-[#b4b4b4]">{notice}</span>}
+                  <span className="block text-[16px] font-medium">{st("settings.memoryTitle")}</span>
+                  <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">{st("settings.memoryText")}</span>
+                  {notice && <span className="mt-1 block text-sm text-[#fca5a5]">{notice}</span>}
                 </span>
                 <button
                   type="button"
                   onClick={clearChats}
-                  className="shrink-0 rounded-2xl border border-red-500/50 bg-red-500/15 px-4 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/25"
+                  className="shrink-0 rounded-2xl bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_18px_rgba(229,72,77,0.4)] transition hover:bg-[#d93a3f] active:scale-[0.98]"
                 >
                   ⚠️ {st("settings.clearChat")}
                 </button>
@@ -605,7 +622,7 @@ export default function SettingsPage() {
                 only" promise is impossible to miss (UI Batch 3). */}
             <div
               data-search="privacy name chats device only"
-              className="m-2 rounded-2xl border border-[#3a83f7]/30 bg-[#3a83f7]/10"
+              className="m-2 rounded-2xl border border-[#8b63c2]/30 bg-[#8b63c2]/10"
             >
               <Row icon="🔒" title={st("settings.privacy")} subtitle={st("settings.privacyText")} />
             </div>
@@ -613,14 +630,17 @@ export default function SettingsPage() {
         </div>
 
         {/* Appearance — light, dark, or system. */}
-        <div data-search-group id="appearance" className="flex flex-col gap-1.5 scroll-mt-20">
+        <div data-search-group id="appearance" className="flex flex-col gap-2.5 scroll-mt-20">
           <SectionLabel>{st("settings.appearance")}</SectionLabel>
-          <div data-search="appearance theme light dark system color mode" className="rounded-3xl bg-[#262626] px-4 py-4">
+          <div data-search="appearance theme light dark system color mode" className="rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)] px-4 py-4">
             <div className="flex items-center gap-3">
-              <span aria-hidden className="w-6 shrink-0 text-center text-xl">
+              <span
+                aria-hidden
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8b63c2]/15 text-xl"
+              >
                 🌙
               </span>
-              <span className="text-[16px]">{st("settings.colorMode")}</span>
+              <span className="text-[16px] font-medium">{st("settings.colorMode")}</span>
             </div>
             <div className="mt-4 grid grid-cols-3 gap-3">
               {modes.map((mode) => (
@@ -630,13 +650,13 @@ export default function SettingsPage() {
                   aria-pressed={theme === mode}
                   onClick={() => update({ theme: mode })}
                   className={`rounded-2xl p-1 transition ${
-                    theme === mode ? "ring-2 ring-[#3a83f7]" : "ring-1 ring-white/10 hover:ring-white/25"
+                    theme === mode ? "ring-2 ring-[#8b63c2]" : "ring-1 ring-white/10 hover:ring-white/25"
                   }`}
                 >
                   <ModePreview mode={mode} />
                   <span
                     className={`mt-2 block pb-1 text-center text-sm ${
-                      theme === mode ? "font-medium text-[#6ea8ff]" : "text-[#b4b4b4]"
+                      theme === mode ? "font-medium text-[#c3aee4]" : "text-[#b4b4b4]"
                     }`}
                   >
                     {st(`settings.${mode}`)}
@@ -648,7 +668,7 @@ export default function SettingsPage() {
           </div>
           {/* Mood background — subtle time-of-day + tone tint on the app
               shell. Default ON; turning it off removes the tint at once. */}
-          <div data-search="appearance mood background tint color time day" className="rounded-3xl bg-[#262626]">
+          <div data-search="appearance mood background tint color time day" className="rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <Row icon="🎨" title={st("settings.moodBackground")} subtitle={st("settings.moodBackgroundText")}>
               <Switch
                 checked={profile.moodBackground !== false}
@@ -660,9 +680,9 @@ export default function SettingsPage() {
         </div>
 
         {/* Get support. */}
-        <div data-search-group className="flex flex-col gap-1.5">
+        <div data-search-group className="flex flex-col gap-2.5">
           <SectionLabel>{st("settings.getSupport")}</SectionLabel>
-          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+          <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="help support">
               <Row icon="❓" title={st("nav.help")} href="/help" />
             </div>

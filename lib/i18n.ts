@@ -14,10 +14,12 @@ import type { Locale } from "@/lib/types";
 export type LocaleStrings = typeof en;
 
 /**
- * 8 UI languages (file-based — add a language by adding one JSON file
+ * 8 reply languages (file-based — add a language by adding one JSON file
  * + one line here + one LANGUAGE_OPTIONS entry, no code changes).
- * Settings itself always reads English directly (translate("en", …)),
- * per SANNI's standing rule; every other screen uses the active locale.
+ * The UI itself is ALWAYS English (SANNI 2026-12-11): t() in the
+ * LanguageProvider reads the English dictionary no matter the locale.
+ * These files still drive Zaara's REPLIES (chat route, offline/busy
+ * replies) and voice — so do not delete them.
  */
 const dictionaries: Record<Locale, LocaleStrings> = { en, hi, bn, ta, te, mr, gu, pa };
 

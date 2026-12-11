@@ -34,9 +34,8 @@ export const dynamic = "force-dynamic";
  * their tabs or history. Chat links open here (tap a preview card).
  */
 function BrowserView() {
-  const { locale, t } = useLanguage();
+  const { t } = useLanguage();
   const searchParams = useSearchParams();
-  const hi = locale === "hi";
   const [address, setAddress] = useState("");
   const [history, setHistory] = useState<string[]>([]);
   const [index, setIndex] = useState(-1);
@@ -76,7 +75,7 @@ function BrowserView() {
       const res = await fetch(`/api/browse?url=${encodeURIComponent(url)}`);
       const data = (await res.json()) as { ok: boolean; preview?: PagePreview; error?: string };
       if (!data.ok || !data.preview) {
-        setError(data.error ?? (hi ? "Ye page khul nahi paya." : "This page could not be opened."));
+        setError(data.error ?? "This page could not be opened.");
         setLoading(false);
         return;
       }
@@ -88,18 +87,18 @@ function BrowserView() {
       // tap "Preview kholo" to expand, like a real browser's card.
       setView("preview");
     } catch {
-      setError(hi ? "Server se connect nahi ho paya." : "Could not reach the server.");
+      setError("Could not reach the server.");
     } finally {
       setLoading(false);
     }
-  }, [hi]);
+  }, []);
 
   /** New navigation: push onto Zaara's own history stack, then load. */
   const navigate = useCallback(
     (rawUrl: string) => {
       const url = normalizeUrl(rawUrl);
       if (!url) {
-        setError(hi ? "Ye valid link nahi lagta." : "That doesn't look like a valid link.");
+        setError("That doesn't look like a valid link.");
         return;
       }
       // Same URL again = reload, not a duplicate history entry.
@@ -111,7 +110,7 @@ function BrowserView() {
       setIndex((i) => i + 1);
       void load(url);
     },
-    [index, currentUrl, load, hi],
+    [index, currentUrl, load],
   );
 
   /** Back/forward walk the in-page history stack and load that URL. */
@@ -228,7 +227,7 @@ function BrowserView() {
         )}
         {preview.links?.length ? (
           <div className="mt-6">
-            <h2 className="text-sm font-semibold text-[#9a9a9a]">{hi ? "Is page ke links" : "Links on this page"}</h2>
+            <h2 className="text-sm font-semibold text-[#9a9a9a]">Links on this page</h2>
             <ul className="mt-2 space-y-2">
               {preview.links.map((l) => (
                 <li key={l.href}>
@@ -253,16 +252,16 @@ function BrowserView() {
       {/* Browser chrome — address bar + controls. */}
       <div className="sticky top-0 z-20 border-b border-white/10 bg-[#171717]/95 backdrop-blur">
         <div className="mx-auto flex w-full max-w-4xl items-center gap-2 px-3 py-2.5">
-          <Link href="/chat" aria-label={t("common.back")} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10">
+          <Link href="/chat" aria-label={t("common.back")} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10">
             ←
           </Link>
-          <button type="button" onClick={goBack} disabled={index <= 0} aria-label="Back" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10 disabled:opacity-30">
+          <button type="button" onClick={goBack} disabled={index <= 0} aria-label="Back" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10 disabled:opacity-30">
             ‹
           </button>
-          <button type="button" onClick={goForward} disabled={index >= history.length - 1} aria-label="Forward" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10 disabled:opacity-30">
+          <button type="button" onClick={goForward} disabled={index >= history.length - 1} aria-label="Forward" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10 disabled:opacity-30">
             ›
           </button>
-          <button type="button" onClick={() => currentUrl && void load(currentUrl)} disabled={!currentUrl} aria-label="Reload" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10 disabled:opacity-30">
+          <button type="button" onClick={() => currentUrl && void load(currentUrl)} disabled={!currentUrl} aria-label="Reload" className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg transition hover:bg-white/10 disabled:opacity-30">
             ↻
           </button>
           <form
@@ -276,12 +275,12 @@ function BrowserView() {
             <input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder={hi ? "Link ya website likho… (jaise: example.com)" : "Type a link or website… (e.g. example.com)"}
+              placeholder="Type a link or website… (e.g. example.com)"
               aria-label="Address"
               className="min-w-0 flex-1 bg-transparent text-[15px] text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
             />
             <button type="submit" className="shrink-0 rounded-full bg-[#7448a6] px-3 py-1 text-sm font-medium text-white transition hover:bg-[#5f3a8c]">
-              {hi ? "Jao" : "Go"}
+              Go
             </button>
           </form>
           <button
@@ -293,17 +292,17 @@ function BrowserView() {
               setCopied(true);
               setTimeout(() => setCopied(false), 1500);
             }}
-            className="hidden h-9 shrink-0 items-center rounded-full border border-white/15 px-3 text-sm transition hover:bg-white/10 disabled:opacity-30 sm:flex"
+            className="hidden h-11 shrink-0 items-center rounded-full border border-white/15 px-3 text-sm transition hover:bg-white/10 disabled:opacity-30 sm:flex"
           >
-            {copied ? (hi ? "Copy ho gaya ✓" : "Copied ✓") : hi ? "Copy link" : "Copy link"}
+            {copied ? "Copied ✓" : "Copy link"}
           </button>
           <button
             type="button"
             disabled={!currentUrl}
             onClick={() => currentUrl && window.open(currentUrl, "_blank", "noopener,noreferrer")}
-            className="hidden h-9 shrink-0 items-center rounded-full border border-white/15 px-3 text-sm transition hover:bg-white/10 disabled:opacity-30 sm:flex"
+            className="hidden h-11 shrink-0 items-center rounded-full border border-white/15 px-3 text-sm transition hover:bg-white/10 disabled:opacity-30 sm:flex"
           >
-            {hi ? "Browser me kholo ↗" : "Open in browser ↗"}
+            Open in browser ↗
           </button>
         </div>
         {preview && !videoId && (
@@ -314,28 +313,26 @@ function BrowserView() {
               disabled={preview.frameable === false}
               className={`rounded-full px-3 py-1 text-xs font-medium transition ${mode === "live" ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"} disabled:opacity-40`}
             >
-              {hi ? "Live site" : "Live site"}
+              Live site
             </button>
             <button
               type="button"
               onClick={() => setMode("reader")}
               className={`rounded-full px-3 py-1 text-xs font-medium transition ${mode === "reader" ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"}`}
             >
-              {hi ? "Reader view" : "Reader view"}
+              Reader view
             </button>
             <button
               type="button"
               onClick={() => setFullscreen(true)}
-              aria-label={hi ? "Full screen me kholo" : "Open full screen"}
+              aria-label="Open full screen"
               className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
             >
-              ⛶ {hi ? "Full screen" : "Full screen"}
+              ⛶ Full screen
             </button>
             {preview.frameable === false && (
               <span className="text-xs text-[#9a9a9a]">
-                {hi
-                  ? "Ye site live dikhane se mana karti hai (framing blocked) — isliye reader view dikh raha hai."
-                  : "This site blocks live embedding (framing blocked) — showing reader view instead."}
+                {"This site blocks live embedding (framing blocked) — showing reader view instead."}
               </span>
             )}
           </div>
@@ -347,7 +344,7 @@ function BrowserView() {
         {loading && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-center">
             <span aria-hidden className="text-4xl">🌐</span>
-            <p className="text-sm text-[#b4b4b4]">{hi ? "Page khul raha hai…" : "Opening the page…"}</p>
+            <p className="text-sm text-[#b4b4b4]">Opening the page…</p>
           </div>
         )}
         {!loading && error && (
@@ -355,20 +352,16 @@ function BrowserView() {
             <span aria-hidden className="text-4xl">😕</span>
             <p className="max-w-md text-sm leading-relaxed text-[#b4b4b4]">{error}</p>
             <p className="max-w-md text-xs text-[#9a9a9a]">
-              {hi
-                ? "Main link ke baare me andaze se kuch nahi bataungi — dobara koshish karo ya doosra link bhejo."
-                : "I won't guess what's on the link — try again or send another link."}
+              {"I won't guess what's on the link — try again or send another link."}
             </p>
           </div>
         )}
         {!loading && !error && !preview && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-center">
             <span aria-hidden className="text-5xl">🌐</span>
-            <h1 className="text-xl font-semibold">{hi ? "Zaara Browser" : "Zaara Browser"}</h1>
+            <h1 className="text-xl font-semibold">Zaara Browser</h1>
             <p className="max-w-md text-sm leading-relaxed text-[#b4b4b4]">
-              {hi
-                ? "Upar link likho aur kholo — live site, ya reader view jab site live dikhane se mana kare. Ye tumhara browser nahi hai: tumhare tabs aur history ko Zaara kabhi nahi dekhti."
-                : "Type a link above to open it — live site, or reader view when a site refuses live embedding. This is not your browser: Zaara never sees your tabs or history."}
+              {"Type a link above to open it — live site, or reader view when a site refuses live embedding. This is not your browser: Zaara never sees your tabs or history."}
             </p>
             <div className="mt-2 flex flex-wrap justify-center gap-2">
               {["https://example.com", "https://en.wikipedia.org/wiki/India", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"].map((u) => (
@@ -417,27 +410,25 @@ function BrowserView() {
                   onClick={() => setView("open")}
                   className="rounded-full bg-[#7448a6] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
                 >
-                  {videoId ? (hi ? "▶ Video dekho" : "▶ Watch video") : hi ? "Preview kholo" : "Open preview"}
+                  {videoId ? "▶ Watch video" : "Open preview"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setFullscreen(true)}
                   className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
                 >
-                  ⛶ {hi ? "Full screen me kholo" : "Open full screen"}
+                  ⛶ Open full screen
                 </button>
                 <button
                   type="button"
                   onClick={() => currentUrl && window.open(currentUrl, "_blank", "noopener,noreferrer")}
                   className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
                 >
-                  {hi ? "Browser me kholo ↗" : "Open in browser ↗"}
+                  Open in browser ↗
                 </button>
               </div>
               <p className="mt-3 text-xs leading-relaxed text-[#9a9a9a]">
-                {hi
-                  ? "Ye chhota preview hai — poora page dekhne ke liye Preview kholo ya Full screen dabao."
-                  : "This is a small preview — tap Open preview or Full screen to see the whole page."}
+                {"This is a small preview — tap Open preview or Full screen to see the whole page."}
               </p>
             </div>
           </div>
@@ -451,14 +442,14 @@ function BrowserView() {
                 onClick={() => setView("preview")}
                 className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
               >
-                ← {hi ? "Chhota preview" : "Small preview"}
+                ← Small preview
               </button>
               <button
                 type="button"
                 onClick={() => setFullscreen(true)}
                 className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
               >
-                ⛶ {hi ? "Full screen" : "Full screen"}
+                ⛶ Full screen
               </button>
               <span className="truncate text-xs text-[#9a9a9a]">{host}</span>
             </div>
@@ -479,15 +470,15 @@ function BrowserView() {
               onClick={() => window.open(currentUrl, "_blank", "noopener,noreferrer")}
               className="hidden shrink-0 rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium text-[#ececec] transition hover:bg-white/10 sm:block"
             >
-              {hi ? "Browser me kholo ↗" : "Open in browser ↗"}
+              Open in browser ↗
             </button>
             <button
               type="button"
               onClick={() => setFullscreen(false)}
-              aria-label={hi ? "Band karo" : "Close"}
+              aria-label="Close"
               className="shrink-0 rounded-full bg-[#7448a6] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
             >
-              ✕ {hi ? "Band karo" : "Close"}
+              ✕ Close
             </button>
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-2 sm:p-3">

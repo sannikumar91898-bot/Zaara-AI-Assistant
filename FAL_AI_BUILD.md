@@ -331,3 +331,6 @@ as the reference for Zaara's attach menu.
   `app/api/chat/route.ts`, `lib/browse.ts`, `components/ChatBox.tsx`,
   `locales/*.json` (8 files), this note. Nothing pushed — SANNI
   approves the push separately.
+
+## Pushed — 2026-12-11 ~08:30 IST
+Live failure round 2 fix (error transparency + Camera option + Instagram login-wall reply) pushed to GitHub `sannikumar91898-bot/zaara-ai-assistant` (main) at commit `fb824258166702ef3e33a38f4472b8223b827b4d` (parent `a0098ba8`), SANNI-approved, together with UI Batch 3. Remote SHA-256 check 21/21 MATCH. Vercel auto-redeploys from main (~2 min). SANNI must hard-refresh/reopen the chat on his phone before re-testing, or the old JS chunk will answer again.

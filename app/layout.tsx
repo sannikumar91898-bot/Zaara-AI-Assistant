@@ -86,8 +86,11 @@ const jsonLd = {
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  // 2026-12-11 — English-only UI rule: the app chrome is English, so the
+  // document language is English too. Zaara's replies still follow the
+  // user's spoken language; that is content, not document lang.
   return (
-    <html lang="hi">
+    <html lang="en">
       <head>
         <script
           type="application/ld+json"

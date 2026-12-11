@@ -127,3 +127,6 @@ NOT built" below.
 - Toggles alignment and connector badges were verified by code review
   only, not by screenshot.
 - No pricing, avatar face, persona/tone, or credential files touched.
+
+## Pushed — 2026-12-11 ~08:30 IST
+UI Batch 3 pushed to GitHub `sannikumar91898-bot/zaara-ai-assistant` (main) at commit `fb824258166702ef3e33a38f4472b8223b827b4d` (parent `a0098ba8`), SANNI-approved, together with the fal.ai error-transparency + Camera fix. Remote SHA-256 check 21/21 MATCH. Vercel auto-redeploys from main (~2 min). SANNI must hard-refresh/reopen the chat on his phone before testing (mic wave, safe-area, menu/back arrows, settings checkmarks + red Memory button).

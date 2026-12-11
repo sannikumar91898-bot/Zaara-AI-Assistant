@@ -152,10 +152,10 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
         <button
           type="button"
           onClick={() => void onCopyCode()}
-          aria-label={locale === "hi" ? "Code copy karo" : "Copy code"}
+          aria-label="Copy code"
           className="rounded-full px-2.5 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/10"
         >
-          {copiedCode ? (locale === "hi" ? "✓ Copy ho gaya" : "✓ Copied") : locale === "hi" ? "⧉ Code copy karo" : "⧉ Copy code"}
+          {copiedCode ? "✓ Copied" : "⧉ Copy code"}
         </button>
       </div>
       <pre className="overflow-x-auto p-3 text-[13px] leading-relaxed">
@@ -297,7 +297,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
           <div className="mt-2">
             <img
               src={message.image}
-              alt={locale === "hi" ? "Zaara ki banayi image" : "Image made by Zaara"}
+              alt="Image made by Zaara"
               className="max-w-full rounded-2xl sm:max-w-[420px]"
             />
             <a
@@ -305,7 +305,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
               download="zaara-image.png"
               className="mt-1 inline-block text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
             >
-              {locale === "hi" ? "Download karo" : "Download"}
+              Download
             </a>
           </div>
         )}
@@ -323,7 +323,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
               download="zaara-video.mp4"
               className="mt-1 inline-block text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
             >
-              {locale === "hi" ? "Download karo" : "Download"}
+              Download
             </a>
           </div>
         )}
@@ -336,7 +336,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
             className="mt-2 flex items-center gap-1.5 rounded-full bg-blush-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400"
           >
             <span aria-hidden>▶</span>
-            {locale === "hi" ? "Aage likho — jawab adhoora hai" : "Continue — this reply was cut off"}
+            Continue — this reply was cut off
           </button>
         )}
         <div className="mt-2 flex items-center gap-1">

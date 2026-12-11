@@ -9,6 +9,12 @@ import type { Locale } from "@/lib/types";
 /**
  * Provides the active language to the whole app.
  * Saved choice wins; otherwise the browser language; otherwise Hindi.
+ * NOTE (2026-12-11, SANNI's rule — overrides the old Hindi-first UI):
+ * the APP UI is ALWAYS English — every t() lookup reads the English
+ * strings, whatever `locale` is. `locale` now only drives ZAARA'S
+ * REPLIES: her chat answers, voice, and content packs follow the
+ * user's language (auto-detected / saved). So a Tamil user sees
+ * "New chat" in English, but Zaara still answers them in Tamil.
  */
 export default function LanguageProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("hi");
@@ -18,7 +24,9 @@ export default function LanguageProvider({ children }: { children: ReactNode }) 
     const profile = loadProfile();
     const initial = profile.locale ?? detected;
     setLocaleState(initial);
-    document.documentElement.lang = initial;
+    // The UI chrome is English, so the document language is English;
+    // `locale` itself still records the user's reply language.
+    document.documentElement.lang = "en";
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -28,17 +36,14 @@ export default function LanguageProvider({ children }: { children: ReactNode }) 
     saveProfile({ ...loadProfile(), locale: next });
   }, []);
 
-  // The UI follows the chosen language (t() resolves from the active
-  // locale's JSON file). Settings itself is the ONE exception — it
-  // reads English directly via translate("en", …), per SANNI's rule.
-  // The locale also drives Zaara's own language: her replies (persona),
-  // greeting, and voice/TTS.
+  // UI strings are ALWAYS English (SANNI 2026-12-11). `locale` is kept
+  // only for Zaara's replies, greeting, and voice/TTS — never for UI.
   const value = useMemo(
     () => ({
       locale,
       setLocale,
-      t: (path: string) => translate(locale, path),
-      strings: getStrings(locale),
+      t: (path: string) => translate("en", path),
+      strings: getStrings("en"),
     }),
     [locale, setLocale],
   );
