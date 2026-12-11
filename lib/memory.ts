@@ -112,6 +112,60 @@ export function createSession(firstTitle = "Chat"): ChatSession {
 export function deleteSessionById(id: string): void {
   saveSessions(loadSessions().filter((s) => s.id !== id));
   if (loadActiveSessionId() === id) saveActiveSessionId(null);
+  clearLastPhoto(id);
+}
+
+/**
+ * Last photo the user sent — saved separately from the chat sessions.
+ *
+ * LIVE FIX 2026-12-11 (round 3): sessions are written to localStorage
+ * with every message's `image` stripped (upsertSession, quota — a
+ * generated image is a ~1MB data URI). That meant the photo a user
+ * sent vanished the moment the page reloaded, reopened, or the tab
+ * was discarded on a phone — and "video banao" in the next turn could
+ * never find it again, so Zaara just described the photo in text
+ * instead of calling fal.ai. One downscaled JPEG (<=690k chars, the
+ * same one vision already accepts) is kept here, per session, so the
+ * photo survives a reload. Only the user's OWN photo is ever stored,
+ * on their own device, like the chats themselves.
+ */
+export type LastPhotoRecord = { sessionId: string; image: string; at: number };
+
+export function saveLastPhoto(sessionId: string, image: string): void {
+  if (!sessionId || !image.startsWith("data:image/")) return;
+  writeJson(STORAGE_KEYS.lastPhoto, { sessionId, image, at: Date.now() });
+}
+
+function readLastPhoto(): LastPhotoRecord | null {
+  const rec = readJson<Partial<LastPhotoRecord>>(STORAGE_KEYS.lastPhoto, {});
+  if (typeof rec.sessionId !== "string" || typeof rec.image !== "string") return null;
+  if (!rec.image.startsWith("data:image/")) return null;
+  return { sessionId: rec.sessionId, image: rec.image, at: typeof rec.at === "number" ? rec.at : 0 };
+}
+
+/** The last photo of THIS session, if any — null after a full wipe. */
+export function loadLastPhoto(sessionId: string): LastPhotoRecord | null {
+  const rec = readLastPhoto();
+  return rec && rec.sessionId === sessionId ? rec : null;
+}
+
+/**
+ * The last photo from ANY session — used ONLY when the user is
+ * pointing at a photo they sent before ("meri is photo se video
+ * banao") but in a different chat. A bare "video banao" never
+ * reaches this; it asks for the photo instead.
+ */
+export function loadLastPhotoAny(): LastPhotoRecord | null {
+  return readLastPhoto();
+}
+
+export function clearLastPhoto(sessionId?: string): void {
+  if (!sessionId) {
+    removeKey(STORAGE_KEYS.lastPhoto);
+    return;
+  }
+  const rec = readLastPhoto();
+  if (rec && rec.sessionId === sessionId) removeKey(STORAGE_KEYS.lastPhoto);
 }
 
 /**
@@ -122,6 +176,7 @@ export function deleteSessionById(id: string): void {
 export function clearAllMemory(): void {
   removeKey(STORAGE_KEYS.sessions);
   removeKey(STORAGE_KEYS.activeSessionId);
+  removeKey(STORAGE_KEYS.lastPhoto);
   removeKey(MEMORY_ENTRIES_KEY);
 }
 

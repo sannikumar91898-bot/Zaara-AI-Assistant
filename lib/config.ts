@@ -110,6 +110,13 @@ export const STORAGE_KEYS = {
   sessions: "zaara.sessions.v1",
   activeSessionId: "zaara.activeSession.v1",
   language: "zaara.language.v1",
+  // LIVE FIX 2026-12-11 (round 3): upsertSession strips the `image`
+  // data URI from every message before writing sessions to
+  // localStorage (quota), so after ANY reload the photo was gone and
+  // "video banao" could never find it again. The last photo a user
+  // sent is therefore saved separately, once, under this key —
+  // one downscaled JPEG (<=690k chars), never the raw file.
+  lastPhoto: "zaara.lastPhoto.v1",
 } as const;
 
 /**

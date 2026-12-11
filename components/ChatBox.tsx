@@ -20,7 +20,7 @@ import { addAutonomousLog, autonomousReply, loadAutonomousSetting, parseAutonomo
 import { handleFactsForMessage } from "@/lib/facts";
 import { recallFactsForPrompt, saveFact } from "@/lib/db/memory";
 import { getSession, startSession, upsertSession } from "@/lib/db/chat";
-import { loadActiveSession, loadProfile, saveActiveSessionId, saveProfile } from "@/lib/memory";
+import { loadActiveSession, loadLastPhoto, loadLastPhotoAny, loadProfile, saveActiveSessionId, saveProfile } from "@/lib/memory";
 import { loadGmailConnection } from "@/lib/gmail";
 import { addSchedule, dueSchedules, loadSchedules, markScheduleRun, mirrorScheduleToServer, saveSchedules, saveStoredJobs, type WorkerJob } from "@/lib/workers";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
@@ -35,7 +35,7 @@ import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
 import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/persona";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
-import { detectFalIntent, type FalKind } from "@/lib/fal-intent";
+import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
 import { FAL_CONFIG } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
@@ -364,11 +364,47 @@ function MessagePagePreview({
  * attachment, so the trigger missed and the LLM answered that she
  * cannot make videos. The session's last photo is now the fallback
  * source, so "photo bhejo, phir video banao" works across turns.
+ *
+ * LIVE FIX 2026-12-11 (round 3): that fallback still died on every
+ * reload — upsertSession strips `image` from messages before writing
+ * them to localStorage (quota), so after a reopen / tab discard on a
+ * phone the photo was gone from the session entirely and "video banao"
+ * could never find it again. The last photo is now also saved
+ * separately (lib/memory: saveLastPhoto, one downscaled JPEG, own
+ * device only), so this falls back to storage when the in-memory
+ * messages have no photo left.
  */
-function lastPhotoInSession(messages: ChatMessage[]): string | undefined {
+function lastPhotoInSession(messages: ChatMessage[], sessionId?: string): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
     if (m?.role === "user" && m.image) return m.image;
+  }
+  if (sessionId) {
+    const stored = loadLastPhoto(sessionId);
+    if (stored) return stored.image;
+  }
+  return undefined;
+}
+
+/**
+ * The photo a fal request should use, or undefined when there is none.
+ * Order: this message's attachment (handled by the caller) → the last
+ * photo in this chat (in memory, else the saved copy that survives a
+ * reload) → the last photo from ANY chat, but ONLY when the user is
+ * pointing at a photo they sent before ("meri is photo se video
+ * banao" in a fresh chat). A bare "video banao" with no photo named
+ * never reaches the cross-chat fallback — it asks for the photo.
+ */
+function resolveFalPhoto(
+  messages: ChatMessage[],
+  sessionId: string | undefined,
+  text: string,
+): string | undefined {
+  const inChat = lastPhotoInSession(messages, sessionId);
+  if (inChat) return inChat;
+  if (mentionsPhoto(text)) {
+    const any = loadLastPhotoAny();
+    if (any) return any.image;
   }
   return undefined;
 }
@@ -1131,10 +1167,14 @@ export default function ChatBox() {
         // video from a photo sent in an earlier turn (regenerate, or
         // a client trigger that missed). The photo travels with the
         // request ONLY then, so the server can route it to fal.ai;
-        // ordinary chat never sends the photo up.
-        const falPhoto = lastPhotoInSession(baseMessages);
+        // ordinary chat never sends the photo up. resolveFalPhoto
+        // also finds a photo that only survives in storage (the chat
+        // was reloaded after the photo was sent).
         const falLastUser = [...baseMessages].reverse().find((m) => m.role === "user");
         const falIntent = falLastUser ? detectFalIntent(falLastUser.text) : null;
+        const falPhoto = falIntent
+          ? resolveFalPhoto(baseMessages, session?.id, falLastUser?.text ?? "")
+          : undefined;
         const attachedImage = falIntent && falPhoto ? falPhoto : undefined;
         let streamed: (SendChatResult & { streamed: boolean }) | null = null;
         try {
@@ -1653,7 +1693,13 @@ export default function ChatBox() {
       const isKids = normalizeAudienceMode(loadProfile().audienceMode) === "kids";
       const attachedPhoto =
         attachment && "image" in attachment ? attachment.image : undefined;
-      const falPhoto = attachedPhoto ?? lastPhotoInSession(withUser.messages);
+      // LIVE FIX 2026-12-11 (round 3): resolveFalPhoto also finds a
+      // photo that only survives in storage — the chat was reloaded
+      // after the photo was sent, or the photo was sent in another
+      // chat and this message names it ("meri is photo se video
+      // banao"). Without it, "video banao" fell through to a plain
+      // text reply (vision describing the photo) and fal.ai never ran.
+      const falPhoto = attachedPhoto ?? resolveFalPhoto(withUser.messages, session?.id, text);
       const falKind: FalKind | null =
         !isKids && falPhoto ? detectFalIntent(text) : null;
       if (falKind && falPhoto) {
@@ -2830,7 +2876,8 @@ export default function ChatBox() {
           {/* fal.ai hint — when a photo is attached (this message or an
               earlier turn) AND the words ask to make something from it.
               Own photo only; fal.ai credits come from SANNI's own account. */}
-          {(pendingImage || lastPhotoInSession(session?.messages ?? [])) &&
+          {(pendingImage ||
+            resolveFalPhoto(session?.messages ?? [], session?.id, input)) &&
             detectFalIntent(input) && (
             <p className="mb-2 text-xs leading-relaxed text-[#b4b4b4]">
               Made only from your own photo — fal.ai credits come from your account.

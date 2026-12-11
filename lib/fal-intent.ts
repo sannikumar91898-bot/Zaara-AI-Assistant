@@ -29,6 +29,15 @@ const VIDEO_NOUNS = [
   "video", "videos", "reel", "reels", "clip", "clips", "animation", "movie",
   "short", "shorts", "motion", "vdo",
   "वीडियो", "विडियो", "रील",
+  // LIVE FIX 2026-12-11 (round 3): SANNI asks for an "avatar" from his
+  // photo — "avatar banao" / "mera avatar banao" / "is photo ka avatar
+  // banao". An avatar here is an animated video of the person, so it
+  // routes to the image-to-video endpoint, never to a still image.
+  // Before this, "avatar banao" matched NO noun and fell through to a
+  // plain text reply (the photo just got described by vision), and
+  // "is photo ka avatar banao" wrongly became a still image.
+  "avatar", "avatars", "avataar", "avtaar", "अवतार",
+  "animate", "animated", "एनिमेट",
 ];
 
 const IMAGE_NOUNS = [
@@ -80,6 +89,10 @@ const QUESTION_WORDS = [
  * "meri is photo se video banao" → "video".
  * "is photo se video banane" → "video" (verb form, LIVE FIX).
  * "is photo ka video" → "video" (bare video noun + attached photo).
+ * "avatar banao" / "mera avatar banao" / "is photo ka avatar banao"
+ *   → "video" (LIVE FIX 2026-12-11 round 3: an avatar from your photo
+ *   is an animated video, so it routes to image-to-video, never to a
+ *   still image and never to a plain text reply).
  * "meri photo se ek achhi image banao" → "image".
  * "aaj ka Reel pack banao" → null (content pack, never fal).
  * "meri photo kaisi hai" → null (a question, not a request).
@@ -118,4 +131,16 @@ export function detectFalIntent(text: string): FalKind | null {
   // request, never a generation.
   if (hasVideoNoun && hasImageNoun && !isQuestion) return "video";
   return null;
+}
+
+/**
+ * Does the text name a photo at all ("meri is photo se video banao")?
+ * Used for the cross-chat fallback: a user pointing at a photo they
+ * sent before — in a different chat — still means THEIR photo, so the
+ * last saved photo may be used. A bare "video banao" names no photo,
+ * so it never triggers that fallback (it asks for the photo instead).
+ */
+export function mentionsPhoto(text: string): boolean {
+  const tokens = (text ?? "").toLowerCase().split(/[\s,!.?;:'"()]+/).filter(Boolean);
+  return IMAGE_NOUNS.some((n) => tokens.includes(n));
 }

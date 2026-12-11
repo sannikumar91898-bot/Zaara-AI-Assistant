@@ -334,3 +334,124 @@ as the reference for Zaara's attach menu.
 
 ## Pushed — 2026-12-11 ~08:30 IST
 Live failure round 2 fix (error transparency + Camera option + Instagram login-wall reply) pushed to GitHub `sannikumar91898-bot/zaara-ai-assistant` (main) at commit `fb824258166702ef3e33a38f4472b8223b827b4d` (parent `a0098ba8`), SANNI-approved, together with UI Batch 3. Remote SHA-256 check 21/21 MATCH. Vercel auto-redeploys from main (~2 min). SANNI must hard-refresh/reopen the chat on his phone before re-testing, or the old JS chunk will answer again.
+
+## Live failure round 3 — 2026-12-11 ~11:08 IST (SANNI's phone test)
+
+SANNI reports: photo upload + vision work perfectly — Zaara
+correctly described the photo's details. But saying "video banao"
+with the photo only got a TEXT reply; the real fal.ai
+image-to-video API call never triggered. His instruction: when the
+user asks for a video/avatar from a photo, the backend must call
+the fal.ai image-to-video endpoint with a loading spinner and
+render the real video output in chat.
+
+### Root causes found (TWO real ones, both proven — not assumed)
+
+1. **"Avatar" was not a trigger word at all.** `detectFalIntent`
+   had no "avatar" noun. Tested against the live detector
+   (compiled standalone, before the fix):
+   - "avatar banao" → `null` (NO trigger — falls through to the
+     normal chat path, vision describes the photo in text).
+   - "mera avatar banao" → `null`; "talking avatar banao" → `null`.
+   - "is photo ka avatar banao" → `image` (WRONG kind — PuLID
+     still image, not a video).
+   SANNI's own words for this feature are "video/avatar" — an
+   avatar from your photo IS an animated video of the person, so
+   it must route to `fal-ai/wan/v2.2-5b/image-to-video`. This
+   matches the reported symptom exactly: vision worked, text
+   reply, no fal call.
+2. **The photo did not survive a reload.** `upsertSession`
+   (`lib/db/chat.ts`) strips `image` from every message before
+   writing sessions to localStorage (quota — a generated image is
+   a ~1MB data URI). So the moment the page reloaded, reopened,
+   or the phone discarded the tab, the uploaded photo was GONE
+   from the session — `lastPhotoInSession` found nothing, the
+   trigger could never fire again, and "video banao" fell through
+   to a plain text reply. This broke the exact scenario the
+   2026-12-10 fix was built for ("photo bhejo, phir video banao"
+   across turns) in the normal phone case, not just an edge case.
+
+What was RULED OUT (checked, not the cause): the server guard in
+`app/api/chat/route.ts` sits BEFORE the orchestrator and the
+streaming branch, so it can fire; the client `send()` trigger,
+`runFalGeneration` (progress message + 5s poll loop), `pollFalJob`,
+and the `<video controls>` + Download render in
+`components/Message.tsx` all exist and are wired; the composer
+calls `send(input)` directly; `handlePhotoFile` downscales to a
+≤690k-char JPEG that fal.ai accepts as a data URI.
+
+### Files changed in this round
+
+- `lib/fal-intent.ts` — "avatar"/"avataar"/"avtaar"/"अवतार" and
+  "animate"/"animated"/"एनिमेट" added to the VIDEO nouns, so
+  "avatar banao" / "is photo ka avatar banao" / "talking avatar
+  banao" → "video". New `mentionsPhoto()` helper (does the text
+  name a photo at all?) for the cross-chat fallback. Questions
+  still veto ("avatar kaisa hai" → null; "mera avatar kaisa
+  banega batao" → null). Content-pack guard untouched.
+- `lib/config.ts` — new `STORAGE_KEYS.lastPhoto`
+  (`zaara.lastPhoto.v1`).
+- `lib/memory.ts` — `saveLastPhoto` / `loadLastPhoto(sessionId)` /
+  `loadLastPhotoAny` / `clearLastPhoto`; wiped by
+  `clearAllMemory` and by `deleteSessionById` for its own session.
+  One downscaled JPEG, own device only, never a raw file.
+- `lib/db/chat.ts` — `upsertSession` now saves the last user-sent
+  photo via `saveLastPhoto` BEFORE stripping images for storage
+  (single point — covers every persist path). Sessions are still
+  stored without images, quota unchanged.
+- `components/ChatBox.tsx` — `lastPhotoInSession(messages,
+  sessionId?)` now falls back to the saved photo for that session;
+  new `resolveFalPhoto(messages, sessionId, text)` resolves the
+  photo in order: this message's attachment → last photo in this
+  chat (in memory, else the saved copy) → last photo from ANY
+  chat, but ONLY when the message names a photo ("meri is photo
+  se video banao" in a fresh chat). Wired into `send()`,
+  `fetchReply()` (server-guard `attachedImage`), and the composer
+  fal hint. No other behaviour changed: vision description,
+  PuLID image generation, text-only "video banao" → "photo
+  bhejo", "meri photo kaisi hai" → no generation, Kids mode
+  never generates — all preserved.
+
+### Verification (local, 2026-12-11)
+
+- `npx tsc --noEmit`: **0 errors**; `npm run build`: **PASS**.
+- Intent tests (compiled `fal-intent.ts` standalone): **25/25
+  pass** — all avatar phrasings → "video" (previously null or
+  "image"); questions/pack/upload still null; image generation
+  unchanged; `mentionsPhoto` 4/4.
+- Storage tests (compiled `lib/memory.ts` + `lib/db/chat.ts`
+  with stubbed localStorage): **11/11 pass** — save/load per
+  session, other-session isolation, photo survives
+  `upsertSession` while the stored message image is still
+  stripped, other-session upsert does not overwrite it,
+  delete/clear-all wipe it, non-data-URI rejected.
+- Local prod-server smoke test (no key, as expected):
+  - `/chat` → 200; built chat chunk contains `zaara.lastPhoto`.
+  - POST `/api/chat` "mera avatar banao" + attached photo →
+    `fal-no-key` — the guard FIRED (previously this went to the
+    LLM/vision text reply).
+  - POST `/api/chat` "video banao" + attached photo → `fal-no-key`.
+  - POST `/api/chat` "avatar banao" with NO photo →
+    `fal-photo-needed` ("photo bhejo" reply).
+  - POST `/api/chat` "meri photo kaisi hai" + attached photo →
+    honest offline reply, NOT fal.
+  - POST `/api/chat` "namaste zaara" → honest offline reply.
+  - Test server stopped afterwards.
+
+### Honest limits — NOT live-verified
+
+- **No real generation has run here** — no fal.ai key in this
+  environment, so the Wan video output, queue timing and the live
+  poll loop are still untested. First live test after push needs
+  SANNI's real photo in Zaara chat + "video banao" / "avatar
+  banao" (his `FAL_KEY` is already in Vercel). If that attempt
+  fails, Zaara now says the real reason (round-2 transparency)
+  instead of a generic line.
+- The reload fallback is client-side storage: it is proven by the
+  11/11 storage tests + the built chunk containing the key, but a
+  real phone reload-then-"video banao" still needs SANNI's live
+  test to confirm end to end.
+- Files changed in this round: `lib/fal-intent.ts`,
+  `lib/config.ts`, `lib/memory.ts`, `lib/db/chat.ts`,
+  `components/ChatBox.tsx`, this note. Nothing pushed — SANNI
+  approves the push separately.
