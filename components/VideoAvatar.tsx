@@ -73,6 +73,15 @@ export default function VideoAvatar({
   // Clips that failed to load (usually: not uploaded yet) — fall back to
   // the photo for that state, silently.
   const [failed, setFailed] = useState<Partial<Record<VideoKey, boolean>>>({});
+  // Clips that have decoded their first frame. REALTIME FIX 2026-12-11:
+  // the layered 800ms crossfade below was already there, but a clip
+  // faded in the moment it became active — even while still
+  // buffering — so a slow mobile connection showed a black circle
+  // until the first frame arrived. Now a clip fades in ONLY after
+  // onLoadedData, and the photo underneath covers the gap. No clips
+  // exist in the repo yet (only .gitkeep), so this costs nothing
+  // until SANNI uploads them — and it can never break the photo.
+  const [loaded, setLoaded] = useState<Partial<Record<VideoKey, boolean>>>({});
   // Clips already retried under their old spaced name (see LEGACY_SRC).
   const [legacy, setLegacy] = useState<Partial<Record<VideoKey, boolean>>>({});
   const srcFor = useCallback(
@@ -263,6 +272,8 @@ export default function VideoAvatar({
       {/* Clips stacked on top of the photo; only the active one is visible,
           cross-fading with a slow 0.8s opacity dissolve (no black flash,
           no hard cut — the eye sees one continuous person, not a switch).
+          A clip fades in only after its first frame decoded (see
+          `loaded`) — while it buffers, the photo underneath shows.
           Explicit z-10: no photo, glow or overlay can ever cover a video. */}
       {(Object.keys(VIDEO_SRC) as VideoKey[]).map((key) => (
         <video
@@ -272,7 +283,7 @@ export default function VideoAvatar({
           }}
           src={srcFor(key)}
           className={`absolute inset-0 z-10 h-full w-full rounded-full object-cover transition-opacity duration-[800ms] ${
-            !failed[key] && active === key ? "opacity-100" : "opacity-0"
+            !failed[key] && loaded[key] && active === key ? "opacity-100" : "opacity-0"
           }`}
           muted
           loop={key !== "hair"}
@@ -282,6 +293,7 @@ export default function VideoAvatar({
           onError={() => handleVideoError(key)}
           onLoadedData={() => {
             retryCounts.current[key] = 0;
+            setLoaded((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
           }}
           onEnded={key === "hair" ? onHairEnded : undefined}
           aria-hidden

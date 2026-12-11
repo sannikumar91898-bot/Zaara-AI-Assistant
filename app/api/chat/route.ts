@@ -122,6 +122,13 @@ interface ChatRequestBody {
    * as they arrive (lib/chat.ts `onToken`).
    */
   stream?: boolean;
+  /**
+   * True when the user is in video/voice call mode: replies stay
+   * SHORT (1–2 conversational sentences, phone-call style) and
+   * detailed answers are forced off for this turn. Text chat never
+   * sends this.
+   */
+  callMode?: boolean;
 }
 
 function offlineReply(locale: Locale): string {
@@ -1429,8 +1436,12 @@ export async function POST(req: NextRequest) {
 
   // Short by default; detailed (structured, research-style) when the user
   // asked for it — either flagged by the client or detected here.
+  // CALL MODE (2026-12-11): a phone call is not an essay — detailed
+  // answers are forced off, so a research-style reply never fights
+  // the 1–2 sentence call instruction in the system prompt.
+  const callMode = body.callMode === true;
   const detailed =
-    body.detailed === true || (lastUser ? isDetailedRequest(lastUser.content) : false);
+    !callMode && (body.detailed === true || (lastUser ? isDetailedRequest(lastUser.content) : false));
   const tone = body.tone === "playful" || body.tone === "calm" ? body.tone : "warm";
   // Audience mode (kids / student / young / professional / senior) —
   // kids mode swaps the whole persona for the kids-safe one AND drops
@@ -1451,6 +1462,7 @@ export async function POST(req: NextRequest) {
     tone,
     vision: audienceMode === "kids" ? undefined : body.vision?.trim().slice(0, 500),
     audienceMode,
+    callMode,
   });
   // Step 3 persona files (OpenJarvis SOUL.md / USER.md / MEMORY.md
   // pattern): the same facts, restated as a short structured block so

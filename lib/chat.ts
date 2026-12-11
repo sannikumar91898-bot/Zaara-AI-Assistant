@@ -108,6 +108,12 @@ export interface SendChatOptions {
   /** A cut-off reply to continue ("Aage likho") — sent with the partial text. */
   continueFrom?: string;
   /**
+   * True when the user is in video/voice call mode: the server then
+   * answers in 1–2 short conversational sentences (a phone call, not
+   * an essay). Text chat never sets this — full replies stay full.
+   */
+  callMode?: boolean;
+  /**
    * Stream Zaara's reply token-by-token: called with each text chunk
    * and the full text so far, as the server streams it. Only simple
    * chat turns stream — orchestrator, research, Gmail and the other
@@ -166,7 +172,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -192,6 +198,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(audienceMode ? { audienceMode } : {}),
         ...(continueFrom ? { continueFrom } : {}),
         ...(attachedImage ? { attachedImage } : {}),
+        ...(callMode ? { callMode: true } : {}),
         ...(onToken ? { stream: true } : {}),
       }),
       signal,

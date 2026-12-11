@@ -27,7 +27,8 @@ import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAu
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
-import { checkMicrophone, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
+import { CALL_SILENCE_MS, SentenceSpeaker, checkMicrophone, createSilenceTrigger, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
+import type { SilenceTrigger } from "@/lib/voice";
 import { hapticError, hapticSend, hapticSuccess } from "@/lib/haptics";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
 import { stateFromConversation } from "@/lib/avatar/voice-sync";
@@ -515,6 +516,10 @@ export default function ChatBox() {
   // then listen again until the user ends the call.
   const [inCall, setInCall] = useState(false);
   const [callListening, setCallListening] = useState(false);
+  // Live interim text in a call — what the mic hears RIGHT NOW, shown
+  // under the status line while she listens (fix #4: clear listening
+  // feedback). The user's own words, not UI chrome — no locale key.
+  const [callInterim, setCallInterim] = useState("");
   // P0 FIX 2026-12-11 (QA audit): when a text message is sent, the
   // composer swaps Send <-> Call in the SAME slot — send clears the
   // input, the Send button unmounts, the Call button mounts in its
@@ -644,6 +649,39 @@ export default function ChatBox() {
   const callPhaseRef = useRef<"idle" | "listening" | "waiting" | "speaking">("idle");
   const callListenRef = useRef<ListeningHandle | null>(null);
   const callRetryRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // REALTIME FIX 2026-12-11 — fast silence trigger (fix #2): one
+  // continuous recognition session per listening turn; every interim
+  // or final result restarts a 1.2s countdown, and when it fires the
+  // transcript is locked and sent. latestTranscriptRef always holds
+  // the fullest text so far (final + interim tail); the settled flag
+  // is the second lock against double-sends (timer + onEnd racing).
+  const silenceTriggerRef = useRef<SilenceTrigger | null>(null);
+  const latestTranscriptRef = useRef("");
+  const callTurnSettledRef = useRef(false);
+  // Words the user already said while interrupting Zaara (barge-in):
+  // they seed the next listening turn, so "ruk, suno…" is not lost
+  // when the watch session ends and a fresh one starts.
+  const transcriptPrefixRef = useRef("");
+  // Barge-in watch (fix #4 + interrupt support): while Zaara speaks,
+  // recognition keeps running in WATCH mode — transcripts are never
+  // sent to chat, they only decide whether the user is interrupting
+  // (shouldBargeIn: her own words are echo, the user's are fresh).
+  // A full mic pause would make barge-in impossible, so watch mode —
+  // not silence — is the echo protection while she speaks.
+  const bargeListenRef = useRef<ListeningHandle | null>(null);
+  // Sentence-streaming voice (fix #3): the speaker that reads the
+  // streamed reply sentence by sentence. One at a time; stopSpeaking()
+  // cancels it, endCall cancels it, barge-in cancels it.
+  const streamSpeakerRef = useRef<SentenceSpeaker | null>(null);
+  // Text Zaara has spoken so far this turn — the echo reference for
+  // barge-in detection. Greeting + streamed sentences + full replies.
+  const spokenSoFarRef = useRef("");
+  // The message id whose reply the sentence speaker already read
+  // aloud — the in-call effect must NOT re-speak it with speak().
+  const streamSpokenRef = useRef<string | null>(null);
+  // TTS start time — barge-in results in the first 500ms are startup
+  // transients, never an interrupt.
+  const speakStartedAtRef = useRef(0);
   // Only replies that arrive after the call's first spoken message are
   // read aloud — a resumed session's old last reply must not be.
   const callArmedRef = useRef(false);
@@ -666,6 +704,8 @@ export default function ChatBox() {
       callActiveRef.current = false;
       if (callRetryRef.current) clearTimeout(callRetryRef.current);
       callListenRef.current?.stop();
+      bargeListenRef.current?.stop();
+      silenceTriggerRef.current?.cancel();
       abortRef.current?.abort();
       if (speakVisualTimerRef.current) clearTimeout(speakVisualTimerRef.current);
       stopSpeaking();
@@ -914,7 +954,14 @@ export default function ChatBox() {
       signal: AbortSignal,
       placeholderId: string,
       vision: string | undefined,
-      opts?: { confirmedSend?: GmailPendingSend; attachedImage?: string },
+      opts?: {
+        confirmedSend?: GmailPendingSend;
+        attachedImage?: string;
+        /** Call mode: feed each streamed chunk to the sentence speaker. */
+        onDelta?: (delta: string) => void;
+        /** Call mode: the stream ended — flush the speaker's tail. */
+        onStreamEnd?: () => void;
+      },
     ): Promise<(SendChatResult & { streamed: boolean }) | null> => {
       type StreamJson = {
         reply?: string;
@@ -985,6 +1032,20 @@ export default function ChatBox() {
             ...(opts?.attachedImage ? { attachedImage: opts.attachedImage } : {}),
             ...(loadAutonomousSetting() ? { autonomous: true } : {}),
             ...(profile?.audienceMode ? { audienceMode: normalizeAudienceMode(profile.audienceMode) } : {}),
+            // CALL MODE (2026-12-11): the server answers in 1–2 short
+            // conversational sentences for this turn only — text chat
+            // never sends this flag, so full replies stay full.
+            ...(callActiveRef.current ? { callMode: true } : {}),
+            // REALTIME FIX 2026-12-11: this function was BUILT to
+            // stream (SSE deltas, live cursor) but never asked the
+            // server to — the route streams only when body.stream is
+            // true, so every reply arrived as one JSON body and the
+            // "streaming" UI never actually streamed. Asking now:
+            // typed chat gets the faster first token it was designed
+            // for, and call mode gets the deltas sentence TTS needs.
+            // Non-simple branches still answer JSON; that path below
+            // is unchanged.
+            stream: true,
           }),
           signal,
         });
@@ -1014,12 +1075,14 @@ export default function ChatBox() {
           const delta = obj.delta ?? obj.text ?? obj.content;
           if (typeof delta === "string" && delta) {
             streamTextRef.current += delta;
+            opts?.onDelta?.(delta);
             scheduleStreamFlush(placeholderId);
           } else if (typeof obj.reply === "string") {
             meta.final = obj;
           }
         } catch {
           streamTextRef.current += payload;
+          opts?.onDelta?.(payload);
           scheduleStreamFlush(placeholderId);
         }
       };
@@ -1035,6 +1098,7 @@ export default function ChatBox() {
           if (!isSse) {
             if (text) {
               streamTextRef.current += text;
+              opts?.onDelta?.(text);
               scheduleStreamFlush(placeholderId);
             }
             continue;
@@ -1051,6 +1115,7 @@ export default function ChatBox() {
         if (tail) {
           if (!isSse) {
             streamTextRef.current += tail;
+            opts?.onDelta?.(tail);
           } else {
             lineBuffer += tail;
             for (const raw of lineBuffer.split("\n")) {
@@ -1067,6 +1132,10 @@ export default function ChatBox() {
             streamFlushTimerRef.current = null;
           }
           flushStreamText(placeholderId, true);
+          // The sentence speaker (call mode) must stop with the
+          // stream — its onEnd never fires on cancel, so the call
+          // loop is not left waiting for a voice that will not come.
+          opts?.onStreamEnd?.();
           throw error;
         }
         // Transport failed mid-stream with nothing arrived — caller falls back.
@@ -1100,6 +1169,10 @@ export default function ChatBox() {
       }
       if (!accumulated.trim()) return null;
       flushStreamText(placeholderId, true);
+      // The stream is done — the sentence speaker (call mode) flushes
+      // its tail now; its onEnd resumes listening when the last
+      // sentence has been spoken.
+      opts?.onStreamEnd?.();
       return {
         reply: accumulated,
         offline: false,
@@ -1186,7 +1259,51 @@ export default function ChatBox() {
         const attachedImage = falIntent && falPhoto ? falPhoto : undefined;
         let streamed: (SendChatResult & { streamed: boolean }) | null = null;
         try {
-          streamed = await attemptStreamReply(baseMessages, controller.signal, placeholder.id, vision, { ...(opts?.confirmedSend ? { confirmedSend: opts.confirmedSend } : {}), ...(attachedImage ? { attachedImage } : {}) });
+          // Sentence-streaming voice (call mode, fix #3): while the
+          // reply streams in, each chunk is fed to a SentenceSpeaker
+          // that reads complete sentences aloud the moment they end —
+          // no waiting for the full reply. The speaker is created
+          // lazily on the first real delta; its onEnd resumes
+          // listening when the last sentence finishes. A delta that
+          // looks like a JSON object (a whole-reply body arriving as
+          // plain text) is never fed to the speaker.
+          const streamVoice = callActiveRef.current && speakerOnRef.current;
+          let streamSpoken = false;
+          streamed = await attemptStreamReply(baseMessages, controller.signal, placeholder.id, vision, {
+            ...(opts?.confirmedSend ? { confirmedSend: opts.confirmedSend } : {}),
+            ...(attachedImage ? { attachedImage } : {}),
+            ...(streamVoice
+              ? {
+                  onDelta: (delta) => {
+                    if (!delta.trim() || delta.trimStart().startsWith("{")) return;
+                    if (!streamSpoken) {
+                      streamSpoken = true;
+                      streamSpokenRef.current = placeholder.id;
+                      callPhaseRef.current = "speaking";
+                      setSpeaking(true);
+                      speakStartedAtRef.current = Date.now();
+                      // Fresh echo reference for THIS reply — the
+                      // previous reply's words must not count as echo.
+                      spokenSoFarRef.current = "";
+                      beginBargeWatch();
+                    }
+                    spokenSoFarRef.current += delta;
+                    const speaker = ensureStreamSpeaker();
+                    speaker.push(delta);
+                  },
+                  onStreamEnd: () => {
+                    // Stopped mid-stream: cancel the voice with the
+                    // request, never speak the tail of a stopped reply.
+                    if (controller.signal.aborted) {
+                      streamSpeakerRef.current?.cancel();
+                      streamSpeakerRef.current = null;
+                      return;
+                    }
+                    streamSpeakerRef.current?.finish();
+                  },
+                }
+              : {}),
+          });
         } catch (error) {
           if ((error as { name?: string } | null)?.name === "AbortError") throw error;
           streamed = null;
@@ -1262,6 +1379,9 @@ export default function ChatBox() {
           // fal.ai server guard — the photo travels ONLY when the last
           // user message asks to make an image/video from it.
           ...(attachedImage ? { attachedImage } : {}),
+          // CALL MODE (2026-12-11): short phone-call replies for this
+          // turn only (same flag as the stream path above).
+          ...(callActiveRef.current ? { callMode: true } : {}),
         });
         // The server routed this to fal.ai (its guard caught a missed
         // trigger) — poll the job instead of showing the progress text.
@@ -1913,6 +2033,19 @@ export default function ChatBox() {
       }
       callListenRef.current?.stop();
       callListenRef.current = null;
+      // REALTIME FIX 2026-12-11: end EVERYTHING the call started —
+      // barge watch, silence countdown, sentence speaker, interim
+      // text — so no timer, voice or transcript can outlive the call.
+      stopBargeWatch();
+      silenceTriggerRef.current?.cancel();
+      silenceTriggerRef.current = null;
+      streamSpeakerRef.current?.cancel();
+      streamSpeakerRef.current = null;
+      latestTranscriptRef.current = "";
+      transcriptPrefixRef.current = "";
+      streamSpokenRef.current = null;
+      spokenSoFarRef.current = "";
+      setCallInterim("");
       abortRef.current?.abort();
       abortRef.current = null;
       stopSpeaking();
@@ -1947,55 +2080,229 @@ export default function ChatBox() {
     [clearSpeakVisual, locale],
   );
 
-  /** One listening turn of a call. A final transcript goes through send(); silence or a passing hiccup listens again. A dead mic never ends the call — only listening stops, video and replies keep going. */
+  /**
+   * Stop the barge-in watch session, if one is running. Hoisted (plain
+   * function, like pollFalJob) so the speaker's onEnd and the call
+   * effect can call it from any closure.
+   */
+  function stopBargeWatch() {
+    bargeListenRef.current?.stop();
+    bargeListenRef.current = null;
+  }
+
+  /**
+   * The sentence speaker for call mode (fix #3). Created lazily on the
+   * first streamed delta; its onEnd is the ONLY resume path after a
+   * streamed reply — it sets the phase back to listening and starts
+   * the next listening turn. Hoisted like pollFalJob so fetchReply's
+   * onDelta can reach it. stopSpeaking() / endCall cancel it, and a
+   * cancelled speaker never fires onEnd, so the call can never stall
+   * in "speaking" and never resume twice.
+   */
+  function ensureStreamSpeaker(): SentenceSpeaker {
+    if (streamSpeakerRef.current) return streamSpeakerRef.current;
+    const speaker = new SentenceSpeaker(locale, profile?.voiceRate ?? 1, () => {
+      streamSpeakerRef.current = null;
+      setSpeaking(false);
+      if (!callActiveRef.current) return;
+      stopBargeWatch();
+      callPhaseRef.current = "listening";
+      beginListening();
+    });
+    streamSpeakerRef.current = speaker;
+    return speaker;
+  }
+
+  /**
+   * Barge-in watch (interrupt support): while Zaara speaks, recognition
+   * keeps running in WATCH mode. Transcripts are never sent to chat
+   * here — they only decide whether the user is interrupting. Her own
+   * voice coming back through the mic is recognised as echo and
+   * ignored (shouldBargeIn compares against the text being spoken);
+   * the user's own words interrupt at once: TTS stops immediately,
+   * the speaker is cancelled, and listening resumes with the
+   * interrupting words kept as the new turn's seed. Hoisted like
+   * pollFalJob so the greeting/reply speech paths can start it.
+   */
+  function beginBargeWatch() {
+    if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
+    if (micMutedRef.current || !speakerOnRef.current) return;
+    stopBargeWatch();
+    const handle = startListening(
+      locale,
+      {
+        onInterim: (transcript) => {
+          // Stale session (superseded by a newer watch/listen) — its
+          // results must never reach this turn.
+          if (bargeListenRef.current !== handle) return;
+          if (Date.now() - speakStartedAtRef.current < 500) return;
+          if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
+          if (shouldBargeIn(transcript, spokenSoFarRef.current)) interruptSpeech(transcript);
+        },
+        onResult: (transcript) => {
+          if (bargeListenRef.current !== handle) return;
+          if (Date.now() - speakStartedAtRef.current < 500) return;
+          if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
+          if (shouldBargeIn(transcript, spokenSoFarRef.current)) interruptSpeech(transcript);
+        },
+        onError: () => {
+          if (bargeListenRef.current !== handle) return;
+          // Watch hiccup (no-speech while she talks is normal) — the
+          // watch restarts itself as long as she is still speaking.
+          if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
+          if (callRetryRef.current) clearTimeout(callRetryRef.current);
+          callRetryRef.current = setTimeout(() => {
+            if (callActiveRef.current && callPhaseRef.current === "speaking") beginBargeWatch();
+          }, 1200);
+        },
+        onEnd: () => {
+          if (bargeListenRef.current !== handle) return;
+          // The browser ended the watch session (network blip, long
+          // turn) — restart it while she is still speaking.
+          if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
+          beginBargeWatch();
+        },
+      },
+      { continuous: true },
+    );
+    if (!handle) return;
+    bargeListenRef.current = handle;
+  }
+
+  /**
+   * Interrupt Zaara mid-sentence: stop TTS at once, cancel the
+   * sentence speaker, and switch back to listening — keeping the
+   * interrupting words as the seed of the next turn, so nothing the
+   * user said is lost. Hoisted with beginBargeWatch.
+   */
+  function interruptSpeech(transcript: string) {
+    stopBargeWatch();
+    stopSpeaking();
+    streamSpeakerRef.current = null;
+    setSpeaking(false);
+    const words = transcript.trim();
+    transcriptPrefixRef.current = words;
+    latestTranscriptRef.current = words;
+    setCallInterim(words);
+    callTurnSettledRef.current = false;
+    callPhaseRef.current = "listening";
+    beginListening();
+    // The interrupting words are already in hand — start the 1.2s
+    // countdown now, so a lone "ruk" is sent even if the user says
+    // nothing more; further speech restarts the countdown as usual.
+    silenceTriggerRef.current?.activity();
+  }
+
+  /** One listening turn of a call. REALTIME FIX 2026-12-11 (fixes #1,
+      #2, #4): one CONTINUOUS recognition session per turn, in the
+      user's language with interim results — every interim/final
+      result updates the live interim text and restarts a 1.2s silence
+      countdown; when it fires, the transcript is locked and sent
+      through send(). No more waiting on the browser's own slow
+      end-of-speech pause. A dead mic never ends the call — only
+      listening stops, video and replies keep going. */
   const beginListening = useCallback(() => {
     if (!callActiveRef.current || callPhaseRef.current !== "listening" || micMutedRef.current || micUnavailableRef.current) return;
     callListenRef.current?.stop();
     callListenRef.current = null;
+    silenceTriggerRef.current?.cancel();
+    silenceTriggerRef.current = null;
+    callTurnSettledRef.current = false;
+    latestTranscriptRef.current = transcriptPrefixRef.current;
+    if (latestTranscriptRef.current) setCallInterim(latestTranscriptRef.current);
     setCallListening(true);
-    // Recognition fires onend after onresult/onerror too — settle once.
-    let settled = false;
-    const handle = startListening(locale, {
-      onResult: (transcript) => {
-        settled = true;
-        callListenRef.current = null;
-        setCallListening(false);
-        if (!callActiveRef.current) return;
-        callPhaseRef.current = "waiting";
-        callArmedRef.current = true;
-        void sendRef.current?.(transcript);
-      },
-      onError: (code) => {
-        if (settled) return;
-        settled = true;
-        callListenRef.current = null;
-        setCallListening(false);
-        if (!callActiveRef.current) return;
-        if (code === "permission-denied" || code === "not-supported" || code === "no-mic") {
-          // Mic is gone — stay in the call with the video, only listening stops.
-          micUnavailableRef.current = true;
-          setMicUnavailable(true);
-          callPhaseRef.current = "idle";
-          return;
-        }
-        // Silence, network or an unknown hiccup — try listening again shortly.
-        if (callRetryRef.current) clearTimeout(callRetryRef.current);
-        callRetryRef.current = setTimeout(() => {
-          if (callActiveRef.current && callPhaseRef.current === "listening" && !micMutedRef.current && !micUnavailableRef.current) beginListening();
-        }, 1200);
-      },
-      onEnd: () => {
-        if (settled) return;
-        settled = true;
-        callListenRef.current = null;
-        setCallListening(false);
-        if (!callActiveRef.current) return;
-        // Ended with no final result (silence timeout) — listen again.
+    // Lock + send this turn's transcript. Settles once — the timer
+    // and onEnd can race, and neither may send twice.
+    const lockAndSend = () => {
+      if (callTurnSettledRef.current) return;
+      callTurnSettledRef.current = true;
+      silenceTriggerRef.current?.cancel();
+      silenceTriggerRef.current = null;
+      callListenRef.current?.stop();
+      callListenRef.current = null;
+      setCallListening(false);
+      const text = latestTranscriptRef.current.trim();
+      latestTranscriptRef.current = "";
+      transcriptPrefixRef.current = "";
+      setCallInterim("");
+      if (!callActiveRef.current) return;
+      if (!text) {
+        // Silence with no words — just listen again.
         if (callPhaseRef.current === "listening") beginListening();
+        return;
+      }
+      callPhaseRef.current = "waiting";
+      callArmedRef.current = true;
+      void sendRef.current?.(text);
+    };
+    const silence = createSilenceTrigger(CALL_SILENCE_MS, lockAndSend);
+    silenceTriggerRef.current = silence;
+    const handle = startListening(
+      locale,
+      {
+        onInterim: (transcript) => {
+          // Stale session (superseded by a newer listening turn) — its
+          // results must never feed this turn's transcript.
+          if (callListenRef.current !== handle) return;
+          if (callTurnSettledRef.current) return;
+          latestTranscriptRef.current = transcriptPrefixRef.current
+            ? `${transcriptPrefixRef.current} ${transcript}`.trim()
+            : transcript;
+          setCallInterim(latestTranscriptRef.current);
+          silence.activity();
+        },
+        onResult: (transcript) => {
+          if (callListenRef.current !== handle) return;
+          if (callTurnSettledRef.current) return;
+          latestTranscriptRef.current = transcriptPrefixRef.current
+            ? `${transcriptPrefixRef.current} ${transcript}`.trim()
+            : transcript;
+          setCallInterim(latestTranscriptRef.current);
+          silence.activity();
+        },
+        onError: (code) => {
+          if (callListenRef.current !== handle) return;
+          if (callTurnSettledRef.current) return;
+          if (!callActiveRef.current) return;
+          if (code === "permission-denied" || code === "not-supported" || code === "no-mic") {
+            // Mic is gone — stay in the call with the video, only listening stops.
+            silence.cancel();
+            silenceTriggerRef.current = null;
+            micUnavailableRef.current = true;
+            setMicUnavailable(true);
+            callPhaseRef.current = "idle";
+            return;
+          }
+          // Silence, network or an unknown hiccup: if words are already
+          // in hand the silence countdown sends them; otherwise try
+          // listening again shortly.
+          if (!latestTranscriptRef.current.trim()) {
+            if (callRetryRef.current) clearTimeout(callRetryRef.current);
+            callRetryRef.current = setTimeout(() => {
+              if (callActiveRef.current && callPhaseRef.current === "listening" && !micMutedRef.current && !micUnavailableRef.current) beginListening();
+            }, 1200);
+          }
+        },
+        onEnd: () => {
+          if (callListenRef.current !== handle) return;
+          if (callTurnSettledRef.current) return;
+          if (!callActiveRef.current) return;
+          // Ended with words in hand (browser stopped the session) —
+          // send them now instead of dropping them.
+          if (latestTranscriptRef.current.trim()) {
+            lockAndSend();
+            return;
+          }
+          // Ended with no result (silence timeout) — listen again.
+          if (callPhaseRef.current === "listening") beginListening();
+        },
       },
-    });
+      { continuous: true },
+    );
     if (!handle) {
       setCallListening(false);
+      silence.cancel();
+      silenceTriggerRef.current = null;
       if (callActiveRef.current) {
         micUnavailableRef.current = true;
         setMicUnavailable(true);
@@ -2118,9 +2425,15 @@ export default function ChatBox() {
     const afterGreeting = () => {
       setSpeaking(false);
       if (!callActiveRef.current) return;
+      stopBargeWatch();
       callPhaseRef.current = "listening";
       beginListening();
     };
+    // Barge-in watch starts with the greeting: if the user talks over
+    // it, the greeting stops at once and listening takes over.
+    spokenSoFarRef.current = callGreeting;
+    speakStartedAtRef.current = Date.now();
+    beginBargeWatch();
     const started = speak(callGreeting, locale, rate, afterGreeting);
     if (!started) {
       // P0 FIX 2026-12-11 (QA audit): no voice path at all — no
@@ -2138,10 +2451,22 @@ export default function ChatBox() {
     speakerOnRef.current = next;
     setSpeakerOn(next);
     if (!next) {
+      // Was a streamed reply being read by the sentence speaker?
+      // Its cancel() is deliberately silent (no onEnd), so resume
+      // listening explicitly here — otherwise the call would sit in
+      // "speaking" with no voice and no mic. For ElevenLabs/browser
+      // speech, stopSpeaking() fires onEnd → afterSpeech resumes, so
+      // the explicit resume below only runs for the stream speaker.
+      const hadStreamSpeaker = streamSpeakerRef.current !== null;
       stopSpeaking();
       clearSpeakVisual();
+      if (hadStreamSpeaker && callActiveRef.current && callPhaseRef.current === "speaking") {
+        streamSpeakerRef.current = null;
+        callPhaseRef.current = "listening";
+        beginListening();
+      }
     }
-  }, [clearSpeakVisual]);
+  }, [beginListening, clearSpeakVisual]);
 
 
   // Attach the camera stream to its preview video when it arrives.
@@ -2174,13 +2499,25 @@ export default function ChatBox() {
     if (next) {
       callListenRef.current?.stop();
       callListenRef.current = null;
+      // Muting stops the barge-in watch too — a muted mic must not
+      // interrupt her, and its stale callbacks must not fire later.
+      stopBargeWatch();
       if (callRetryRef.current) {
         clearTimeout(callRetryRef.current);
         callRetryRef.current = null;
       }
+      silenceTriggerRef.current?.cancel();
+      silenceTriggerRef.current = null;
+      latestTranscriptRef.current = "";
+      transcriptPrefixRef.current = "";
+      setCallInterim("");
       setCallListening(false);
     } else if (callActiveRef.current && callPhaseRef.current === "listening") {
       beginListening();
+    } else if (callActiveRef.current && callPhaseRef.current === "speaking") {
+      // Unmuted while she speaks — the barge-in watch resumes, so the
+      // user can interrupt again from this point on.
+      beginBargeWatch();
     }
   }, [beginListening]);
 
@@ -2193,6 +2530,13 @@ export default function ChatBox() {
     const last = session.messages[session.messages.length - 1];
     if (!last || last.role !== "assistant") return;
     if (!callArmedRef.current || spokenIdRef.current === last.id) return;
+    // REALTIME FIX 2026-12-11: the in-progress placeholder is an
+    // assistant message with EMPTY text — speaking it (speak("") is a
+    // no-op that returns false) used to fire afterSpeech() and restart
+    // listening mid-stream, and it also burned spokenIdRef on the
+    // placeholder id, so the finished reply was never spoken. Ignore
+    // empty messages; the finished reply fires this effect once.
+    if (!last.text.trim()) return;
     spokenIdRef.current = last.id;
     // Subtitle first — it shows even when the speaker is off.
     setCallCaption(last.text);
@@ -2202,17 +2546,32 @@ export default function ChatBox() {
       beginListening();
       return;
     }
+    // Sentence-streamed reply (fix #3): the speaker already read this
+    // message aloud as it streamed in — never re-speak it whole, and
+    // never resume listening here either; the speaker's onEnd owns
+    // the resume, so listening restarts only after the last sentence
+    // actually finishes.
+    if (streamSpokenRef.current === last.id) return;
     callPhaseRef.current = "speaking";
     setSpeaking(true);
     const rate = profile?.voiceRate ?? 1;
     const afterSpeech = () => {
       setSpeaking(false);
       if (!callActiveRef.current) return;
+      stopBargeWatch();
       callPhaseRef.current = "listening";
       beginListening();
     };
+    // Barge-in watch starts with the reply: talking over her stops
+    // the voice at once and hands the turn back to the user.
+    spokenSoFarRef.current = last.text;
+    speakStartedAtRef.current = Date.now();
+    beginBargeWatch();
     const started = speak(last.text, locale, rate, afterSpeech);
-    if (!started) afterSpeech();
+    if (!started) {
+      stopBargeWatch();
+      afterSpeech();
+    }
   }, [beginListening, inCall, locale, profile?.voiceRate, session]);
 
   // Which messages may show the URL-fallback preview card: exactly
@@ -2550,6 +2909,16 @@ export default function ChatBox() {
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
               {micMuted ? ce("chat.muted") : callStatus}
             </p>
+            {/* Live interim text (fix #4): what the mic hears RIGHT NOW,
+                while she listens — so the user can SEE she hears them,
+                instead of wondering. The user's own words; the "…"
+                shows it is still in progress. Clears when the turn
+                is sent. */}
+            {callListening && callInterim && (
+              <p className="mt-2 max-w-md text-center text-base leading-relaxed text-white/85" aria-live="polite">
+                “{callInterim}…”
+              </p>
+            )}
             <p className="mt-1 text-xs tabular-nums text-[#8a8a8a]" aria-label={ce("chat.callDuration")}>
               {callDuration}
             </p>
@@ -2632,6 +3001,20 @@ export default function ChatBox() {
                     : "bg-white text-neutral-900 shadow-lg shadow-black/40"
                 }`}
               >
+                {/* Pulsing mic rings (fix #4) — two expanding rings
+                    while she is actually listening, the same wave the
+                    composer mic uses. They render ONLY when
+                    callListening is true, never as a fake state. */}
+                {callListening && !micMuted && !micUnavailable && (
+                  <>
+                    <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-white/40 animate-mic-wave" />
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute inset-0 rounded-full bg-white/40 animate-mic-wave"
+                      style={{ animationDelay: "0.8s" }}
+                    />
+                  </>
+                )}
                 <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                   <rect x="9" y="3" width="6" height="11" rx="3" />
                   <path d="M5 11a7 7 0 0 0 14 0" />

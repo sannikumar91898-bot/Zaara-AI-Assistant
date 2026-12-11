@@ -232,6 +232,13 @@ export interface SystemPromptOptions {
    * child's details); other modes append guidance to the base persona.
    */
   audienceMode?: AudienceMode;
+  /**
+   * True in video/voice call mode: replies stay SHORT — 1–2
+   * conversational sentences, like a real phone call. Warm and
+   * loving as always, just short, never dry. Text chat never sets
+   * this.
+   */
+  callMode?: boolean;
 }
 
 /** Extra tone line, appended to the persona — warm is the base persona itself. */
@@ -252,12 +259,21 @@ function toneGuidance(tone: AssistantTone, locale: Locale): string {
 export function systemPromptFor(locale: Locale, opts: SystemPromptOptions = {}): string {
   const base = personaLocale(locale);
   const mode = normalizeAudienceMode(opts.audienceMode);
+  // Call mode — short, phone-call replies. One shared line, used by
+  // both the kids persona and the base persona below: 1–2 short,
+  // natural, conversational sentences, warm as always, never dry.
+  const callModeLine = opts.callMode
+    ? base === "hi"
+      ? "\nTum abhi ek live voice/video call par ho — phone call jaisi baat karo: har jawab sirf 1–2 chhote, natural, conversational vaakyon me do. Lambe paragraph, list ya detail mat do — jaise koi dost phone par bolega. Pyaar aur garmahat waisi hi rahe, bas jawab chhota ho."
+      : "\nYou are on a live voice/video call right now — talk like a real phone call: answer in only 1–2 short, natural, conversational sentences. No long paragraphs, lists or detail — like a friend talking on the phone. Keep the warmth and love exactly the same, just keep the reply short."
+    : "";
   // KIDS MODE — the base (loving/romantic) persona is NEVER used for a
   // child. The kids persona replaces it entirely, and no memories or
   // camera-vision details are injected either — a child's details are
   // never collected or remembered.
   if (mode === "kids") {
     let prompt = kidsPersona(base);
+    prompt += callModeLine;
     prompt += `\nCurrent date and time (India): ${new Intl.DateTimeFormat("en-IN", {
       timeZone: "Asia/Kolkata",
       weekday: "long",
@@ -271,6 +287,10 @@ export function systemPromptFor(locale: Locale, opts: SystemPromptOptions = {}):
     return prompt;
   }
   let prompt = base === "hi" ? ZAARA_PERSONA_HI : ZAARA_PERSONA_EN;
+  // Call mode first — it caps the reply length for the whole turn.
+  // (Detailed answers are forced off for calls in the route, so a
+  // research-style answer never fights this line.)
+  if (callModeLine) prompt += callModeLine;
   // A name the user gave her in chat ("tumhara naam Naina hai") — she
   // answers to it everywhere, as if it were her own name.
   const assistantName = assistantDisplayName(opts.assistantName);

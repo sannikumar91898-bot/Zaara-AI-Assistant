@@ -201,7 +201,7 @@ type RecognitionInstance = {
   abort: () => void;
 };
 
-export function createRecognition(locale: Locale): RecognitionInstance | null {
+export function createRecognition(locale: Locale, opts?: { continuous?: boolean }): RecognitionInstance | null {
   if (typeof window === "undefined") return null;
   const w = window as unknown as Record<string, new () => RecognitionInstance>;
   const Ctor = w.SpeechRecognition ?? w.webkitSpeechRecognition;
@@ -209,7 +209,12 @@ export function createRecognition(locale: Locale): RecognitionInstance | null {
   const rec = new Ctor();
   rec.lang = VOICE_LANG[locale];
   rec.interimResults = true;
-  rec.continuous = false;
+  // Continuous listening is the CALL mode shape: one session keeps
+  // running across pauses, and the caller — not the browser — decides
+  // when a turn is over (the 1.2s silence trigger). The composer mic
+  // (MicButton) keeps the default one-shot behaviour (continuous
+  // false), so dictation is untouched.
+  rec.continuous = opts?.continuous ?? false;
   rec.maxAlternatives = 1;
   return rec;
 }
@@ -230,20 +235,41 @@ export interface ListeningHandle {
  * Start listening and manage the recognition lifecycle.
  * Returns null when recognition is unavailable or cannot start.
  * The caller must keep the handle and call stop() to end listening early.
+ *
+ * REALTIME FIX 2026-12-11: with continuous recognition the browser
+ * fires onresult MANY times for one turn, each event carrying the
+ * WHOLE results list so far — the old code read only the last result,
+ * so interim text flickered and final text lost earlier phrases. Now
+ * every callback gets the AGGREGATED transcript: all final results
+ * joined, plus the current interim tail. onResult fires with the full
+ * final text so far; onInterim with final + interim tail. One-shot
+ * (continuous false) behaves exactly as before — a single result.
  */
-export function startListening(locale: Locale, callbacks: ListeningCallbacks): ListeningHandle | null {
-  const rec = createRecognition(locale);
+export function startListening(
+  locale: Locale,
+  callbacks: ListeningCallbacks,
+  opts?: { continuous?: boolean },
+): ListeningHandle | null {
+  const rec = createRecognition(locale, opts);
   if (!rec) {
     callbacks.onError?.("not-supported");
     return null;
   }
 
   rec.onresult = (event) => {
-    const result = event.results[event.results.length - 1];
-    const transcript = result?.[0]?.transcript?.trim() ?? "";
-    if (!transcript) return;
-    if (result.isFinal) callbacks.onResult?.(transcript);
-    else callbacks.onInterim?.(transcript);
+    let finalText = "";
+    let interimText = "";
+    for (let i = 0; i < event.results.length; i++) {
+      const result = event.results[i];
+      const piece = result?.[0]?.transcript ?? "";
+      if (!piece) continue;
+      if (result.isFinal) finalText += piece;
+      else interimText = piece;
+    }
+    const full = `${finalText}${interimText ? ` ${interimText}` : ""}`.trim();
+    if (!full) return;
+    if (interimText) callbacks.onInterim?.(full);
+    else callbacks.onResult?.(finalText.trim());
   };
   rec.onerror = (event) => callbacks.onError?.(mapRecognitionError(event.error));
   rec.onend = () => callbacks.onEnd?.();
@@ -273,13 +299,25 @@ export function startListening(locale: Locale, callbacks: ListeningCallbacks): L
  * Check the microphone before listening, so "no mic" and "permission
  * denied" get their own friendly message instead of a generic failure.
  * The stream is closed immediately — nothing is recorded or uploaded.
+ *
+ * REALTIME FIX 2026-12-11: the probe stream now asks for
+ * echoCancellation + noiseSuppression + autoGainControl, so the
+ * speaker's own voice does not block the mic and room noise is cut.
+ * Honest note: these constraints apply to THIS getUserMedia stream.
+ * Chrome's SpeechRecognition captures through its own pipeline, not
+ * through getUserMedia — so the real echo protection in a call is the
+ * barge-in watch mode (recognition stays on while she speaks, but
+ * her own words are recognised as echo and ignored — see
+ * shouldBargeIn), not these constraints. Both layers are kept.
  */
 export async function checkMicrophone(): Promise<"ok" | "no-mic" | "permission-denied" | "unsupported"> {
   if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
     return "unsupported";
   }
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
     stream.getTracks().forEach((track) => track.stop());
     return "ok";
   } catch (error) {
@@ -288,6 +326,127 @@ export async function checkMicrophone(): Promise<"ok" | "no-mic" | "permission-d
     if (name === "NotFoundError" || name === "OverconstrainedError") return "no-mic";
     return "permission-denied";
   }
+}
+
+/**
+ * Fast silence trigger for call mode: the user stops speaking, and at
+ * most CALL_SILENCE_MS later the transcript is locked and sent — no
+ * long browser pause, no "bolte raho" wait. One trigger per listening
+ * turn: after it fires, later activity is ignored (the turn is already
+ * sent — the settled guard in the caller is the second lock).
+ */
+export const CALL_SILENCE_MS = 1200;
+
+export interface SilenceTrigger {
+  /** Call on every speech event (interim or final) — restarts the countdown. */
+  activity: () => void;
+  /** Cancel without firing (mic muted, call ended, barge-in). */
+  cancel: () => void;
+  /** True while the countdown is running. */
+  readonly pending: boolean;
+}
+
+export function createSilenceTrigger(ms: number, onFire: () => void): SilenceTrigger {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let fired = false;
+  return {
+    activity() {
+      if (fired) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        fired = true;
+        timer = null;
+        onFire();
+      }, ms);
+    },
+    cancel() {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    },
+    get pending() {
+      return timer !== null;
+    },
+  };
+}
+
+/** Split reply text into sentences, keeping the terminator (. ? ! ।). */
+export function splitSentences(text: string): string[] {
+  const cleaned = text.replace(/\s+/g, " ").trim();
+  if (!cleaned) return [];
+  const { complete, rest } = extractCompleteSentences(cleaned);
+  const out = [...complete];
+  if (rest.trim()) out.push(rest.trim());
+  return out;
+}
+
+/**
+ * Pull complete sentences off the FRONT of a streaming buffer; the
+ * incomplete tail stays for the next chunk. A sentence ends at
+ * . ? ! or । followed by whitespace or end-of-text — except a dot
+ * between two digits (3.5, 10.30), which is a number, not an ending.
+ * Pure function — unit-tested, no browser APIs.
+ */
+export function extractCompleteSentences(buffer: string): { complete: string[]; rest: string } {
+  const complete: string[] = [];
+  let start = 0;
+  for (let i = 0; i < buffer.length; i++) {
+    const ch = buffer[i];
+    if (ch !== "." && ch !== "?" && ch !== "!" && ch !== "।") continue;
+    // A dot between two digits is a decimal, not a sentence end.
+    if (ch === "." && /\d/.test(buffer[i - 1] ?? "") && /\d/.test(buffer[i + 1] ?? "")) continue;
+    const next = buffer[i + 1] ?? "";
+    if (next !== "" && !/\s/.test(next)) continue;
+    // Include trailing closing quotes/brackets in the sentence.
+    let end = i + 1;
+    while (end < buffer.length && /["'”’)\]]/.test(buffer[end])) end++;
+    const sentence = buffer.slice(start, end).trim();
+    if (sentence) complete.push(sentence);
+    start = end;
+    i = end - 1;
+  }
+  return { complete, rest: buffer.slice(start) };
+}
+
+/** Normalise speech for comparison: lower-case, strip punctuation, split into words. */
+function speechWords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[.,!?;:'"“”‘’()\[\]।॥-]+/g, " ")
+    .split(/\s+/)
+    .map((w) => w.trim())
+    .filter(Boolean);
+}
+
+/** Words that mean "stop talking" in either script — a one-word barge-in. */
+const BARGE_IN_WORDS = new Set([
+  "ruk", "ruko", "stop", "bas", "chup", "sun", "suno", "wait", "arre",
+  "रुक", "रुको", "बस", "चुप", "सुन", "सुनो",
+]);
+
+/**
+ * Barge-in decision: is this interim transcript the USER interrupting,
+ * or just Zaara's own voice coming back through the mic (echo)?
+ * Her own words are a subset of the text currently being spoken, so
+ * they are ignored; the user's own words are mostly NOT in it.
+ * - One word: only a real interrupt word ("ruk", "bas", "stop" …)
+ *   that she is NOT currently saying.
+ * - Two or more words: at least 2 fresh words, and at least half the
+ *   words fresh — a half-echoed sentence does not interrupt her.
+ * Pure function — unit-tested. Honest limit: on a loud speakerphone
+ * her voice can be mis-recognised into fresh-looking words and still
+ * trip it; headphones make it near-perfect.
+ */
+export function shouldBargeIn(interim: string, spokenText: string): boolean {
+  const words = speechWords(interim);
+  if (words.length === 0) return false;
+  const spoken = new Set(speechWords(spokenText));
+  if (words.length === 1) {
+    return BARGE_IN_WORDS.has(words[0]) && !spoken.has(words[0]);
+  }
+  const fresh = words.filter((w) => !spoken.has(w));
+  return fresh.length >= 2 && fresh.length / words.length >= 0.5;
 }
 
 /** Names that usually belong to a clear female system voice. No voice is ever cloned. */
@@ -467,6 +626,10 @@ export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void
 export function stopSpeaking(): void {
   speakGen += 1;
   stopElevenAudio();
+  // A streaming sentence speaker is voice too — stopping cancels it
+  // (no onEnd: a stopped reply never resumes listening by itself,
+  // the caller decides what happens next).
+  for (const speaker of [...liveSentenceSpeakers]) speaker.cancel();
   if (speechSynthesisSupported()) window.speechSynthesis.cancel();
 }
 
@@ -531,4 +694,121 @@ function speakViaBrowser(text: string, locale: Locale, rate = 1, onEnd?: () => v
 
   speakNext();
   return true;
+}
+
+/**
+ * Sentence-by-sentence streaming voice — the "Zaara speaks instantly"
+ * path for call mode. Text is pushed in as the AI streams it; the
+ * moment a sentence ends (. ? ! ।) it is spoken, instead of waiting
+ * for the whole reply. onEnd fires exactly once, when finish() was
+ * called AND every queued sentence has been spoken. cancel() stops
+ * everything at once and never fires onEnd.
+ *
+ * Why browser TTS only, not ElevenLabs: a per-sentence ElevenLabs
+ * call costs one network round trip per sentence (~0.5–2s each) and
+ * free-quota characters per sentence — that IS the delay SANNI
+ * reported. Browser speechSynthesis starts in ~50–200ms with no
+ * network, so the first sentence speaks almost the instant it
+ * arrives. Full (non-streamed) replies still try ElevenLabs first
+ * via speak(). A live speaker registers itself so stopSpeaking()
+ * cancels it like any other voice.
+ */
+const liveSentenceSpeakers = new Set<SentenceSpeaker>();
+
+export class SentenceSpeaker {
+  private queue: string[] = [];
+  private buffer = "";
+  private finished = false;
+  private cancelled = false;
+  private uttering = false;
+  private ended = false;
+
+  constructor(
+    private locale: Locale,
+    private rate = 1,
+    private onEnd?: () => void,
+  ) {
+    liveSentenceSpeakers.add(this);
+  }
+
+  /** Feed streamed text in — complete sentences join the speak queue at once. */
+  push(text: string): void {
+    if (this.cancelled || this.finished) return;
+    this.buffer += text;
+    const { complete, rest } = extractCompleteSentences(this.buffer);
+    this.buffer = rest;
+    for (const sentence of complete) {
+      for (const chunk of splitForSpeech(sentence)) this.queue.push(chunk);
+    }
+    this.pump();
+  }
+
+  /** No more text is coming — speak the tail, then fire onEnd once drained. */
+  finish(): void {
+    if (this.cancelled) return;
+    this.finished = true;
+    const tail = this.buffer.trim();
+    this.buffer = "";
+    if (tail) {
+      for (const chunk of splitForSpeech(tail)) this.queue.push(chunk);
+    }
+    if (this.queue.length === 0 && !this.uttering) this.end();
+    else this.pump();
+  }
+
+  /** Stop everything immediately — no onEnd, no resume. */
+  cancel(): void {
+    if (this.cancelled) return;
+    this.cancelled = true;
+    liveSentenceSpeakers.delete(this);
+    if (speechSynthesisSupported()) window.speechSynthesis.cancel();
+  }
+
+  /** True while sentences are queued, buffered or being spoken. */
+  get active(): boolean {
+    return !this.cancelled && (this.uttering || this.queue.length > 0 || this.buffer.trim() !== "");
+  }
+
+  private end(): void {
+    if (this.ended) return;
+    this.ended = true;
+    liveSentenceSpeakers.delete(this);
+    this.onEnd?.();
+  }
+
+  private pump(): void {
+    if (this.cancelled || this.uttering) return;
+    const next = this.queue.shift();
+    if (next === undefined) {
+      if (this.finished) this.end();
+      return;
+    }
+    if (!speechSynthesisSupported()) {
+      // No browser voice at all — drop the queue and end, so the call
+      // loop never stalls in "speaking" (captions still show the reply).
+      this.queue = [];
+      if (this.finished) this.end();
+      return;
+    }
+    const voice = pickVoice(this.locale);
+    const safeRate = clamp(clamp(this.rate, 0.5, 1.5) * ZAARA_VOICE_RATE, 0.5, 1.5);
+    const utterance = new SpeechSynthesisUtterance(next);
+    utterance.lang = VOICE_LANG[this.locale];
+    utterance.rate = safeRate;
+    utterance.pitch = 1.15;
+    if (voice) utterance.voice = voice;
+    this.uttering = true;
+    utterance.onend = () => {
+      this.uttering = false;
+      if (this.cancelled) return;
+      this.pump();
+    };
+    utterance.onerror = () => {
+      // One bad chunk must not kill the rest of the reply.
+      this.uttering = false;
+      if (this.cancelled) return;
+      this.pump();
+    };
+    window.speechSynthesis.speak(utterance);
+  }
 }
