@@ -165,6 +165,10 @@ function PagePreviewCard({
   const hi = locale === "hi" || locale === "mr";
   // Hooks must run before any early return (rules-of-hooks).
   const [playVideo, setPlayVideo] = useState(false);
+  // Site links start as a SMALL preview card (favicon + host + title
+  // + one-line summary) — tap to expand to the big card, Muse-style.
+  // YouTube keeps its thumbnail-first player as the small preview.
+  const [expanded, setExpanded] = useState(false);
   // A thumbnail that failed to load must never leave a black box —
   // fall back to a title placeholder instead (see below).
   const [thumbFailed, setThumbFailed] = useState(false);
@@ -190,6 +194,30 @@ function PagePreviewCard({
   })();
   const favicon = host ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=32` : undefined;
   const openInBrowser = () => router.push(`/browser?url=${encodeURIComponent(openUrl)}`);
+
+  // Compact small-preview card for a site link — tap to expand to the
+  // full card below. (Videos skip this: their thumbnail IS the small
+  // preview, and tapping play expands to the player.)
+  if (!videoId && !expanded) {
+    return (
+      <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#1e1e1e] shadow-lift">
+        <button type="button" onClick={() => setExpanded(true)} aria-label={title} className="block w-full p-4 text-left">
+          <span className="mb-1.5 flex items-center gap-1.5">
+            {favicon && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={favicon} alt="" className="h-4 w-4 shrink-0 rounded-sm" onError={(e) => ((e.target as HTMLImageElement).style.display = "none")} />
+            )}
+            <span className="truncate text-xs font-medium text-[#9a9a9a]">{host}</span>
+          </span>
+          <span className="block truncate text-[16px] font-semibold leading-snug text-[#ececec]">{title}</span>
+          {summary && <span className="mt-1 block truncate text-sm leading-relaxed text-[#b4b4b4]">{summary}</span>}
+          <span className="mt-2 block text-xs font-medium text-[#c9a7e8]">
+            {hi ? "▼ Bada karke dekho" : "▼ Tap to expand"}
+          </span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="overflow-hidden rounded-3xl border border-white/10 bg-[#1e1e1e] shadow-lift">
@@ -279,6 +307,15 @@ function PagePreviewCard({
           >
             {hi ? "Browser me kholo ↗" : "Open in browser ↗"}
           </button>
+          {!videoId && (
+            <button
+              type="button"
+              onClick={() => setExpanded(false)}
+              className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+            >
+              {hi ? "▲ Chhota karo" : "▲ Collapse"}
+            </button>
+          )}
         </div>
       </div>
     </div>
