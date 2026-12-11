@@ -38,6 +38,7 @@ import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/pers
 import { firstNameOf } from "@/lib/names";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
+import { pickVisionFrame } from "@/lib/vision-frame";
 import { FAL_CONFIG } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
@@ -545,11 +546,15 @@ export default function ChatBox() {
   // even when the mic is missing, denied or unsupported — only listening
   // is off. The mic button retries it. Never a reason to close the call.
   const [micUnavailable, setMicUnavailable] = useState(false);
-  // Second camera (user-facing): the user sees themself in the call,
-  // like a video call. OFF by default — only on when the user taps it
-  // and allows the camera. The stream stays on this device; nothing is
-  // recorded or uploaded. (Zaara understanding what she sees needs
-  // vision AI — a later step, not this preview.)
+  // Second camera (user-facing): the user NEVER sees themself on a
+  // call — no self-view PiP anywhere; the full screen shows only
+  // Zaara (SANNI's rule, 2026-12-11). The camera feed runs hidden
+  // (1px, opacity-0) so Zaara can still read mood/expressions live.
+  // OFF by default — only on when the user taps the camera button
+  // and allows the camera. The stream stays on this device; nothing
+  // is recorded. One small frame per voice turn goes to the vision
+  // model (ephemeral — never stored anywhere), so Zaara can see the
+  // user and react naturally.
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraDenied, setCameraDenied] = useState(false);
@@ -828,22 +833,32 @@ export default function ChatBox() {
   }, []);
 
   /** Fetch Zaara's reply for the given messages and append it. */
-  /** One small JPEG frame from the call camera, or null. Call-only: the camera stream exists only during a call. */
+  /** One small JPEG frame from the call camera, or null. Call-only: the camera stream exists only during a call.
+   * EPHEMERAL BY CONSTRUCTION — the frame lives only in this local
+   * variable: it is never put in state, never added to a message or
+   * session, never written to localStorage/disk, and never saved by
+   * the last-photo persistence (that only ever sees chat messages
+   * with attached photos, and a live frame is never one). The caller
+   * sends it straight to /api/vision and drops it. Size: max 480px
+   * AND under 40KB — see lib/vision-frame.ts (pickVisionFrame steps
+   * the quality down; nothing fits -> null, reply goes without
+   * vision, never with an oversized frame). */
   const captureVisionFrame = useCallback((): string | null => {
     if (!callActiveRef.current) return null;
     const video = cameraVideoRef.current;
     const stream = cameraStreamRef.current;
     if (!video || !stream || !video.videoWidth) return null;
     try {
-      const maxW = 480;
-      const scale = Math.min(1, maxW / video.videoWidth);
-      const canvas = document.createElement("canvas");
-      canvas.width = Math.round(video.videoWidth * scale);
-      canvas.height = Math.round(video.videoHeight * scale);
-      const ctx = canvas.getContext("2d");
-      if (!ctx) return null;
-      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL("image/jpeg", 0.6);
+      return pickVisionFrame((maxWidth, quality) => {
+        const scale = Math.min(1, maxWidth / video.videoWidth);
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return null;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL("image/jpeg", quality);
+      });
     } catch {
       return null;
     }
@@ -1203,8 +1218,12 @@ export default function ChatBox() {
         // server, so Zaara's reply can talk about what she sees. Capped at
         // 4s — a slow description never delays the reply; it just goes
         // without vision. The frame is described and dropped, never stored.
+        // KIDS MODE: live camera vision is OFF for a child — no frame is
+        // captured, no mood is read. The server strips vision for kids
+        // too; this client check is the first lock.
         let vision: string | undefined;
-        if (callActiveRef.current && cameraStreamRef.current) {
+        const isKidsTurn = normalizeAudienceMode(profile?.audienceMode) === "kids";
+        if (!isKidsTurn && callActiveRef.current && cameraStreamRef.current) {
           const frame = captureVisionFrame();
           if (frame) {
             const visionController = new AbortController();
@@ -1214,10 +1233,13 @@ export default function ChatBox() {
             } finally {
               clearTimeout(visionTimer);
             }
+            // Camera turned OFF while vision ran — drop the description.
+            // A frame the user no longer wants sent must not reach Zaara.
+            if (!cameraStreamRef.current) vision = undefined;
             // Stopped while vision ran — bail out, no reply.
             if (controller.signal.aborted) return;
           }
-        } else {
+        } else if (!isKidsTurn) {
           // Uploaded photo: describe it so Zaara can talk about what she
           // sees. Same 4s cap and silent fallback as call vision.
           const lastUserWithImage = [...baseMessages]
@@ -2319,10 +2341,10 @@ export default function ChatBox() {
       A missing, denied or unsupported mic never blocks the call: only
       listening stays off (video keeps playing), and the mic button
       retries it. */
-  /** Camera auto-on (SANNI's rule): call khulte hi front camera apne
-      aap chalu ho jata hai, taaki Zaara ki screen par user dikhe. Browser
-      ek baar permission poochhega; nahi mili to sirf ek chhota note
-      dikhega aur call chalti rahegi — call kabhi nahi tootegi. */
+  /** Camera (user-facing): started ONLY when the user taps the camera
+      button in the call — never auto-started when the call opens.
+      Browser asks permission once; denied means only a small note
+      and the call carries on voice-only — the call never breaks. */
   const startCamera = useCallback(async () => {
     if (cameraStreamRef.current) return;
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
@@ -2348,8 +2370,9 @@ export default function ChatBox() {
     }
   }, []);
 
-  /** Second camera: front camera on/off. Auto-on ke baad bhi 📷 button
-      se band/chalu kar sakte hain; denial sirf note dikhata hai. */
+  /** Camera button: front camera on/off. Turning it OFF stops the
+      tracks at once, so frame sending stops immediately; denial
+      only shows a note. */
   const toggleCamera = useCallback(async () => {
     if (cameraStreamRef.current) {
       cameraStreamRef.current.getTracks().forEach((track) => track.stop());
@@ -2386,11 +2409,10 @@ export default function ChatBox() {
     // user allows the mic after listening already failed, listening
     // restarts on its own; if they deny it, the call simply stays
     // mic-off with the video playing.
-    // Camera apne aap on: call khulte hi front camera chalu ho jata
-    // hai (SANNI ka rule). Permission ka intezaar background me hota
-    // hai — greeting aur video tab tak chalti rehti hai.
+    // Camera stays OFF until the user taps the camera button in the
+    // call (never auto-started). Permission is asked then, in the
+    // background — greeting and video carry on meanwhile.
     setCameraDenied(false);
-    void startCamera();
     void (async () => {
       const result = speechRecognitionSupported() ? await checkMicrophone() : "not-supported";
       if (!callActiveRef.current) return;
@@ -2946,22 +2968,23 @@ export default function ChatBox() {
               </div>
             )}
           </div>
-          {/* Vision camera feed — the stream runs so Zaara can see the user,
-              but the user NEVER sees their own face: no mirror, no
-              video-call look. The video stays mounted and playing at 1px
-              with opacity-0 (never display:none, never unmounted), so
-              captureVisionFrame() keeps working. Only when the camera is on. */}
-          {cameraOn && cameraStream && (
-            <video
-              ref={cameraVideoRef}
-              autoPlay
-              muted
-              playsInline
-              aria-hidden
-              tabIndex={-1}
-              className="pointer-events-none absolute bottom-0 left-0 h-px w-px opacity-0"
-            />
-          )}
+          {/* Hidden camera feed — SANNI's rule (2026-12-11): the user
+              must NEVER see their own face on a call, so there is no
+              self-view PiP at all; the full screen shows only Zaara.
+              The <video> stays mounted at 1px / opacity-0 so the
+              front camera feed keeps running and captureVisionFrame()
+              keeps reading live frames for Zaara's mood/expression
+              vision. Camera OFF stops the tracks (toggleCamera /
+              endCall) and frame sending stops at once. */}
+          <video
+            ref={cameraVideoRef}
+            autoPlay
+            muted
+            playsInline
+            aria-hidden="true"
+            tabIndex={-1}
+            className="pointer-events-none absolute h-px w-px opacity-0"
+          />
           {/* Call controls — premium video-call style: an active control is
               a solid white circle, an off/muted one is dark glass with a
               red slash, End call is red. Same handlers, labels and aria
@@ -3043,6 +3066,16 @@ export default function ChatBox() {
                   <path d="m15.5 10.5 6-3.5v10l-6-3.5" />
                 </svg>
                 {!cameraOn && <span aria-hidden className="absolute h-0.5 w-8 rotate-45 rounded bg-red-500" />}
+                {/* Camera-on indicator — the ONLY visible sign the
+                    camera is running: a subtle green dot/glow on the
+                    Camera button. There is no self-view box anywhere
+                    on screen (SANNI's rule). */}
+                {cameraOn && (
+                  <span
+                    aria-hidden
+                    className="absolute right-1.5 top-1.5 h-2.5 w-2.5 rounded-full bg-emerald-400 ring-2 ring-white/70 shadow-[0_0_10px_rgba(52,211,153,0.9)]"
+                  />
+                )}
               </button>
               <span className="text-xs text-white/60">{cameraOn ? ce("chat.cameraLive") : ce("chat.camera")}</span>
             </div>

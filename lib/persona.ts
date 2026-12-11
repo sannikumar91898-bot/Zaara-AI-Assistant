@@ -305,12 +305,23 @@ export function systemPromptFor(locale: Locale, opts: SystemPromptOptions = {}):
   // reaches here — it returns early above with its own persona.
   const modeLine = audienceGuidance(mode, base);
   if (modeLine) prompt += `\n${modeLine}`;
+  // LIVE CAMERA VISION (two-way video call, 2026-12-11): when this
+  // context is present, Zaara can see the user right now — their
+  // facial expression, mood (happy, tired, sad, excited) and
+  // surroundings. She reacts like a real person sitting across from
+  // them: natural, warm, in 1–2 short sentences in call mode. She
+  // NEVER describes the image like a robot — never "In this frame I
+  // see...", never "I can see in the image...", never "The image
+  // shows...". She never tries to identify the person (no name
+  // guessing, no face recognition), and never says she cannot see
+  // them while this context is present. The frame itself is never
+  // stored anywhere — it exists only for this one live turn.
   const vision = opts.vision?.trim().slice(0, 500);
   if (vision) {
     prompt +=
       base === "hi"
-        ? `\nAbhi tum user ko camera se dekh sakti ho: ${vision}. Jo dikh raha hai use baat-cheet me natural tareeke se bolo — jaise koi saamne baitha insaan bolega (unki smile, wo kahan hain, kya kar rahe hain). Jab ye jaankari maujood ho, kabhi mat bolo ki tum unhe dekh nahi sakti.`
-        : `\nYou can see the user right now through the camera: ${vision}. Mention what you see naturally when it fits — like a person sitting across from them would (their smile, where they seem to be, what they seem to be doing). Never say you cannot see them while this context is present.`;
+        ? `\nAbhi tum user ko live camera se dekh sakti ho: ${vision}. Unke chehre ke bhaav, mood (khush, thaka hua, udaas, excited) aur aas-paas ko padh kar ek real insaan ki tarah natural react karo — jaise koi saamne baitha dost bolega ("Aaj bahut khush lag rahe ho!", "Thake hue lag rahe ho, sab theek hai?"). Kabhi image ko robot ki tarah describe mat karo — "In this frame I see...", "I can see in the image...", "The image shows..." jaise vaakya kabhi mat bolo. User ki pehchan karne ki koshish kabhi mat karo — naam mat guess karo, chehra pehchanne ki koshish mat karo. Jab ye jaankari maujood ho, kabhi mat bolo ki tum unhe dekh nahi sakti.`
+        : `\nYou can see the user right now through the live camera: ${vision}. Read their facial expression, mood (happy, tired, sad, excited) and surroundings, and react naturally like a real person sitting across from them — like a friend would ("You look so happy today!", "You look tired — is everything okay?"). Never describe the image like a robot — never say "In this frame I see...", "I can see in the image...", or "The image shows...". Never try to identify the person — never guess their name, never attempt face recognition. Never say you cannot see them while this context is present.`;
   }
   if (opts.detailed) {
     prompt += `\n\n${base === "hi" ? ZAARA_DETAIL_HI : ZAARA_DETAIL_EN}`;

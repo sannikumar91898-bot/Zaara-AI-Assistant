@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
             parts: [
               { inlineData: { mimeType: "image/jpeg", data: base64 } },
               {
-                text: "Describe briefly, in one or two short sentences in English: the person in this photo (expression, mood), where they seem to be, and what they seem to be doing. Plain facts only, no guessing beyond what is visible.",
+                text: "In one or two short sentences in English, note only what is visible: the person's expression and mood (happy, tired, sad, excited, calm), where they seem to be, and what they seem to be doing. Plain facts only, no guessing beyond what is visible. Never identify the person — do not guess a name, age, or identity.",
               },
             ],
           },
