@@ -9,7 +9,7 @@ import type { AvatarState } from "@/lib/types";
  *
  * SANNI generates the clips (free AI image-to-video tools, e.g. Kling /
  * Hailuo / Vidu) from Zaara's own photo and uploads them to the repo at
- * public/avatar/videos/ with EXACTLY these names:
+ * public/avatar/videos/ with EXACTLY these clean names (no spaces):
  *   idle.mp4       — shant saans lena, palkein jhapkana (loop)
  *   hair.mp4       — baal kaan ke peeche karna (ek baar, har ~12s idle me)
  *   listening.mp4  — dhyaan se sunna, halka sar hilana (loop)
@@ -25,12 +25,26 @@ import type { AvatarState } from "@/lib/types";
  * the 5 clips works — upload one, and only that state becomes video.
  * Motion off (profile.avatarMotion) = photo only, no videos at all.
  *
- * NOTE (2026-12-07): the files on GitHub currently have a SPACE in the
- * name ("idle .mp4" — download from chat added it), so the URLs below
- * use %20. If the files are ever re-uploaded with the clean names
- * (idle.mp4 etc.), change these URLs back to the clean names.
+ * P0 FIX 2026-12-11 (QA audit): the URLs below used to carry a space
+ * ("idle%20.mp4") because the files were downloaded from chat with a
+ * space in the name — spaces in filenames break on CDNs. The canonical
+ * URLs are now the clean names. LEGACY_SRC is a one-step safety net:
+ * if a clip 404s under its clean name, it is retried once under the
+ * old spaced name, so already-uploaded clips keep playing until SANNI
+ * re-uploads them with clean names. No clip file exists in this repo
+ * yet (public/avatar/videos/ holds only .gitkeep) — the fallback costs
+ * nothing until the clips land.
  */
 const VIDEO_SRC = {
+  idle: "/avatar/videos/idle.mp4",
+  hair: "/avatar/videos/hair.mp4",
+  listening: "/avatar/videos/listening.mp4",
+  thinking: "/avatar/videos/thinking.mp4",
+  talking: "/avatar/videos/talking.mp4",
+} as const;
+
+/** Old spaced names, tried once per clip if the clean name 404s. */
+const LEGACY_SRC = {
   idle: "/avatar/videos/idle%20.mp4",
   hair: "/avatar/videos/hair%20.mp4",
   listening: "/avatar/videos/listening%20.mp4",
@@ -59,6 +73,12 @@ export default function VideoAvatar({
   // Clips that failed to load (usually: not uploaded yet) — fall back to
   // the photo for that state, silently.
   const [failed, setFailed] = useState<Partial<Record<VideoKey, boolean>>>({});
+  // Clips already retried under their old spaced name (see LEGACY_SRC).
+  const [legacy, setLegacy] = useState<Partial<Record<VideoKey, boolean>>>({});
+  const srcFor = useCallback(
+    (key: VideoKey) => (legacy[key] ? LEGACY_SRC[key] : VIDEO_SRC[key]),
+    [legacy],
+  );
   const [active, setActive] = useState<VideoKey>("idle");
   const videoRefs = useRef<Partial<Record<VideoKey, HTMLVideoElement | null>>>({});
   // Mirror of `active` for the gesture timer (timeouts must not read
@@ -116,6 +136,26 @@ export default function VideoAvatar({
       });
     },
     [],
+  );
+
+  // A load error first retries once under the clip's OLD spaced name
+  // (LEGACY_SRC) — the clip may still live on the CDN as "idle .mp4".
+  // Only if that fails too does the normal retry/backoff run, so a
+  // spaced-name clip keeps playing until it is re-uploaded clean.
+  const handleVideoError = useCallback(
+    (key: VideoKey) => {
+      if (!legacy[key]) {
+        setLegacy((prev) => ({ ...prev, [key]: true }));
+        const v = videoRefs.current[key];
+        if (v) {
+          v.load();
+          playVideo(key);
+        }
+        return;
+      }
+      scheduleRetry(key);
+    },
+    [legacy, playVideo, scheduleRetry],
   );
 
   // Switch clip when her state changes (bolna / sunna / sochna / shant).
@@ -230,7 +270,7 @@ export default function VideoAvatar({
           ref={(el) => {
             videoRefs.current[key] = el;
           }}
-          src={VIDEO_SRC[key]}
+          src={srcFor(key)}
           className={`absolute inset-0 z-10 h-full w-full rounded-full object-cover transition-opacity duration-[800ms] ${
             !failed[key] && active === key ? "opacity-100" : "opacity-0"
           }`}
@@ -239,7 +279,7 @@ export default function VideoAvatar({
           autoPlay
           playsInline
           preload="auto"
-          onError={() => scheduleRetry(key)}
+          onError={() => handleVideoError(key)}
           onLoadedData={() => {
             retryCounts.current[key] = 0;
           }}

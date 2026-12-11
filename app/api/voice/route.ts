@@ -39,6 +39,13 @@ export async function GET(req: NextRequest) {
  * chat). Without the key this answers 503 and the client falls back to
  * the browser voice. Text is capped at 2000 chars to protect the free
  * quota (~10k chars/month).
+ *
+ * P0 FIX 2026-12-11 (QA audit: "/api/voice 502"): a bare 502 hid the
+ * real cause. Upstream failures are now classified — a bad/expired key
+ * (401) and an exhausted free quota (429) both answer 503
+ * voice-unavailable, so the client treats them like "no key" (browser
+ * TTS fallback, no broken call UI). Only a genuine network failure or
+ * an upstream 5xx still answers 502.
  */
 export async function POST(req: NextRequest) {
   const key = process.env.ELEVENLABS_API_KEY;
@@ -77,6 +84,16 @@ export async function POST(req: NextRequest) {
     );
   } catch {
     return NextResponse.json({ error: "voice-failed" }, { status: 502 });
+  }
+  if (res.status === 401) {
+    // Bad or expired key — same honest answer as "no key": the client
+    // falls back to the browser voice. Never a 502 for this.
+    return NextResponse.json({ error: "voice-unavailable", reason: "bad-key" }, { status: 503 });
+  }
+  if (res.status === 429) {
+    // Free quota exhausted (~10k chars/month) — browser TTS fallback,
+    // and the key is fine, so this is temporary, not broken.
+    return NextResponse.json({ error: "voice-unavailable", reason: "quota" }, { status: 503 });
   }
   if (!res.ok) {
     return NextResponse.json({ error: "voice-failed" }, { status: 502 });

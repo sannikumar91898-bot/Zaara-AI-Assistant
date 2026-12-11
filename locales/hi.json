@@ -73,6 +73,7 @@
     "fullscreen": "Full screen",
     "exitFullscreen": "Full screen band karo",
     "talkingWith": "Zaara se baat ho rahi hai",
+    "voiceUnavailable": "Voice is temporarily unavailable — you can keep typing instead.",
     "backToTyping": "Type karke baat karein",
     "startVoice": "Voice se baat karein",
     "addFiles": "Photo ya file jodein",

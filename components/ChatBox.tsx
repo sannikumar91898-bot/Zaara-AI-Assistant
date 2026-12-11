@@ -515,6 +515,14 @@ export default function ChatBox() {
   // then listen again until the user ends the call.
   const [inCall, setInCall] = useState(false);
   const [callListening, setCallListening] = useState(false);
+  // P0 FIX 2026-12-11 (QA audit): when a text message is sent, the
+  // composer swaps Send <-> Call in the SAME slot — send clears the
+  // input, the Send button unmounts, the Call button mounts in its
+  // place. On mobile the tap's click can land on the newly mounted
+  // Call button (tap retargeting / double-tap), opening the full-screen
+  // call right after a text send. startCall ignores opens within
+  // 800ms of a send; a real call tap never follows a send that fast.
+  const lastSendAtRef = useRef(0);
   // Call controls: speaker on/off (Zaara's voice) and mic muted or live.
   const [speakerOn, setSpeakerOn] = useState(true);
   // Call duration, shown as MM:SS in the overlay (call ki ghadi).
@@ -1347,7 +1355,7 @@ export default function ChatBox() {
         kind === "video"
           ? hi
             ? "⏳ Tumhari photo se video ban raha hai… sirf apni khud ki photo se banati hun. Thoda waqt lagega, fal.ai par ban raha hai."
-            : "⏳ Making a video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
+            : "⏳ Creating video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
           : hi
             ? "⏳ Tumhari photo se image ban rahi hai… sirf apni khud ki photo se banati hun."
             : "⏳ Making an image from your photo… only from your own photo.";
@@ -1465,7 +1473,7 @@ export default function ChatBox() {
         kind === "video"
           ? hi
             ? "⏳ Tumhari photo se video ban raha hai… sirf apni khud ki photo se banati hun. Thoda waqt lagega, fal.ai par ban raha hai."
-            : "⏳ Making a video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
+            : "⏳ Creating video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
           : hi
             ? "⏳ Tumhari photo se image ban rahi hai… sirf apni khud ki photo se banati hun."
             : "⏳ Making an image from your photo… only from your own photo.";
@@ -1543,6 +1551,8 @@ export default function ChatBox() {
           ? { fileName: pendingFile.name, fileSize: pendingFile.size }
           : undefined;
       if ((!text && !attachment) || thinking || !session) return;
+      // Timestamp for the send->call guard (see lastSendAtRef).
+      lastSendAtRef.current = Date.now();
       // A photo/file sent without words still needs a caption — for the
       // chat history and for Zaara to reply to.
       const caption =
@@ -1919,6 +1929,11 @@ export default function ChatBox() {
       setCameraStream(null);
       setCameraOn(false);
       setCameraDenied(false);
+      // P0 FIX 2026-12-11 (QA audit): "Back to typing" must leave NO
+      // residual call chrome. The overlay unmounts with inCall, but
+      // the fullscreen toggle state survived — the next call would
+      // show the wrong (exit-fullscreen) icon. Reset it here.
+      setAvatarFullscreen(false);
       setThinking(false);
       setCallCaption("");
       callPhaseRef.current = "idle";
@@ -2041,6 +2056,11 @@ export default function ChatBox() {
 
   const startCall = useCallback(async () => {
     if (inCall) return;
+    // P0 FIX 2026-12-11 (QA audit): text Send must NEVER open the
+    // voice call UI. See lastSendAtRef — a tap landing within 800ms
+    // of a send is the send button's tap retargeted onto the Call
+    // button that mounted in the same slot, never a real call tap.
+    if (Date.now() - lastSendAtRef.current < 800) return;
     stopSpeaking();
     clearSpeakVisual();
     setNotice(null);
@@ -2102,7 +2122,14 @@ export default function ChatBox() {
       beginListening();
     };
     const started = speak(callGreeting, locale, rate, afterGreeting);
-    if (!started) afterGreeting();
+    if (!started) {
+      // P0 FIX 2026-12-11 (QA audit): no voice path at all — no
+      // ElevenLabs AND no browser TTS. Say so plainly in the call
+      // instead of showing a greeting that never speaks; the call
+      // itself still works (listening + captions), it is just silent.
+      setCallCaption(ce("chat.voiceUnavailable"));
+      afterGreeting();
+    }
   }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, profile?.name, profile?.voiceRate, session?.messages.length, startCamera]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */

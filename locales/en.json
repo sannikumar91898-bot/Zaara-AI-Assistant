@@ -73,6 +73,7 @@
     "fullscreen": "Full screen",
     "exitFullscreen": "Exit full screen",
     "talkingWith": "Talking with Zaara",
+    "voiceUnavailable": "Voice is temporarily unavailable — you can keep typing instead.",
     "backToTyping": "Back to typing",
     "startVoice": "Start voice chat",
     "addFiles": "Add photos & files",
