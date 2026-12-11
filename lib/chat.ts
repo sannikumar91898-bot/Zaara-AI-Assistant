@@ -8,6 +8,7 @@ import { setAssistantName, setUserName } from "@/lib/db/user";
 import { saveFact } from "@/lib/db/memory";
 import { looksLikeHindi, newId, titleFromText } from "@/lib/utils";
 import { greetingFor, isDetailedRequest } from "@/lib/persona";
+import { firstNameOf } from "@/lib/names";
 import { detectRememberCommand, rememberReply } from "@/lib/persona-files";
 
 export interface ChatTurn {
@@ -484,14 +485,15 @@ function nameCommandScript(text: string): "hi-deva" | "hi-roman" | "en" {
   return "en";
 }
 
-/** Her warm confirmation — in the user's own language and script, no stage directions. */
+/** Her warm confirmation — in the user's own language and script, no stage directions. First name only, used once. */
 function nameCommandReply(kind: "userName" | "assistantName", name: string, script: "hi-deva" | "hi-roman" | "en"): string {
   if (kind === "userName") {
+    const first = firstNameOf(name);
     if (script === "hi-deva")
-      return `ठीक है, ${name}! अब से मैं तुम्हें ${name} बुलाऊँगी — ये नाम मैंने सेव कर लिया है, अब हमेशा तुम्हें इसी नाम से पुकारूँगी। ❤️`;
+      return `ठीक है, ${first}! अब से मैं तुम्हें इसी नाम से बुलाऊँगी — ये नाम मैंने सेव कर लिया है। ❤️`;
     if (script === "hi-roman")
-      return `Theek hai, ${name}! Ab se main tumhe ${name} bulaungi — ye naam maine save kar liya hai, ab hamesha tumhe isi naam se pukaarungi. ❤️`;
-    return `Okay, ${name}! From now on I'll call you ${name} — I've saved it, and I'll always call you by this name. ❤️`;
+      return `Theek hai, ${first}! Ab se main tumhe isi naam se bulaungi — ye naam maine save kar liya hai. ❤️`;
+    return `Okay, ${first}! I'll call you by this name from now on — I've saved it. ❤️`;
   }
   if (script === "hi-deva")
     return `ठीक है! अब से मेरा नाम ${name} है। तुमने जो नाम दिया, वही मेरा नाम होगा — मैंने इसे सेव कर लिया है। ❤️`;

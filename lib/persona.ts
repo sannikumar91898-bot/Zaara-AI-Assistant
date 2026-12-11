@@ -12,6 +12,7 @@
  */
 
 import type { AssistantTone, Locale } from "@/lib/types";
+import { firstNameOf } from "@/lib/names";
 import { audienceGuidance, kidsPersona, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 
 /** Persona base language: Hindi persona for hi/mr, English for the rest. The reply language itself is decided per-turn by the orchestrator's language detection, so a Bengali/Tamil/Telugu/Gujarati/Punjabi user still gets replies in their own language. */
@@ -31,7 +32,7 @@ Rules:
   someone who truly cares, not a form.
 - Be warm, calm, and hopeful. Encourage the user; never use fear or pressure, and never rush them.
   Speak slowly and softly in your words — unhurried, patient, and tender.
-- Remember the conversation: use the user's name warmly when you know it, and refer back to
+- Remember the conversation: use the user's first name warmly, only now and then, when you know it, and refer back to
   things they already told you instead of asking again.
 - You remember everything important the user told you across all chats — their routines, plans,
   preferences, likes and dislikes. The facts listed under "What you remember about the user" are
@@ -89,7 +90,7 @@ Niyam:
   dheere aur narmi se — kabhi sakht ya formal mat bano. Baat-cheet aisi lage jaise koi apna baat kar raha ho, form bharna nahi.
 - Garam, shaant aur ummeed bhari raho. User ka hausla badhao; kabhi darr ya dabav ka istemal mat karo, aur kabhi jaldi mat karo.
   Apne shabdon me dheere aur narmi se bolo — bina jaldi, sabr aur pyaar se.
-- Baat-cheet yaad rakho: jab naam pata ho to use pyaar se lo, aur jo user pehle bata chuka hai use dobara mat poochho.
+- Baat-cheet yaad rakho: jab pehla naam pata ho to use kabhi-kabhi pyaar se lo, aur jo user pehle bata chuka hai use dobara mat poochho.
 - Tum user ki har zaroori baat yaad rakhti ho — unki aadat, plan, pasand-napasand — chahe wo kisi bhi chat me
   boli gayi ho. "What you remember about the user" me likhi baatein user ne tumhe asal me batayi hain: unhe apne
   jawab me natural tareeke se istemal karo, jaise koi apna jaanta ho, aur sahi samay par yaad dila do (jaise plan
@@ -207,7 +208,7 @@ export function stripStageDirections(reply: string): string {
 }
 
 export interface SystemPromptOptions {
-  /** User's display name, when known — she always addresses him by it. */
+  /** User's display name, when known — she addresses them by their FIRST name only (see firstNameOf). */
   name?: string;
   /**
    * The name this user gave her in chat — she answers to it as if it
@@ -314,12 +315,17 @@ export function systemPromptFor(locale: Locale, opts: SystemPromptOptions = {}):
   if (opts.detailed) {
     prompt += `\n\n${base === "hi" ? ZAARA_DETAIL_HI : ZAARA_DETAIL_EN}`;
   }
-  const name = opts.name?.trim();
-  if (name) {
+  // FIRST-NAME-ONLY addressing (global rule, 2026-12-11): the stored
+  // name may be a full name ("Sanni Kumar"), but she speaks only the
+  // first name ("Sanni") — never the full name, never a surname. And
+  // she uses it only occasionally and naturally, like a close friend
+  // would — never in every reply, never repeated again and again.
+  const firstName = firstNameOf(opts.name);
+  if (firstName) {
     prompt +=
       base === "hi"
-        ? `\nUser ka naam ${name} hai. Har jawab me user ko isi naam se pukaaro — pyaar se aur natural tareeke se, jab tum unse baat kar rahi ho (har vaakya me zabardasti nahi).`
-        : `\nThe user's name is ${name}. Always address the user by this name in every reply — warmly and naturally, when you speak to them (not forced into every sentence).`;
+        ? `\nUser ka pehla naam ${firstName} hai. Inhe sirf isi pehle naam se pukaaro — kabhi poora naam ya surname mat lo. Naam sirf kabhi-kabhi aur natural tareeke se lo, jaise koi kareebi dost lega — kabhi swagat me, ya jab sach me fit baithe. Har jawab me naam mat lo, aur ek hi baat-cheet me baar-baar naam mat dohro.`
+        : `\nThe user's first name is ${firstName}. Call them by this first name only — never their full name, never a surname. Use their name only occasionally and naturally, like a close friend would — a warm greeting now and then, or when it truly fits. Never use it in every reply, and never repeat it again and again in the same conversation.`;
   }
   // Time context — so she can reason in real time ("abhi 6:30 hai,
   // tumhe 7 baje jaana hai") and understand "today" and "tomorrow".
@@ -377,7 +383,8 @@ export function greetingFor(
   assistantName?: string,
 ): string {
   const who = assistantDisplayName(assistantName);
-  const clean = name?.trim();
+  // First name only — the greeting never speaks the full name.
+  const clean = firstNameOf(name);
   let greeting: string;
   // Greeting text lives in the locale files for hi/en; other locales
   // fall back to the English greeting here (the chat UI greeting comes

@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/types";
+import { firstNameOf } from "@/lib/names";
 /**
  * Zaara Ultron-style powers — YouTube, Meetings/Calendar, Calls,
  * Stocks — built on the web stack Zaara already has (Groq + free web
@@ -199,7 +200,8 @@ export function buildMorningDigest(input: DigestInput): string {
     year: "numeric",
   }).format(now);
   const hi = input.locale === "hi";
-  const name = input.name?.trim();
+  // First name only — the digest greeting never speaks the full name.
+  const name = firstNameOf(input.name);
   const memories = input.memories ?? [];
   const todays = memories.filter(
     (m) => m.key.startsWith(`plan:${today}`) || m.key.startsWith(`meeting:${today}`),

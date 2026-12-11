@@ -35,6 +35,7 @@ import { stateFromConversation } from "@/lib/avatar/voice-sync";
 import { speakingVisualMs } from "@/lib/avatar/animation";
 import { translate, useLanguage } from "@/lib/i18n";
 import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/persona";
+import { firstNameOf } from "@/lib/names";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
 import { FAL_CONFIG } from "@/lib/config";
@@ -3085,7 +3086,7 @@ export default function ChatBox() {
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-10 text-center">
           <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} size={120} showState={false} />
           <h1 className="mt-5 text-2xl font-semibold text-[#ececec]">
-            {profile.name ? `${t("common.hello")}, ${profile.name}!` : greeting}
+            {profile.name ? `${t("common.hello")}, ${firstNameOf(profile.name)}!` : greeting}
           </h1>
           <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{zaaraText(t("chat.emptyText"))}</p>
           <p className="mt-6 text-sm font-medium text-[#ececec]">{t("chat.exampleTitle")}</p>

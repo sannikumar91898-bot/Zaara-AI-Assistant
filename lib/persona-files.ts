@@ -1,4 +1,5 @@
 import type { Locale } from "@/lib/types";
+import { firstNameOf } from "./names";
 /**
  * Zaara persona files — Step 3 (OpenJarvis SOUL.md / MEMORY.md / USER.md
  * pattern, re-implemented in TypeScript).
@@ -15,7 +16,7 @@ import type { Locale } from "@/lib/types";
  */
 
 export interface PersonaBlockInput {
-  /** User's display name, when known. */
+  /** User's display name, when known — first name only (see lib/names.ts). */
   name?: string;
   /** The name this user gave her in chat — she answers to it. */
   assistantName?: string;
@@ -42,7 +43,7 @@ export function buildPersonaBlock(input: PersonaBlockInput): string {
   const lines: string[] = [];
   lines.push(`[SOUL] ${locale === "hi" ? ZAARA_SOUL_HI : ZAARA_SOUL}`);
   const userBits: string[] = [];
-  const name = input.name?.trim();
+  const name = firstNameOf(input.name);
   if (name) userBits.push(`name: ${name}`);
   const assistantName = input.assistantName?.trim();
   if (assistantName && assistantName !== "Zaara") userBits.push(`calls me: ${assistantName}`);
