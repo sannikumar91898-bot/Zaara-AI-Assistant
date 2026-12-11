@@ -19,7 +19,7 @@ import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, support
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
 import { detectFalIntent } from "@/lib/fal-intent";
-import { submitFalJob } from "@/lib/fal";
+import { falReasonText, submitFalJob } from "@/lib/fal";
 import type { GmailConnection, GmailPendingSend } from "@/lib/gmail";
 import { looksLikeHindi } from "@/lib/utils";
 import { normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
@@ -987,6 +987,19 @@ export async function POST(req: NextRequest) {
           pagePreview: p,
         });
       }
+      // Instagram links fail with a dedicated reply (no "send the
+      // link again" — retrying never helps a login wall).
+      if (page.error.startsWith("INSTAGRAM:")) {
+        return NextResponse.json({
+          reply:
+            locale === "hi"
+              ? `Maaf karo, ye link abhi khul nahi paya — ${page.error.slice("INSTAGRAM:".length).trim()}`
+              : "Sorry, this link could not be opened — Instagram does not let its pages be read without a login, so I can't open it from the server, and sending it again won't help. I can read an open Instagram tab through the Chrome extension, or you can open it yourself with 'Browser me kholo'.",
+          offline: false,
+          model: "browse",
+          mode: "browse",
+        });
+      }
       return NextResponse.json({
         reply:
           locale === "hi"
@@ -1167,11 +1180,12 @@ export async function POST(req: NextRequest) {
             model: "fal-no-key",
           });
         }
+        // LIVE FIX 2026-12-11: the old code answered every submit
+        // failure with the same generic "ban nahi paya", so nobody
+        // could tell WHY it failed (credits? bad key? model refusal?).
+        // The reply now carries the real reason in plain Hindi.
         return NextResponse.json({
-          reply:
-            locale === "hi"
-              ? "Maaf karo, ye abhi ban nahi paya — dobara koshish karo."
-              : "Sorry, that couldn't be made right now — please try again.",
+          reply: falReasonText(submitted.error, locale === "hi" ? "hi" : "en"),
           offline: true,
           model: "fal-failed",
         });

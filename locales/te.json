@@ -50,7 +50,7 @@
     "offlineTitle": "AI సర్వీస్ ఇంకా కనెక్ట్ కాలేదు",
     "onCall": "కాల్‌లో ఉన్నారు",
     "openSidebar": "సైడ్‌బార్ తెరవండి",
-    "placeholder": "Zaaraకు మెసేజ్…",
+    "placeholder": "మీ ప్రశ్న రాయండి…",
     "regenerate": "మళ్ళీ సమాధానం ఇవ్వండి",
     "saveNameHint": "Zaara మీ పేరును ఈ డివైస్‌లో గుర్తుంచుకుంటుంది.",
     "searchChats": "చాట్‌లు వెతకండి",
@@ -77,6 +77,7 @@
     "startVoice": "వాయిస్ చాట్ మొదలుపెట్టండి",
     "addFiles": "ఫొటోలు, ఫైళ్ళు జోడించండి",
     "uploadPhoto": "ఫొటో అప్‌లోడ్ చేయండి",
+    "takePhoto": "కెమెరాతో ఫోటో తీయండి",
     "uploadFile": "ఫైల్ అప్‌లోడ్ చేయండి",
     "share": "షేర్ చేయండి",
     "like": "నచ్చింది",
@@ -101,7 +102,8 @@
     "cameraOn": "కెమెరా ఆన్ చేయండి",
     "callDuration": "కాల్ వ్యవధి",
     "gmailConfirmTitle": "పంపే ముందు నిర్ధారించండి:",
-    "gmailSendIt": "పంపండి"
+    "gmailSendIt": "పంపండి",
+    "aiTag": "AI Assistant"
   },
   "common": {
     "back": "వెనక్కి",

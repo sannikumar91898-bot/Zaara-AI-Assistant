@@ -72,6 +72,10 @@ const config: Config = {
         "ambient-speak": "ambient-pulse 1.4s ease-in-out infinite",
         "fade-up": "fade-up 0.45s ease-out both",
         "pulse-ring": "pulse-ring 1.8s ease-out infinite",
+        // Mic listening wave — two expanding rings behind the mic button
+        // while she listens (UI Batch 3). CSS only; the button logic
+        // (Web Speech / error handling) is untouched.
+        "mic-wave": "mic-wave 1.6s ease-out infinite",
       },
       keyframes: {
         "avatar-bob": {
@@ -127,6 +131,13 @@ const config: Config = {
         "pulse-ring": {
           "0%": { boxShadow: "0 0 0 0 rgba(229, 106, 142, 0.45)" },
           "100%": { boxShadow: "0 0 0 14px rgba(229, 106, 142, 0)" },
+        },
+        // Mic listening wave — a ring grows out from the mic button and
+        // fades, so it feels alive while listening. Two spans with a
+        // staggered delay (see MicButton) make it a continuous wave.
+        "mic-wave": {
+          "0%": { transform: "scale(0.9)", opacity: "0.7" },
+          "100%": { transform: "scale(2)", opacity: "0" },
         },
         // Ambient call background — slow, soft, low-opacity motion.
         "ambient-breathe": {

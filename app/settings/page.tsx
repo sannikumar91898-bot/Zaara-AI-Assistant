@@ -262,7 +262,7 @@ export default function SettingsPage() {
           <Link
             href="/chat"
             aria-label="Back to chat"
-            className="absolute left-0 flex h-9 w-9 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+            className="absolute left-0 flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
           >
             <span aria-hidden>←</span>
           </Link>
@@ -322,6 +322,7 @@ export default function SettingsPage() {
                     }`}
                   >
                     {opt.label}
+                    {locale === opt.code ? " ✓" : ""}
                   </button>
                 ))}
               </div>
@@ -372,13 +373,21 @@ export default function SettingsPage() {
                           type="button"
                           aria-pressed={selected}
                           onClick={() => update({ tone: option.key })}
-                          className={`rounded-2xl border px-2.5 py-2.5 text-left transition ${
+                          className={`relative rounded-2xl border px-2.5 py-2.5 text-left transition ${
                             selected
                               ? "border-[#3a83f7] bg-[#3a83f7]/15"
                               : "border-white/10 hover:border-white/25"
                           }`}
                         >
-                          <span className={`block text-sm font-medium ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
+                          {selected && (
+                            <span
+                              aria-hidden
+                              className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#3a83f7] text-[11px] font-bold text-white"
+                            >
+                              ✓
+                            </span>
+                          )}
+                          <span className={`block text-[15px] font-semibold ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
                             {option.name}
                           </span>
                           <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{option.text}</span>
@@ -454,11 +463,19 @@ export default function SettingsPage() {
                               : { audienceMode: info.mode as AudienceMode };
                           update(patch);
                         }}
-                        className={`rounded-2xl border px-3 py-2.5 text-left transition ${
+                        className={`relative rounded-2xl border px-3 py-2.5 text-left transition ${
                           selected ? "border-[#3a83f7] bg-[#3a83f7]/15" : "border-white/10 hover:border-white/25"
                         }`}
                       >
-                        <span className={`block text-sm font-medium ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
+                        {selected && (
+                          <span
+                            aria-hidden
+                            className="absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#3a83f7] text-[11px] font-bold text-white"
+                          >
+                            ✓
+                          </span>
+                        )}
+                        <span className={`block text-[15px] font-semibold ${selected ? "text-[#6ea8ff]" : "text-[#ececec]"}`}>
                           {info.icon} {info.label}
                         </span>
                         <span className="mt-0.5 block text-xs leading-snug text-[#9a9a9a]">{info.description}</span>
@@ -575,16 +592,21 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={clearChats}
-                  className="shrink-0 rounded-full border border-blush-300 px-3 py-1.5 text-sm font-medium text-blush-300 transition hover:bg-blush-500/10"
+                  className="shrink-0 rounded-2xl border border-red-500/50 bg-red-500/15 px-4 py-2 text-sm font-semibold text-red-300 transition hover:bg-red-500/25"
                 >
-                  {st("settings.clearChat")}
+                  ⚠️ {st("settings.clearChat")}
                 </button>
               </div>
             </div>
             <div data-search="chat history past chats">
               <Row icon="🕐" title={st("settings.chatHistory")} href="/chat" />
             </div>
-            <div data-search="privacy name chats device only">
+            {/* Privacy — highlighted on its own so the "on this device
+                only" promise is impossible to miss (UI Batch 3). */}
+            <div
+              data-search="privacy name chats device only"
+              className="m-2 rounded-2xl border border-[#3a83f7]/30 bg-[#3a83f7]/10"
+            >
               <Row icon="🔒" title={st("settings.privacy")} subtitle={st("settings.privacyText")} />
             </div>
           </div>
@@ -618,6 +640,7 @@ export default function SettingsPage() {
                     }`}
                   >
                     {st(`settings.${mode}`)}
+                    {theme === mode ? " ✓" : ""}
                   </span>
                 </button>
               ))}

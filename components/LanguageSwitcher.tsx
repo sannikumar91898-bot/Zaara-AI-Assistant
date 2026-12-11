@@ -28,6 +28,7 @@ export default function LanguageSwitcher({ compact = false }: { compact?: boolea
             }`}
           >
             {compact ? option.code.toUpperCase() : option.label}
+            {active ? " ✓" : ""}
           </button>
         );
       })}

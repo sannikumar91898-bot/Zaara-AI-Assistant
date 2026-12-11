@@ -50,7 +50,7 @@
     "offlineTitle": "AI সার্ভিস এখনও যুক্ত হয়নি",
     "onCall": "কলে আছো",
     "openSidebar": "সাইডবার খুলুন",
-    "placeholder": "Zaara-কে মেসেজ লেখো…",
+    "placeholder": "আপনার প্রশ্ন লিখুন…",
     "regenerate": "আবার উত্তর দাও",
     "saveNameHint": "Zaara তোমার নাম এই ডিভাইসেই মনে রাখে।",
     "searchChats": "চ্যাট খুঁজুন",
@@ -77,6 +77,7 @@
     "startVoice": "ভয়েস চ্যাট শুরু করো",
     "addFiles": "ছবি আর ফাইল যোগ করো",
     "uploadPhoto": "ছবি আপলোড করো",
+    "takePhoto": "ক্যামেরা দিয়ে ছবি তুলুন",
     "uploadFile": "ফাইল আপলোড করো",
     "share": "শেয়ার করো",
     "like": "ভালো লাগল",
@@ -101,7 +102,8 @@
     "cameraOn": "ক্যামেরা চালু করুন",
     "callDuration": "কলের সময়",
     "gmailConfirmTitle": "পাঠানোর আগে যাচাই করে নাও:",
-    "gmailSendIt": "পাঠিয়ে দাও"
+    "gmailSendIt": "পাঠিয়ে দাও",
+    "aiTag": "AI Assistant"
   },
   "common": {
     "back": "পেছনে",

@@ -217,3 +217,117 @@ the fal.ai image-to-video route never fired.
 
 ## Push record
 - Pushed to GitHub `sannikumar91898-bot/zaara-ai-assistant` (main) at commit `6625935e7c263d7ed6c27ad6546ec5b36b2332ba` (parent `a7a00f3b`), 2026-12-10 ~22:44 IST, SANNI-approved. Files pushed: lib/config.ts, lib/fal-intent.ts, lib/fal.ts, app/api/fal/route.ts, lib/types.ts, components/Message.tsx, components/ChatBox.tsx, package.json, package-lock.json, FAL_AI_BUILD.md. Remote blob-hash check 7/7 MATCH. Vercel auto-redeploys from main (~2 min). Live generation still needs SANNI to add `FAL_KEY` in Vercel env himself and redeploy.
+
+- Video trigger fix pushed to GitHub `sannikumar91898-bot/zaara-ai-assistant` (main) at commit `4c086d2bd10b743ed9df2f73ed90f52bd55a0422` (parent `6625935e`), 2026-12-10 ~23:09 IST, SANNI-approved. Files pushed: lib/fal-intent.ts, lib/persona.ts, components/ChatBox.tsx, lib/chat.ts, app/api/chat/route.ts, FAL_AI_BUILD.md. Remote SHA-256 check 6/6 MATCH. Vercel auto-redeploys from main (~2 min). SANNI must hard-refresh/reopen the chat on his phone before re-testing, or the old JS chunk will answer again.
+
+## Live failure round 2 — 2026-12-11 ~07:17 IST (SANNI's phone screenshots)
+
+SANNI sent 4 screenshots: (1–2) Zaara chat — "Video generate karo" still
+answered "main video toh nahi bana sakti na..."; a second attempt with his
+photo failed with "Maaf karo, ye abhi ban nahi paya — dobara koshish karo.";
+an Instagram reel link failed with "page is too big to read (over ~500KB)".
+(3–4) ChatGPT's "+" menu (Camera / Photos / Files / Plugins / Think harder)
+as the reference for Zaara's attach menu.
+
+### What the screenshots actually prove (diagnosis, checked in code)
+
+1. **The old "video nahi bana sakti" line does NOT exist in code any
+   more.** Repo-wide grep for "nahi bana sakti" / "power nahi hai" /
+   "cannot make" finds only the persona line saying she CAN make
+   videos, plus code comments describing the old bug. The replies in
+   the screenshots match the PRE-fix server exactly (no guard →
+   wantsImage failure + LLM refusal). The fix (commit `4c086d2b`) was
+   pushed 2026-12-10 ~23:09 IST and live-verified working at ~23:13
+   IST — so the conversation in the screenshots predates the fix (or
+   his phone served a cached JS chunk). No code change can fix a stale
+   conversation: the definitive re-test must be a FRESH "Nayi chat"
+   after hard-refresh/reopen. If the old line EVER appears in a fresh
+   chat after this push, that means the Vercel deploy did not stick
+   and the deployment status must be checked — it cannot come from
+   the current code.
+2. **The "ban nahi paya" failure was opaque by design — and that hid
+   the real cause.** Three real holes, all found in code:
+   - `getFalJob` only checked for COMPLETED; any other queue state
+     looked like "processing" forever.
+   - The route (`/api/fal` POST + GET) and the chat-route guard
+     replaced every fal.ai error with the same generic line, and the
+     client only showed the server's reason for 503 (no key).
+   - `handlePhotoFile` fell back to the RAW multi-MB data URL when
+     downscaling failed — past the server's 1M-char cap, so the
+     request was rejected and the user saw only the generic line.
+   - Verified against fal.ai docs 2026-12-11: a base64 data URI IS a
+     supported `image_url` input ("publicly accessible or base64 data
+     URI"), so NO storage-upload step is needed. The data URI itself
+     was never the problem.
+   - The exact fal-side cause of SANNI's attempt (credits? bad key?
+     model refusal?) cannot be known without a key or server logs —
+     which is exactly why the transparency fix below exists: the NEXT
+     failure will say its reason on the phone itself.
+3. **Instagram was never a size problem.** Instagram serves a huge
+   login-walled page to any server fetch; the 500KB cap just fired
+   first and blamed the size. Instagram's oEmbed also needs a
+   Facebook app token, which Zaara does not have — so there is no
+   real server-side way to read a reel. The reply now says that.
+
+### Files changed in this round
+
+- `lib/fal.ts` — `FalErrorCode` + `classifyFalError()` (credits /
+  bad-key / content-refused / validation / network / image-too-large
+  …) + `falReasonText()` (plain Hindi/English reasons); `getFalJob`
+  now fails fast on a FAILED queue job with the classified reason;
+  submit failures carry `{ code, detail }`; detail is sanitised (no
+  keys, no UUIDs, max 160 chars). Data-URI input confirmed supported
+  per fal.ai docs — documented in the file header.
+- `app/api/fal/route.ts` — POST failures and GET `failed` now return
+  the real Hindi reason + `code` instead of the generic line.
+- `app/api/chat/route.ts` — guard submit-failure reply uses the real
+  reason; browse branch answers Instagram links with a dedicated
+  reply (no "send the link again" — retrying a login wall never helps).
+- `lib/browse.ts` — Instagram hosts return early with an `INSTAGRAM:`
+  error explaining the login wall and pointing at the Chrome
+  extension / "Browser me kholo".
+- `components/ChatBox.tsx` — Camera option in the "+" menu
+  (`capture="environment"`, new `chat.takePhoto` key); photo
+  downscale retries at 768px and then REFUSES honestly instead of
+  storing a raw multi-MB data URL; submit failures now show the
+  server's reason for any status, not just 503. No fake Plugins /
+  Think-harder entries added — only things that really work.
+- `locales/{en,hi,bn,ta,te,mr,gu,pa}.json` — `chat.takePhoto` key
+  (all 8 files, 83 chat keys each, parity kept).
+- This note.
+
+### Verification (local, 2026-12-11)
+
+- `npx tsc --noEmit`: 0 errors. `npm run build`: PASS.
+- Unit checks (compiled `fal-intent.ts` + `lib/fal.ts` standalone):
+  9/9 pass — SANNI's exact phrasings ("Video generate karo", long
+  video ask) → "video"; "meri photo kaisi hai" → null; "Reel pack
+  banao" → null; classifier 402 → credits, 401 → bad-key, policy →
+  content-refused, fetch failed → network; long-token sanitisation
+  verified ("bad key [key]").
+- Local prod-server smoke test (no key, as expected):
+  - `/chat` → 200; built chat chunk contains the Camera input.
+  - POST `/api/fal` (video + tiny test image) → 503 honest no-key.
+  - GET `/api/fal?request_id=x&kind=video` → 503 honest no-key.
+  - POST `/api/chat` "Video generate karo" (no photo) →
+    `fal-photo-needed` — the guard fires, NOT the LLM refusal.
+  - POST `/api/chat` Instagram reel link → dedicated Instagram
+    reply (login wall, no "too big", no "dobara bhej").
+  - POST `/api/chat` video + tiny attached photo, no key →
+    `fal-no-key` honest message.
+  - POST `/api/chat` "Namaste Zaara" → honest offline reply.
+  - Test server stopped afterwards.
+
+### Honest limits — NOT live-verified
+
+- **No real generation has run here** — no fal.ai key in this
+  environment, so PuLID/Wan outputs and the live poll loop are still
+  untested. First live test after push needs SANNI's real photo in a
+  FRESH Zaara chat (Nayi chat, hard refresh) + "video banao" (his
+  `FAL_KEY` is already in Vercel). If that attempt fails, Zaara will
+  now SAY the reason (credits? key? model refusal?) instead of the
+  generic line.
+- Files changed in this round: `lib/fal.ts`, `app/api/fal/route.ts`,
+  `app/api/chat/route.ts`, `lib/browse.ts`, `components/ChatBox.tsx`,
+  `locales/*.json` (8 files), this note. Nothing pushed — SANNI
+  approves the push separately.

@@ -50,7 +50,7 @@
     "offlineTitle": "AI service abhi judi nahi hai",
     "onCall": "Call par hain",
     "openSidebar": "Sidebar kholein",
-    "placeholder": "Zaara ko message likhein…",
+    "placeholder": "Apna sawaal likhein…",
     "regenerate": "Phir se jawab dein",
     "saveNameHint": "Zaara aapka naam isi device par yaad rakhti hai.",
     "searchChats": "Chats khojein",
@@ -77,6 +77,7 @@
     "startVoice": "Voice se baat karein",
     "addFiles": "Photo ya file jodein",
     "uploadPhoto": "Photo upload karein",
+    "takePhoto": "Camera se photo lo",
     "uploadFile": "File upload karein",
     "share": "Share karein",
     "like": "Pasand",
@@ -101,7 +102,8 @@
     "cameraOn": "Camera chalu karein",
     "callDuration": "Call ki avadhi",
     "gmailConfirmTitle": "Mail bhejne se pehle confirm karein:",
-    "gmailSendIt": "Bhej do"
+    "gmailSendIt": "Bhej do",
+    "aiTag": "AI Assistant"
   },
   "common": {
     "back": "Wapas",

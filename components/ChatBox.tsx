@@ -84,7 +84,7 @@ function TopMenuItem({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/10 disabled:opacity-50"
+      className="flex min-h-[44px] w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/10 disabled:opacity-50"
     >
       <span aria-hidden className="w-6 shrink-0 text-center text-xl">
         {icon}
@@ -113,7 +113,7 @@ function TopMenuLink({
     <Link
       href={href}
       onClick={onNavigate}
-      className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/10"
+      className="flex min-h-[44px] w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/10"
     >
       <span aria-hidden className="w-6 shrink-0 text-center text-xl">
         {icon}
@@ -453,6 +453,7 @@ export default function ChatBox() {
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [pendingFile, setPendingFile] = useState<{ name: string; size: number } | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
   // Which assistant message is still streaming in (its live cursor).
@@ -782,10 +783,9 @@ export default function ChatBox() {
   );
 
   /** Shrink an image file to a small JPEG the vision route accepts (<=700k chars). */
-  const downscaleToJpeg = useCallback(async (file: File): Promise<string | null> => {
+  const downscaleToJpeg = useCallback(async (file: File, maxSide = 1024): Promise<string | null> => {
     try {
       const bitmap = await createImageBitmap(file);
-      const maxSide = 1024;
       const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
       const canvas = document.createElement("canvas");
       canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -801,20 +801,16 @@ export default function ChatBox() {
     }
   }, []);
 
-  /** Read a file as a data URL (fallback when downscaling is unavailable). */
-  const readFileAsDataUrl = useCallback((file: File): Promise<string | null> => {
-    return new Promise((resolve) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
-      reader.onerror = () => resolve(null);
-      reader.readAsDataURL(file);
-    });
-  }, []);
-
   /**
-   * A picked photo: downscaled JPEG for Zaara to see, else the raw file.
-   * 10 MB cap — bigger photos are refused honestly instead of hanging
-   * the upload or blowing up the request body.
+   * A picked photo: downscaled JPEG for Zaara to see, else refused
+   * honestly. 10 MB cap — bigger photos are refused instead of
+   * hanging the upload or blowing up the request body.
+   * LIVE FIX 2026-12-11: the old code fell back to the RAW file as a
+   * data URL when downscaling failed — a phone photo is easily
+   * several MB, so the server's 1M-char cap rejected it and the
+   * generation failed with a generic "ban nahi paya". Now a smaller
+   * retry (768px) runs first, and if that still fails the photo is
+   * refused with a clear message instead of a doomed upload.
    */
   const handlePhotoFile = useCallback(
     async (file: File) => {
@@ -827,11 +823,21 @@ export default function ChatBox() {
         setNotice("info");
         return;
       }
-      const small = await downscaleToJpeg(file);
-      setPendingImage(small ?? (await readFileAsDataUrl(file)));
+      const small =
+        (await downscaleToJpeg(file, 1024)) ?? (await downscaleToJpeg(file, 768));
+      if (!small) {
+        setNoticeText(
+          locale === "hi"
+            ? "Photo bahut badi ya detailed hai — chhoti photo bhejo."
+            : "That photo is too large or detailed — please send a smaller one.",
+        );
+        setNotice("info");
+        return;
+      }
+      setPendingImage(small);
       setPendingFile(null);
     },
-    [downscaleToJpeg, locale, readFileAsDataUrl],
+    [downscaleToJpeg, locale],
   );
 
   /** A picked file: images go through the photo path, the rest attach by name. */
@@ -1336,6 +1342,11 @@ export default function ChatBox() {
           signal: controller.signal,
         });
         if (!submitRes.ok) {
+          // LIVE FIX 2026-12-11: the old code showed the server's
+          // reason ONLY for 503 (no key) and hid every other real
+          // cause (credits, bad key, photo too large) behind the
+          // generic line. The server sanitises the reason, so it is
+          // safe to show whenever one came back.
           let detail = "";
           try {
             const data = (await submitRes.json()) as { error?: string };
@@ -1343,7 +1354,7 @@ export default function ChatBox() {
           } catch {
             // Keep the generic honest message below.
           }
-          finish(makeAssistantMessage(submitRes.status === 503 && detail ? detail : failedText));
+          finish(makeAssistantMessage(detail ? detail : failedText));
           return;
         }
         const submitted = (await submitRes.json()) as { requestId?: string };
@@ -2233,7 +2244,7 @@ export default function ChatBox() {
               type="button"
               onClick={() => setSidebarOpen(true)}
               aria-label={t("chat.openSidebar")}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
             >
               <span aria-hidden>☰</span>
             </button>
@@ -2251,6 +2262,12 @@ export default function ChatBox() {
               <span className="text-[15px] font-medium">{t("chat.newChat")}</span>
             </button>
           </div>
+          {/* Honest transparency (UI Batch 3): a small tag that says
+              this is an AI assistant. It changes nothing about how
+              Zaara talks — her warm, loving tone stays exactly as is. */}
+          <span className="flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#c9a7e8]">
+            <span aria-hidden>✦</span> {t("chat.aiTag")}
+          </span>
           <div className="relative">
             <button
               type="button"
@@ -2260,7 +2277,7 @@ export default function ChatBox() {
               }}
               aria-label={t("chat.menu")}
               aria-expanded={topMenuOpen}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
             >
               <span aria-hidden>⋮</span>
             </button>
@@ -2276,7 +2293,7 @@ export default function ChatBox() {
                   }}
                   className="fixed inset-0 z-30 cursor-default"
                 />
-                <div className="chat-scroll absolute right-0 top-11 z-40 max-h-[calc(100dvh-6rem)] w-72 overflow-y-auto rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
+                <div className="chat-scroll absolute right-0 top-12 z-40 max-h-[calc(100dvh-6rem)] w-72 space-y-0.5 overflow-y-auto rounded-2xl border border-white/15 bg-[#2f2f2f] p-2 shadow-[0_20px_60px_rgba(0,0,0,0.7)]">
                   <TopMenuItem
                     icon="🎙️"
                     title={t("chat.menuVoiceLanguage")}
@@ -2377,6 +2394,9 @@ export default function ChatBox() {
                       })}
                     </div>
                   )}
+                  {/* Group: search / clear / share / export — separated
+                      from the mode pickers above (UI Batch 3). */}
+                  <div className="my-1 border-t border-white/10" />
                   <TopMenuItem
                     icon="🔍"
                     title={t("chat.menuSearchMemory")}
@@ -2727,7 +2747,7 @@ export default function ChatBox() {
       )}
 
       {/* Notices and the composer — pinned to the bottom. */}
-      <div className="sticky bottom-0 z-20 bg-gradient-to-t from-black via-black to-transparent px-4 pb-3 pt-8">
+      <div className="sticky bottom-0 z-20 bg-gradient-to-t from-black via-black to-transparent px-5 pb-4 pt-8">
         <div className="mx-auto w-full max-w-3xl">
           {/* Quick prompts above the input bar, only while the chat is
               empty — the same fill-the-composer behaviour as the
@@ -2886,6 +2906,20 @@ export default function ChatBox() {
             }}
           />
           <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            aria-hidden
+            tabIndex={-1}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              if (f) void handlePhotoFile(f);
+              e.target.value = "";
+            }}
+          />
+          <input
             ref={fileInputRef}
             type="file"
             className="hidden"
@@ -2899,7 +2933,7 @@ export default function ChatBox() {
           />
 
           <form
-            className={`flex items-center gap-1 bg-[#2f2f2f] px-2 py-2 shadow-lift focus-within:ring-1 focus-within:ring-pink-400/60 ${
+            className={`flex items-center gap-1 bg-[#2f2f2f] px-3 py-2.5 shadow-lift focus-within:ring-1 focus-within:ring-pink-400/60 ${
               input.includes("\n") ? "rounded-[28px]" : "rounded-full"
             }`}
             onSubmit={(e) => {
@@ -2922,7 +2956,7 @@ export default function ChatBox() {
                 +
               </button>
               {plusMenuOpen && (
-                <div className="absolute bottom-12 left-0 z-30 w-64 rounded-2xl border border-white/10 bg-[#2f2f2f] p-1.5 shadow-lift">
+                <div className="absolute bottom-12 left-0 z-30 w-64 rounded-2xl border border-white/15 bg-[#2f2f2f] p-2 shadow-[0_20px_60px_rgba(0,0,0,0.7)]">
                   <button
                     type="button"
                     disabled={inCall}
@@ -2930,9 +2964,20 @@ export default function ChatBox() {
                       setPlusMenuOpen(false);
                       void startCall();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                    className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
                   >
-                    <span aria-hidden>📞</span> {t("chat.startVoice")}
+                    <span aria-hidden className="text-lg">📞</span> {t("chat.startVoice")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={inCall}
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      cameraInputRef.current?.click();
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <span aria-hidden className="text-lg">📷</span> {t("chat.takePhoto")}
                   </button>
                   <button
                     type="button"
@@ -2941,9 +2986,9 @@ export default function ChatBox() {
                       setPlusMenuOpen(false);
                       photoInputRef.current?.click();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                    className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
                   >
-                    <span aria-hidden>🖼️</span> {t("chat.uploadPhoto")}
+                    <span aria-hidden className="text-lg">🖼️</span> {t("chat.uploadPhoto")}
                   </button>
                   <button
                     type="button"
@@ -2952,9 +2997,9 @@ export default function ChatBox() {
                       setPlusMenuOpen(false);
                       fileInputRef.current?.click();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                    className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
                   >
-                    <span aria-hidden>📄</span> {t("chat.uploadFile")}
+                    <span aria-hidden className="text-lg">📄</span> {t("chat.uploadFile")}
                   </button>
                 </div>
               )}

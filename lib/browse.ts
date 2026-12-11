@@ -465,6 +465,25 @@ export async function fetchPage(rawUrl: string): Promise<BrowseResult> {
     return { ok: false, error: "YouTube did not share this video's details — it may be private, removed, or blocked" };
   }
 
+  // Instagram — LIVE FIX 2026-12-11: an Instagram reel used to fail
+  // with the misleading "page is too big to read (over ~500KB)".
+  // The size was never the real reason: Instagram serves a huge
+  // login-walled page to any server fetch, so it cannot be read
+  // server-side at all — and Instagram's oEmbed needs a Facebook app
+  // token, which Zaara does not have. Say that plainly instead of
+  // blaming the size, and point at the ways that DO work (the Chrome
+  // extension reading the open tab, or "Browser me kholo").
+  // The "INSTAGRAM:" prefix lets the chat route answer with a
+  // dedicated reply instead of the generic "send the link again".
+  const host = parsed.hostname.replace(/^www\./, "").replace(/^m\./, "");
+  if (host === "instagram.com" || host.endsWith(".instagram.com")) {
+    return {
+      ok: false,
+      error:
+        "INSTAGRAM: Instagram apne pages ko login ke bina padhne nahi deta, isliye main is link ko server se nahi khol sakti — dobara bhejne se bhi nahi khulega. Chrome extension se khula hua Instagram tab padh sakti hun, ya 'Browser me kholo' se tum khud dekh lo.",
+    };
+  }
+
   const fetched = await fetchCapped(clean, "text/html,application/xhtml+xml");
   if (!fetched.ok) return { ok: false, error: fetched.error };
   if (fetched.contentType && !/text\/html|application\/xhtml/i.test(fetched.contentType)) {

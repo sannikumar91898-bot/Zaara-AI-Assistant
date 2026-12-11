@@ -44,7 +44,7 @@ export default function ProfilePage() {
       <Link
         href="/settings"
         aria-label="Back to settings"
-        className="flex h-9 w-9 items-center justify-center self-start rounded-full text-xl text-zaara-700 transition hover:bg-zaara-100"
+        className="flex h-11 w-11 items-center justify-center self-start rounded-full text-xl text-zaara-700 transition hover:bg-zaara-100"
       >
         <span aria-hidden>←</span>
       </Link>
@@ -86,9 +86,9 @@ export default function ProfilePage() {
         <button
           type="button"
           onClick={clearMemory}
-          className="mt-4 rounded-full border border-blush-300 bg-white px-4 py-2 text-sm font-medium text-blush-500 hover:bg-blush-100"
+          className="mt-4 rounded-2xl border border-red-500/50 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-500/20"
         >
-          {t("profile.clearMemory")}
+          ⚠️ {t("profile.clearMemory")}
         </button>
         {notice && <p className="mt-2 text-sm text-zaara-700">{notice}</p>}
       </section>

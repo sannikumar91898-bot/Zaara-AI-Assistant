@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getFalJob, submitFalJob } from "@/lib/fal";
+import { falReasonText, getFalJob, submitFalJob } from "@/lib/fal";
 import type { FalKind } from "@/lib/fal-intent";
 import { FAL_CONFIG } from "@/lib/config";
 
@@ -16,10 +16,20 @@ function noKeyMessage(locale: Locale): string {
     : "No fal.ai key found — add FAL_KEY in the Vercel env, then I can make images/videos from your photo. The key is from your own fal.ai account; I never ask for it in chat.";
 }
 
-function failMessage(locale: Locale): string {
-  return locale === "hi"
-    ? "Maaf karo, ye abhi ban nahi paya — dobara koshish karo."
-    : "Sorry, that couldn't be made right now — please try again.";
+/**
+ * LIVE FIX 2026-12-11: failures used to return only the generic
+ * "ban nahi paya", hiding the real cause (credits? bad key? model
+ * refusal?). The reason is now the `error` itself, with the stable
+ * `code` alongside — the client shows it, so the next failure is
+ * diagnosable from the phone itself. The fal.ai detail is sanitised
+ * in lib/fal.ts (no keys, no UUIDs) before it ever leaves the server.
+ */
+function failBody(locale: Locale, code: string, detail?: string) {
+  return {
+    error: falReasonText(code, locale),
+    code,
+    ...(detail ? { detail } : {}),
+  };
 }
 
 function isFalKind(value: unknown): value is FalKind {
@@ -68,10 +78,7 @@ export async function POST(req: NextRequest) {
     if (result.noKey) {
       return NextResponse.json({ error: noKeyMessage(locale), noKey: true }, { status: 503 });
     }
-    return NextResponse.json(
-      { error: failMessage(locale), detail: result.error },
-      { status: 502 },
-    );
+    return NextResponse.json(failBody(locale, result.error, result.detail), { status: 502 });
   }
   return NextResponse.json(
     { requestId: result.requestId, status: "processing", kind: body.kind },
@@ -97,10 +104,16 @@ export async function GET(req: NextRequest) {
     if (result.noKey) {
       return NextResponse.json({ error: noKeyMessage(locale), noKey: true }, { status: 503 });
     }
-    return NextResponse.json({ error: failMessage(locale), detail: result.error }, { status: 502 });
+    return NextResponse.json(failBody(locale, result.error, result.detail), { status: 502 });
   }
   if (result.status === "failed") {
-    return NextResponse.json({ status: "failed", error: failMessage(locale) });
+    // The real reason, not the generic line — e.g. credits khatm,
+    // key galat, ya model ne mana kiya.
+    const code = typeof result.error === "string" ? result.error : "fal-failed";
+    return NextResponse.json({
+      status: "failed",
+      ...failBody(locale, code, result.detail),
+    });
   }
   if (result.status === "done") {
     return NextResponse.json({

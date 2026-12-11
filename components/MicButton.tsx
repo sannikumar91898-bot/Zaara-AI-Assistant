@@ -111,6 +111,19 @@ export default function MicButton({ locale, onTranscript, onListeningChange, dis
 
   return (
     <span className="relative shrink-0">
+      {/* Listening wave — two expanding pink rings behind the mic while
+          she listens, so it feels alive (UI Batch 3). CSS only; the
+          listening logic above is untouched. */}
+      {listening && (
+        <>
+          <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-blush-500/40 animate-mic-wave" />
+          <span
+            aria-hidden
+            className="pointer-events-none absolute inset-0 rounded-full bg-blush-500/40 animate-mic-wave"
+            style={{ animationDelay: "0.8s" }}
+          />
+        </>
+      )}
       <button
         type="button"
         onClick={toggle}
