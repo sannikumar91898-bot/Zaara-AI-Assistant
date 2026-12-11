@@ -153,7 +153,7 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
           type="button"
           onClick={() => void onCopyCode()}
           aria-label="Copy code"
-          className="rounded-full px-2.5 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/10"
+          className="flex min-h-[44px] items-center rounded-full px-3 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
         >
           {copiedCode ? "✓ Copied" : "⧉ Copy code"}
         </button>
@@ -274,7 +274,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
   // read aloud, copy, regenerate, more. Like/dislike/share live in the
   // more menu, so nothing is lost, only tidied.
   const actionBtn =
-    "flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]";
+    "flex h-11 w-11 items-center justify-center rounded-full text-lg text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70";
   const actionBtnActive = "bg-white/10 text-[#ececec]";
 
   return (
@@ -333,7 +333,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
           <button
             type="button"
             onClick={onContinue}
-            className="mt-2 flex items-center gap-1.5 rounded-full bg-blush-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400"
+            className="mt-2 flex min-h-[44px] items-center gap-1.5 rounded-full bg-blush-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             <span aria-hidden>▶</span>
             Continue — this reply was cut off
@@ -388,7 +388,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
                       toggleFeedback("up");
                     }}
                     aria-pressed={feedback === "up"}
-                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 ${feedback === "up" ? actionBtnActive : ""}`}
+                    className={`flex min-h-[44px] w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 ${feedback === "up" ? actionBtnActive : ""}`}
                   >
                     <span aria-hidden>👍</span> {t("chat.like")}
                   </button>
@@ -399,7 +399,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
                       toggleFeedback("down");
                     }}
                     aria-pressed={feedback === "down"}
-                    className={`flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 ${feedback === "down" ? actionBtnActive : ""}`}
+                    className={`flex min-h-[44px] w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10 ${feedback === "down" ? actionBtnActive : ""}`}
                   >
                     <span aria-hidden>👎</span> {t("chat.dislike")}
                   </button>
@@ -409,7 +409,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
                       setMoreOpen(false);
                       void onShare();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
+                    className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
                   >
                     <span aria-hidden>⤴</span> {t("chat.share")}
                   </button>
@@ -419,7 +419,7 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
                       setMoreOpen(false);
                       void onCopy();
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
+                    className="flex min-h-[44px] w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-sm text-[#ececec] transition hover:bg-white/10"
                   >
                     <span aria-hidden>⧉</span> {t("chat.copy")}
                   </button>

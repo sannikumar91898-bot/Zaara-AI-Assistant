@@ -321,6 +321,8 @@
     "connected": "இணைக்கப்பட்டுள்ளது",
     "notConnected": "இணைக்கப்படவில்லை",
     "comingSoon": "விரைவில் வருகிறது",
+    "gmailSaveFailed": "Gmail sign-in finished, but the connection could not be saved on this device — please tap Connect and try again. If you signed in inside another app's browser, open Zaara in Chrome and try again.",
+    "instagramComingSoon": "Reels posting — Meta app setup pending. Open Details for the steps.",
     "connect": "இணை",
     "disconnect": "துண்டி",
     "instagram": "Instagram",

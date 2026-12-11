@@ -49,7 +49,7 @@ export default function ChatLoading() {
         </div>
       </div>
 
-      <p className="text-sm text-[#9a9a9a]">Zaara aa rahi hai…</p>
+      <p className="text-sm text-[#9a9a9a]">Zaara is on her way…</p>
     </div>
   );
 }

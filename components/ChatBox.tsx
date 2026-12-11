@@ -813,29 +813,23 @@ export default function ChatBox() {
   const handlePhotoFile = useCallback(
     async (file: File) => {
       if (file.size > 10 * 1024 * 1024) {
-        setNoticeText(
-          locale === "hi"
-            ? "Photo 10 MB se badi hai — chhoti photo bhejo."
-            : "That photo is over 10 MB — please send a smaller one.",
-        );
+        // UI notice — English only (SANNI's rule 2). The reply
+        // language never changes UI chrome.
+        setNoticeText("That photo is over 10 MB — please send a smaller one.");
         setNotice("info");
         return;
       }
       const small =
         (await downscaleToJpeg(file, 1024)) ?? (await downscaleToJpeg(file, 768));
       if (!small) {
-        setNoticeText(
-          locale === "hi"
-            ? "Photo bahut badi ya detailed hai — chhoti photo bhejo."
-            : "That photo is too large or detailed — please send a smaller one.",
-        );
+        setNoticeText("That photo is too large or detailed — please send a smaller one.");
         setNotice("info");
         return;
       }
       setPendingImage(small);
       setPendingFile(null);
     },
-    [downscaleToJpeg, locale],
+    [downscaleToJpeg],
   );
 
   /** A picked file: images go through the photo path, the rest attach by name. */
@@ -1898,7 +1892,8 @@ export default function ChatBox() {
       setInCall(false);
       if (errorCode) {
         setNotice("callUnavailable");
-        setNoticeText(voiceMessage(errorCode, locale));
+        // Call notice is UI chrome — English only, never the reply language.
+        setNoticeText(voiceMessage(errorCode, "en"));
       }
     },
     [clearSpeakVisual, locale],
@@ -2252,7 +2247,7 @@ export default function ChatBox() {
               disabled={inCall}
               aria-label={t("chat.newChat")}
               title={t("chat.newChat")}
-              className="flex h-9 items-center gap-2 rounded-full px-3 text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+              className="flex h-11 items-center gap-2 rounded-full px-3 text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 disabled:opacity-50"
             >
               <span aria-hidden className="text-lg">
                 ✎
@@ -2351,7 +2346,7 @@ export default function ChatBox() {
                             type="button"
                             aria-pressed={selected}
                             onClick={() => applyAudienceMode(info.mode)}
-                            className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/10"
+                            className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                           >
                             <span aria-hidden className="w-6 shrink-0 text-center text-xl">
                               {info.icon}
@@ -2452,7 +2447,7 @@ export default function ChatBox() {
               type="button"
               onClick={() => endCall()}
               aria-label={ce("chat.endCall")}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               <span aria-hidden>✕</span>
             </button>
@@ -2461,7 +2456,7 @@ export default function ChatBox() {
               onClick={toggleAvatarFullscreen}
               aria-label={avatarFullscreen ? ce("chat.exitFullscreen") : ce("chat.fullscreen")}
               title={avatarFullscreen ? ce("chat.exitFullscreen") : ce("chat.fullscreen")}
-              className="flex h-10 w-10 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               <span aria-hidden>{avatarFullscreen ? "⤡" : "⤢"}</span>
             </button>
@@ -2757,7 +2752,7 @@ export default function ChatBox() {
                 <button
                   type="button"
                   onClick={regenerate}
-                  className="shrink-0 rounded-full bg-blush-500 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full bg-blush-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("common.tryAgain")}
                 </button>
@@ -2775,14 +2770,14 @@ export default function ChatBox() {
                 <button
                   type="button"
                   onClick={() => void send(locale === "hi" ? "Haan, bhej do" : "Yes, send it")}
-                  className="rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                  className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("chat.gmailSendIt")}
                 </button>
                 <button
                   type="button"
                   onClick={() => void send(locale === "hi" ? "Nahi, mat bhejo" : "No, don't send it")}
-                  className="rounded-full border border-white/20 px-4 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+                  className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("common.cancel")}
                 </button>
@@ -2795,9 +2790,7 @@ export default function ChatBox() {
             <div className="mb-2 flex items-center gap-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2">
               <span aria-hidden className="text-lg">🧒</span>
               <span className="min-w-0 flex-1 text-sm text-[#ececec]">
-                {locale === "hi"
-                  ? "Lagta hai ek bachcha baat kar raha hai — Kids mode on karun? Usme simple, safe aur mazedaar jawab milenge."
-                  : "This looks like a child chatting — switch to Kids mode? It gives simple, safe, fun answers."}
+                This looks like a child chatting — switch to Kids mode? It gives simple, safe, fun answers.
               </span>
               <button
                 type="button"
@@ -2807,7 +2800,7 @@ export default function ChatBox() {
                   setProfile(next);
                   setKidsSuggestion(false);
                 }}
-                className="shrink-0 rounded-full bg-[#3a83f7] px-3 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
               >
                 Turn on Kids mode
               </button>
@@ -2815,7 +2808,7 @@ export default function ChatBox() {
                 type="button"
                 onClick={() => setKidsSuggestion(false)}
                 aria-label={t("common.cancel")}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
               >
                 ✕
               </button>
@@ -2841,7 +2834,7 @@ export default function ChatBox() {
                   setPendingFile(null);
                 }}
                 aria-label={t("common.cancel")}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
               >
                 ✕
               </button>
@@ -2854,9 +2847,7 @@ export default function ChatBox() {
           {(pendingImage || lastPhotoInSession(session?.messages ?? [])) &&
             detectFalIntent(input) && (
             <p className="mb-2 text-xs leading-relaxed text-[#b4b4b4]">
-              {locale === "hi"
-                ? "Sirf apni khud ki photo se banega — fal.ai credits tumhare account se katenge."
-                : "Made only from your own photo — fal.ai credits come from your account."}
+              Made only from your own photo — fal.ai credits come from your account.
             </p>
           )}
 
@@ -2919,7 +2910,7 @@ export default function ChatBox() {
                 onClick={() => setPlusMenuOpen((v) => !v)}
                 aria-label={t("chat.attach")}
                 aria-expanded={plusMenuOpen}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+                className="flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
               >
                 +
               </button>
@@ -3001,7 +2992,7 @@ export default function ChatBox() {
                 type="button"
                 onClick={stopGenerating}
                 aria-label={t("chat.stopGenerating")}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blush-500 text-sm font-semibold text-white transition hover:bg-blush-400"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-blush-500 text-sm font-semibold text-white transition hover:bg-blush-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
               >
                 ■
               </button>
@@ -3010,7 +3001,7 @@ export default function ChatBox() {
                 type="submit"
                 disabled={inCall}
                 aria-label={t("chat.send")}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white text-base font-semibold text-black transition hover:bg-white/80 disabled:opacity-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-white text-base font-semibold text-black transition hover:bg-white/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 disabled:opacity-50"
               >
                 ↑
               </button>
@@ -3021,7 +3012,7 @@ export default function ChatBox() {
                 disabled={inCall}
                 aria-label={t("chat.call")}
                 title={t("chat.call")}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#3a83f7] text-white transition hover:bg-[#2f74e0] disabled:opacity-50"
+                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3a83f7] text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 disabled:opacity-50"
               >
                 <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                   <rect x="3" y="9" width="3" height="6" rx="1.5" />

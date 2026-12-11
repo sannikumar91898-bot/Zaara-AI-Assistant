@@ -55,9 +55,23 @@ export async function GET(req: NextRequest) {
   const landing = forConnector
     ? `/connectors?gmail=connected&for=${forConnector}`
     : "/connectors?gmail=connected";
+  // SINGLE SOURCE OF TRUTH (live failure 2026-12-10): the old page
+  // saved the token and redirected to ?gmail=connected unconditionally
+  // — a failed save (blocked storage, another app's webview) was
+  // silently swallowed, so the banner said "connected" while every row
+  // said "Not connected". Now the save is verified by reading it back:
+  // only a verified save lands on ?gmail=connected; anything else
+  // lands on ?gmail=save-failed, and the Connectors page only shows
+  // the success banner when a stored connection really exists.
+  const saveFailedLanding = "/connectors?gmail=save-failed";
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Connecting Gmail…</title></head><body><script>
-    try { localStorage.setItem(${JSON.stringify(GMAIL_STORAGE_KEY)}, ${payload}); } catch (e) {}
-    location.replace(${JSON.stringify(landing)});
+    try {
+      localStorage.setItem(${JSON.stringify(GMAIL_STORAGE_KEY)}, ${payload});
+      if (localStorage.getItem(${JSON.stringify(GMAIL_STORAGE_KEY)}) !== ${payload}) throw new Error("verify failed");
+      location.replace(${JSON.stringify(landing)});
+    } catch (e) {
+      location.replace(${JSON.stringify(saveFailedLanding)});
+    }
   </script><p>Connecting Gmail…</p></body></html>`;
   const res = new NextResponse(html, {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },

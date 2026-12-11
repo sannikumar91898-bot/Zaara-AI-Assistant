@@ -41,7 +41,9 @@ export default function MicButton({ locale, onTranscript, onListeningChange, dis
   };
 
   const showError = (code: VoiceErrorCode) => {
-    const message = voiceMessage(code, locale);
+    // Mic error toast is UI chrome — English only (SANNI's rule 2).
+    // The user's language applies to Zaara's replies, never to UI.
+    const message = voiceMessage(code, "en");
     setError(message);
     onError?.(code, message);
     if (errorTimerRef.current) clearTimeout(errorTimerRef.current);
@@ -113,7 +115,12 @@ export default function MicButton({ locale, onTranscript, onListeningChange, dis
     <span className="relative shrink-0">
       {/* Listening wave — two expanding pink rings behind the mic while
           she listens, so it feels alive (UI Batch 3). CSS only; the
-          listening logic above is untouched. */}
+          listening logic above is untouched.
+          VERIFIED (2026-12-11 audit): the rings render ONLY when
+          `listening` is true, and `listening` turns true only AFTER
+          startListening() returns a live handle — a permission-denied
+          or no-mic tap shows the honest error toast instead and never
+          shows fake rings. */}
       {listening && (
         <>
           <span aria-hidden className="pointer-events-none absolute inset-0 rounded-full bg-blush-500/40 animate-mic-wave" />
@@ -130,8 +137,8 @@ export default function MicButton({ locale, onTranscript, onListeningChange, dis
         disabled={disabled}
         aria-label={listening ? t("chat.micStop") : t("chat.micStart")}
         aria-pressed={listening}
-        title={listening ? t("chat.micStop") : supported ? t("chat.micStart") : voiceMessage("not-supported", locale)}
-        className={`flex h-9 w-9 items-center justify-center rounded-full text-lg transition ${
+        title={listening ? t("chat.micStop") : supported ? t("chat.micStart") : voiceMessage("not-supported", "en")}
+        className={`flex h-11 w-11 items-center justify-center rounded-full text-lg transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 ${
           listening
             ? "bg-blush-500 text-white shadow-lift animate-pulse-ring"
             : supported

@@ -9,12 +9,18 @@ import type { Locale } from "@/lib/types";
 /**
  * Provides the active language to the whole app.
  * Saved choice wins; otherwise the browser language; otherwise Hindi.
- * NOTE (2026-12-11, SANNI's rule — overrides the old Hindi-first UI):
- * the APP UI is ALWAYS English — every t() lookup reads the English
- * strings, whatever `locale` is. `locale` now only drives ZAARA'S
- * REPLIES: her chat answers, voice, and content packs follow the
- * user's language (auto-detected / saved). So a Tamil user sees
- * "New chat" in English, but Zaara still answers them in Tamil.
+ *
+ * LOCK (SANNI 2026-12-11, rule 2 — hard lock, overrides everything):
+ * the APP UI is ALWAYS English. Every t() lookup reads the English
+ * dictionary, whatever `locale` is, and NO component may pick UI text
+ * by `locale` (no `locale === "hi" ? "…" : "…"` for labels, toasts,
+ * hints or placeholders — those are all English literals now).
+ * `locale` drives ONLY Zaara's REPLIES: her chat answers, voice/TTS
+ * and content packs follow the user's language (auto-detected /
+ * saved). A Tamil user sees "New chat" in English, but Zaara still
+ * answers them in Tamil. The build-time guard
+ * (scripts/check-ui-english.mjs) fails the build if any UI file reads
+ * a non-English dictionary or a locale-conditional UI string.
  */
 export default function LanguageProvider({ children }: { children: ReactNode }) {
   const [locale, setLocaleState] = useState<Locale>("hi");

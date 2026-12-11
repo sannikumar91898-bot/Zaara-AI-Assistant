@@ -67,7 +67,7 @@ export default function VoiceButton({ text, locale, dark, iconOnly }: VoiceButto
         aria-label={speaking ? t("chat.speaking") : t("chat.speakReply")}
         aria-pressed={speaking}
         title={speaking ? t("chat.speaking") : t("chat.speakReply")}
-        className={`flex h-9 w-9 items-center justify-center rounded-full text-lg transition hover:bg-white/10 ${
+        className={`flex h-11 w-11 items-center justify-center rounded-full text-lg transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 ${
           speaking ? "bg-white/10 text-[#ececec]" : "text-[#b4b4b4] hover:text-[#ececec]"
         } disabled:opacity-50`}
       >

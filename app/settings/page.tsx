@@ -9,6 +9,7 @@ import { clearGmailConnection, GMAIL_SCOPES, hasGoogleScope, loadGmailConnection
 import { loadGithubConnection } from "@/lib/github";
 import { loadWebhooks } from "@/lib/webhooks";
 import { translate, useLanguage } from "@/lib/i18n";
+import { elevenVoiceName } from "@/lib/voice";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
@@ -192,9 +193,18 @@ export default function SettingsPage() {
     // The OAuth callback lands here with ?gmail=connected or ?gmail=error;
     // show the outcome once, then clean the URL. (It now lands on
     // /connectors first; this stays for old links.)
+    // SINGLE SOURCE OF TRUTH — same rule as the Connectors page: the
+    // success banner shows ONLY when a stored connection really
+    // exists. A ?gmail=connected with no stored connection means the
+    // save failed, and says so honestly instead of lying.
     const params = new URLSearchParams(window.location.search);
     const g = params.get("gmail");
-    if (g === "connected") setGmailNotice(st("settings.gmailConnectedNote"));
+    const storedGmail = loadGmailConnection();
+    if (g === "connected")
+      setGmailNotice(
+        storedGmail ? st("settings.gmailConnectedNote") : st("connectors.gmailSaveFailed"),
+      );
+    else if (g === "save-failed") setGmailNotice(st("connectors.gmailSaveFailed"));
     else if (g === "error") setGmailNotice(st("settings.gmailError"));
     if (g) window.history.replaceState(null, "", window.location.pathname);
     // Deep links from the chat menu (/settings#voice, /settings#personality)
@@ -257,7 +267,10 @@ export default function SettingsPage() {
   const theme = profile.theme ?? "system";
   const modes: ThemeMode[] = ["light", "dark", "system"];
   const searching = query.trim() !== "";
-  const voiceName = locale === "hi" ? "ElevenLabs (Samisha)" : "ElevenLabs (Rachel)";
+  // Voice row shows the ElevenLabs voice that will actually speak
+  // the reply (Meher for Hindi, Rachel otherwise) — the name comes
+  // from lib/voice, not from a locale branch in this UI file.
+  const voiceName = elevenVoiceName(locale);
   const toggleExpanded = (key: Exclude<ExpandedSection, null>) =>
     setExpanded((v) => (v === key ? null : key));
 

@@ -105,7 +105,9 @@ interface RepoRow {
   openIssues: number;
 }
 
-/** Small on/off switch, like the one in Settings. */
+/** Small on/off switch, like the one in Settings — with a 44px-tall
+ *  hit area (SANNI's rule 5): the visible pill stays compact, but
+ *  the button itself is thumb-friendly. */
 function Switch({
   checked,
   onChange,
@@ -125,14 +127,14 @@ function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative h-7 w-12 shrink-0 rounded-full transition ${
+      className={`relative flex h-11 w-14 shrink-0 items-center rounded-full transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 ${
         checked ? "bg-[#3a83f7]" : "bg-white/20"
       } disabled:opacity-50`}
     >
       <span
         aria-hidden
-        className={`absolute top-0.5 h-6 w-6 rounded-full bg-white shadow transition-all ${
-          checked ? "left-[22px]" : "left-0.5"
+        className={`absolute top-1/2 h-6 w-6 -translate-y-1/2 rounded-full bg-white shadow transition-all ${
+          checked ? "left-7" : "left-1"
         }`}
       />
     </button>
@@ -180,7 +182,17 @@ export default function ConnectorsPage() {
 
   useEffect(() => {
     setMounted(true);
-    setGmail(loadGmailConnection());
+    // SINGLE SOURCE OF TRUTH (live failure 2026-12-10): the banner AND
+    // every row read the SAME stored connection. The old code set the
+    // "connected" banner from the ?gmail=connected URL param alone,
+    // while the rows read localStorage — and the OAuth callback used to
+    // redirect to ?gmail=connected even when the save had failed, so
+    // the banner lied while the rows said "Not connected". Now the
+    // success banner shows ONLY when a stored connection really
+    // exists; a ?gmail=connected with no stored connection means the
+    // save failed, and says so honestly.
+    const storedGmail = loadGmailConnection();
+    setGmail(storedGmail);
     setGithub(loadGithubConnection());
     setWebhooks(loadWebhooks());
     // True server status — never guessed on device.
@@ -192,11 +204,16 @@ export default function ConnectorsPage() {
       .catch(() => {});
     // OAuth callbacks land here with ?gmail=… / ?github=… (+ &for=…);
     // show the outcome once, then clean the URL. ?gmail=not-configured
-    // means the server has no Google OAuth client yet — friendly Hindi
-    // message, never raw JSON.
+    // means the server has no Google OAuth client yet — friendly
+    // message, never raw JSON. ?gmail=save-failed means the sign-in
+    // finished but the token could not be saved on this device.
     const params = new URLSearchParams(window.location.search);
     const g = params.get("gmail");
-    if (g === "connected") setNotice(t("settings.gmailConnectedNote"));
+    if (g === "connected")
+      setNotice(
+        storedGmail ? t("settings.gmailConnectedNote") : t("connectors.gmailSaveFailed"),
+      );
+    else if (g === "save-failed") setNotice(t("connectors.gmailSaveFailed"));
     else if (g === "error") setNotice(t("settings.gmailError"));
     else if (g === "not-configured") setNotice(t("connectors.gmailNotConfigured"));
     const gh = params.get("github");
@@ -453,8 +470,16 @@ export default function ConnectorsPage() {
             id: "instagram",
             icon: "📸",
             name: t("connectors.instagram"),
-            desc: t("connectors.instagramText"),
-            state: instagramConnected ? "connected" : "not-connected",
+            // Instagram has NO OAuth client in Zaara yet (no login
+            // button, no callback URL — only the server token check).
+            // Honest state: "Coming Soon" with the pending Meta setup
+            // in the description, never a fake Connect that pretends
+            // to work. When the token IS in server env, it shows
+            // Connected like everything else.
+            desc: instagramConnected
+              ? t("connectors.instagramText")
+              : t("connectors.instagramComingSoon"),
+            state: instagramConnected ? "connected" : "coming-soon",
             detailId: "instagram",
             viewDetail: "instagram",
           },
@@ -542,7 +567,7 @@ export default function ConnectorsPage() {
       <button
         type="button"
         onClick={closeDetail}
-        className="rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/15"
+        className="flex min-h-[44px] items-center rounded-full bg-white/10 px-4 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
       >
         {t("connectors.close")}
       </button>
@@ -632,7 +657,7 @@ export default function ConnectorsPage() {
                 <button
                   type="button"
                   onClick={() => goGoogleConnect("gmail")}
-                  className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                  className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("connectors.connect")}
                 </button>
@@ -665,7 +690,7 @@ export default function ConnectorsPage() {
                 <button
                   type="button"
                   onClick={() => loadDriveFiles(driveQuery)}
-                  className="shrink-0 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("connectors.search")}
                 </button>
@@ -738,7 +763,7 @@ export default function ConnectorsPage() {
             <button
               type="button"
               onClick={() => goGoogleConnect("youtube")}
-              className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+              className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               {t("connectors.connect")}
             </button>
@@ -746,7 +771,7 @@ export default function ConnectorsPage() {
               href="https://youtube.com/@gitatalkai"
               target="_blank"
               rel="noreferrer"
-              className="rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec]"
+              className="flex min-h-[44px] items-center rounded-full bg-white/10 px-4 py-1.5 text-sm font-medium text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               {t("connectors.viewChannel")}
             </a>
@@ -775,7 +800,7 @@ export default function ConnectorsPage() {
               href="https://www.instagram.com/gitatalk.in"
               target="_blank"
               rel="noreferrer"
-              className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+              className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               {t("connectors.viewProfile")}
             </a>
@@ -816,7 +841,7 @@ export default function ConnectorsPage() {
                 <button
                   type="button"
                   onClick={disconnectGithub}
-                  className="rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec]"
+                  className="flex min-h-[44px] items-center rounded-full bg-white/10 px-4 py-1.5 text-sm font-medium text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("connectors.disconnect")}
                 </button>
@@ -885,7 +910,7 @@ export default function ConnectorsPage() {
                   <button
                     type="button"
                     onClick={() => sendTest(isTelegram ? "telegram" : "whatsapp")}
-                    className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white"
+                    className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                   >
                     {t("connectors.testSend")}
                   </button>
@@ -923,7 +948,7 @@ export default function ConnectorsPage() {
             <button
               type="button"
               onClick={addWebhook}
-              className="rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white"
+              className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               {t("connectors.add")}
             </button>
@@ -941,14 +966,14 @@ export default function ConnectorsPage() {
                 <button
                   type="button"
                   onClick={() => testWebhook(w.url)}
-                  className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec]"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full bg-white/10 px-3.5 py-1 text-xs font-medium text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("connectors.test")}
                 </button>
                 <button
                   type="button"
                   onClick={() => removeWebhook(w.id)}
-                  className="shrink-0 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec]"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full bg-white/10 px-3.5 py-1 text-xs font-medium text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {t("connectors.remove")}
                 </button>
@@ -968,7 +993,7 @@ export default function ConnectorsPage() {
           <Link
             href="/settings"
             aria-label={t("connectors.back")}
-            className="absolute left-0 flex h-9 w-9 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10"
+            className="absolute left-0 flex h-11 w-11 items-center justify-center rounded-full text-xl text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             <span aria-hidden>←</span>
           </Link>
@@ -981,7 +1006,7 @@ export default function ConnectorsPage() {
             onClick={() => setSearchOpen((v) => !v)}
             aria-label={t("connectors.search")}
             aria-expanded={searchOpen}
-            className="absolute right-0 flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10"
+            className="absolute right-0 flex h-11 w-11 items-center justify-center rounded-full text-lg text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             <span aria-hidden>🔍</span>
           </button>
@@ -1044,7 +1069,7 @@ export default function ConnectorsPage() {
                           <button
                             type="button"
                             onClick={() => setDetail(item.viewDetail ?? null)}
-                            className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec]"
+                            className="flex min-h-[44px] items-center rounded-full bg-white/10 px-3.5 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                           >
                             {t("connectors.view")}
                           </button>
@@ -1066,7 +1091,7 @@ export default function ConnectorsPage() {
                           <button
                             type="button"
                             onClick={connectForItem(item.id) ?? undefined}
-                            className="shrink-0 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                            className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                           >
                             {t("connectors.connect")}
                           </button>
@@ -1074,17 +1099,26 @@ export default function ConnectorsPage() {
                           <button
                             type="button"
                             onClick={() => setDetail(item.detailId ?? null)}
-                            className="shrink-0 rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                            className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-3.5 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                           >
                             {t("connectors.connect")}
                           </button>
-                        ) : (
-                          <Switch checked={false} onChange={() => {}} label={item.name} disabled />
-                        )}
+                        ) : null}
                       </span>
                     ) : (
-                      <span className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-[#b4b4b4]">
-                        {t("connectors.comingSoon")}
+                      <span className="flex shrink-0 items-center gap-2">
+                        <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-[#b4b4b4]">
+                          {t("connectors.comingSoon")}
+                        </span>
+                        {item.viewDetail && (
+                          <button
+                            type="button"
+                            onClick={() => setDetail(item.viewDetail ?? null)}
+                            className="flex min-h-[44px] items-center rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
+                          >
+                            {t("connectors.view")}
+                          </button>
+                        )}
                       </span>
                     )}
                   </div>

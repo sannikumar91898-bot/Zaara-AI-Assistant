@@ -94,7 +94,7 @@ export default function ChatSidebar({
               onClick={() => setSearchOpen((v) => !v)}
               aria-label={t("chat.searchChats")}
               aria-expanded={searchOpen}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-lg text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               <span aria-hidden>🔍</span>
             </button>
@@ -102,7 +102,7 @@ export default function ChatSidebar({
               type="button"
               onClick={onClose}
               aria-label={t("chat.closeSidebar")}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-lg text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+              className="flex h-11 w-11 items-center justify-center rounded-full text-lg text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               <span aria-hidden>✕</span>
             </button>
@@ -142,7 +142,7 @@ export default function ChatSidebar({
                     onClick={() => onSelectSession(s.id)}
                     aria-current={s.id === currentSessionId ? "true" : undefined}
                     title={s.title}
-                    className={`w-full truncate rounded-lg px-3 py-2 text-left text-sm transition hover:bg-white/10 ${
+                    className={`flex min-h-[44px] w-full items-center truncate rounded-lg px-3 py-2 text-left text-sm transition hover:bg-white/10 ${
                       s.id === currentSessionId ? "bg-white/10 text-[#ececec]" : "text-[#ececec]/90"
                     }`}
                   >
@@ -156,7 +156,7 @@ export default function ChatSidebar({
             <button
               type="button"
               onClick={() => setShowAll(true)}
-              className="mt-1 w-full rounded-lg px-3 py-2 text-left text-sm text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
+              className="mt-1 flex min-h-[44px] w-full items-center rounded-lg px-3 py-2 text-left text-sm text-[#b4b4b4] transition hover:bg-white/10 hover:text-[#ececec]"
             >
               {t("chat.seeAll")}
             </button>
@@ -169,7 +169,7 @@ export default function ChatSidebar({
               key={link.href}
               href={link.href}
               onClick={onClose}
-              className="block rounded-lg px-3 py-2 text-sm text-[#ececec]/90 transition hover:bg-white/10"
+              className="flex min-h-[44px] items-center rounded-lg px-3 py-2 text-sm text-[#ececec]/90 transition hover:bg-white/10"
             >
               {t(link.key)}
             </Link>
@@ -180,7 +180,7 @@ export default function ChatSidebar({
           <button
             type="button"
             onClick={onNewChat}
-            className="w-full rounded-full bg-blush-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blush-400"
+            className="flex min-h-[44px] w-full items-center justify-center rounded-full bg-blush-500 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-blush-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             ＋ {t("chat.newChat")}
           </button>

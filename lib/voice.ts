@@ -301,6 +301,18 @@ const FEMALE_VOICE_HINT =
  */
 export const ZAARA_VOICE_RATE = 0.95;
 
+/**
+ * Display name of the ElevenLabs voice that will actually speak a
+ * reply in this language — voice domain, not UI chrome (the row shows
+ * the voice that speaks, so the name follows the reply language).
+ * Meher for Hindi (replaced Samisha 2026-12-08), Rachel otherwise —
+ * same choice as /api/voice. Settings used to show the stale
+ * "Samisha" name; that was wrong.
+ */
+export function elevenVoiceName(locale: Locale): string {
+  return locale === "hi" ? "ElevenLabs (Meher)" : "ElevenLabs (Rachel)";
+}
+
 /** Pick the best available system voice for the language (no downloads). */
 export function pickVoice(locale: Locale): SpeechSynthesisVoice | null {
   if (!speechSynthesisSupported()) return null;
