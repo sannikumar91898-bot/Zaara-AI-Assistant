@@ -15,6 +15,15 @@ export const APP_TAGLINE = "Your smart personal AI assistant";
 export const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000";
 
+/**
+ * The one clean public link the Share sheet copies. Chats are
+ * local-first — they live only on the user's device, so there is NO
+ * per-chat cloud URL to share, and none is invented here. "Copy link"
+ * always copies exactly this address.
+ */
+export const APP_CHAT_URL =
+  "https://zaara-your-smart-personal-ai-assist.vercel.app/chat";
+
 /** V1 is free only — no paid plan, no payment, no per-minute meter. */
 export const IS_FREE_ONLY = true;
 

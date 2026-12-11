@@ -10,7 +10,8 @@ import VideoAvatar from "@/components/VideoAvatar";
 import AvatarStage from "@/components/AvatarStage";
 import MoodScene from "@/components/MoodScene";
 import { sceneMood, type SceneMood } from "@/lib/mood";
-import Message, { copyText } from "@/components/Message";
+import Message from "@/components/Message";
+import ShareModal from "@/components/ShareModal";
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
@@ -454,6 +455,10 @@ export default function ChatBox() {
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [topMenuOpen, setTopMenuOpen] = useState(false);
+  // Share sheet open state — the ⋮ menu "Share Chat" entry opens it.
+  // It stays openable on an empty chat: Copy Chat is disabled inside
+  // the sheet instead, so the empty state is visible, not a dead menu.
+  const [shareOpen, setShareOpen] = useState(false);
   // Which assistant message is still streaming in (its live cursor).
   const [streamingId, setStreamingId] = useState<string | null>(null);
   // Which picker is open inside the ⋮ menu: language or audience mode.
@@ -1796,24 +1801,6 @@ export default function ChatBox() {
     return [`Zaara chat — ${date}`, "", ...lines].join("\n");
   }, [session]);
 
-  /** Share the whole chat: native share sheet, clipboard otherwise. */
-  const shareChat = useCallback(async () => {
-    const text = transcriptText();
-    if (!text) return;
-    try {
-      if (typeof navigator !== "undefined" && "share" in navigator) {
-        await navigator.share({ title: "Zaara chat", text });
-        return;
-      }
-    } catch {
-      // Share sheet dismissed — fall through to copying instead.
-    }
-    if (await copyText(text)) {
-      setNoticeText(t("chat.copied"));
-      setNotice("info");
-    }
-  }, [t, transcriptText]);
-
   /** Download the whole chat as a text file. */
   const exportTranscript = useCallback(() => {
     const text = transcriptText();
@@ -2387,10 +2374,9 @@ export default function ChatBox() {
                   <TopMenuItem
                     icon="🔗"
                     title={t("chat.menuShare")}
-                    disabled={session.messages.length === 0}
                     onClick={() => {
                       setTopMenuOpen(false);
-                      void shareChat();
+                      setShareOpen(true);
                     }}
                   />
                   <TopMenuItem
@@ -3025,6 +3011,12 @@ export default function ChatBox() {
           </form>
         </div>
       </div>
+      <ShareModal
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+        transcript={transcriptText()}
+        hasMessages={session ? session.messages.length > 0 : false}
+      />
     </div>
   );
 }
