@@ -48,6 +48,7 @@ import {
 import { systemPromptFor } from "@/lib/persona";
 import { firstNameOf } from "@/lib/names";
 import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
+import { analyserRms, setVoiceAmplitude } from "@/lib/mood-glow";
 import type { AssistantTone, Locale } from "@/lib/types";
 import type { AudienceMode } from "@/lib/audience";
 
@@ -129,6 +130,9 @@ export class GeminiLiveCall {
   private captureCtx: AudioContext | null = null;
   private playCtx: AudioContext | null = null;
   private playGain: GainNode | null = null;
+  /** Lip-sync analyser on her playback (mood-glow amplitude bus). */
+  private playAnalyser: AnalyserNode | null = null;
+  private amplitudeTimer: ReturnType<typeof setInterval> | null = null;
   private workletNode: AudioWorkletNode | null = null;
   private scriptNode: ScriptProcessorNode | null = null;
   private queuedSources = new Set<AudioBufferSourceNode>();
@@ -503,7 +507,12 @@ export class GeminiLiveCall {
       this.playCtx = new AudioContext();
       this.playGain = this.playCtx.createGain();
       this.playGain.gain.value = this.speakerOn ? 1 : 0;
-      this.playGain.connect(this.playCtx.destination);
+      // Analyser tap for real lip-sync amplitude — pass-through,
+      // the audio path itself is unchanged.
+      this.playAnalyser = this.playCtx.createAnalyser();
+      this.playAnalyser.fftSize = 512;
+      this.playGain.connect(this.playAnalyser);
+      this.playAnalyser.connect(this.playCtx.destination);
       this.nextPlayAt = 0;
     }
     void this.playCtx.resume().catch(() => undefined);
@@ -555,6 +564,19 @@ export class GeminiLiveCall {
     if (this.speaking === speaking) return;
     this.speaking = speaking;
     this.opts.callbacks.onSpeakingChange(speaking);
+    // Lip-sync amplitude: sample her real playback RMS ~20x/s while
+    // she speaks; the mood-glow bus turns it into --mouth-open with
+    // zero React re-renders. Stops the moment she stops.
+    if (speaking && this.playAnalyser && !this.amplitudeTimer) {
+      const analyser = this.playAnalyser;
+      this.amplitudeTimer = setInterval(() => {
+        setVoiceAmplitude(analyserRms(analyser));
+      }, 50);
+    } else if (!speaking && this.amplitudeTimer) {
+      clearInterval(this.amplitudeTimer);
+      this.amplitudeTimer = null;
+      setVoiceAmplitude(0);
+    }
   }
 
   setMuted(muted: boolean): void {
@@ -577,6 +599,10 @@ export class GeminiLiveCall {
     this.cameraOn = false;
     voiceDiagLog("live call closed by user");
     this.stopPlayback();
+    if (this.amplitudeTimer) {
+      clearInterval(this.amplitudeTimer);
+      this.amplitudeTimer = null;
+    }
     try { this.ws?.close(); } catch { /* already gone */ }
     this.ws = null;
     this.workletNode?.disconnect();

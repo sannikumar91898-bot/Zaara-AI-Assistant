@@ -12,6 +12,7 @@ import { translate, useLanguage } from "@/lib/i18n";
 import { zaaraVoiceName } from "@/lib/voice";
 import { setVoiceDiagnosticsEnabled, voiceDiagnosticsEnabled } from "@/lib/voice-diagnostics";
 import { liveCallEnabled, setLiveCallEnabled } from "@/lib/gemini-live-core";
+import { moodGlowEnabled, setMoodGlowEnabled } from "@/lib/mood-glow";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
@@ -176,6 +177,9 @@ export default function SettingsPage() {
   // Gemini Live call (speech-to-speech streaming): ON by default,
   // automatic fallback to the standard call if Live cannot start.
   const [liveCall, setLiveCall] = useState(true);
+  // Mood glow (her halo colour follows the feeling in the words):
+  // ON by default; OFF restores the static teal orb.
+  const [moodGlow, setMoodGlow] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [noResults, setNoResults] = useState(false);
@@ -185,6 +189,7 @@ export default function SettingsPage() {
     setMounted(true);
     setVoiceDiag(voiceDiagnosticsEnabled());
     setLiveCall(liveCallEnabled());
+    setMoodGlow(moodGlowEnabled());
     setProfile(loadProfile());
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
@@ -732,6 +737,25 @@ export default function SettingsPage() {
                 checked={profile.moodBackground !== false}
                 onChange={(v) => update({ moodBackground: v })}
                 label={st("settings.moodBackground")}
+              />
+            </Row>
+          </div>
+          {/* Mood glow — the light behind Zaara's avatar follows the
+              feeling in the conversation (golden happy, red angry,
+              soft blue sad, and every mood between). Default ON. */}
+          <div data-search="appearance mood glow color avatar feeling happy angry sad" className="rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <Row
+              icon="💡"
+              title="Mood glow"
+              subtitle="The light behind Zaara changes with the feeling in your words — golden when happy, red when angry, soft blue when sad."
+            >
+              <Switch
+                checked={moodGlow}
+                onChange={(v) => {
+                  setMoodGlow(v);
+                  setMoodGlowEnabled(v);
+                }}
+                label="Mood glow"
               />
             </Row>
           </div>

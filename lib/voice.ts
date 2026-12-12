@@ -18,6 +18,7 @@
 import type { Locale } from "@/lib/types";
 import { clamp } from "@/lib/utils";
 import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
+import { analyserRms, setVoiceAmplitude } from "@/lib/mood-glow";
 
 export const VOICE_LANG: Record<Locale, string> = {
   hi: "hi-IN",
@@ -937,6 +938,32 @@ function playServerBlob(
 let voiceAudioCtx: AudioContext | null = null;
 let nextChunkStartTime = 0;
 const liveChunkSources = new Set<AudioBufferSourceNode>();
+/** Lip-sync analyser tap on server-voice playback (mood-glow bus). */
+let voiceAnalyser: AnalyserNode | null = null;
+let voiceAmplitudeTimer: ReturnType<typeof setInterval> | null = null;
+
+function ensureVoiceAnalyser(ctx: AudioContext): AnalyserNode {
+  if (!voiceAnalyser || voiceAnalyser.context !== ctx) {
+    voiceAnalyser = ctx.createAnalyser();
+    voiceAnalyser.fftSize = 512;
+    voiceAnalyser.connect(ctx.destination);
+  }
+  return voiceAnalyser;
+}
+
+/** Sample playback RMS into the lip-sync bus while chunks play. */
+function syncVoiceAmplitudeTimer(): void {
+  if (liveChunkSources.size > 0 && voiceAnalyser && !voiceAmplitudeTimer) {
+    const analyser = voiceAnalyser;
+    voiceAmplitudeTimer = setInterval(() => {
+      setVoiceAmplitude(analyserRms(analyser));
+    }, 50);
+  } else if (liveChunkSources.size === 0 && voiceAmplitudeTimer) {
+    clearInterval(voiceAmplitudeTimer);
+    voiceAmplitudeTimer = null;
+    setVoiceAmplitude(0);
+  }
+}
 
 /**
  * Create/resume the shared AudioContext inside a user gesture
@@ -1054,7 +1081,9 @@ function playPreparedServerAudio(
     source.playbackRate.value = playbackRate;
     const gain = ctx.createGain();
     source.connect(gain);
-    gain.connect(ctx.destination);
+    // Through the lip-sync analyser tap (pass-through) so her mouth
+    // follows the real voice; audio path otherwise unchanged.
+    gain.connect(ensureVoiceAnalyser(ctx));
     const startAt = Math.max(ctx.currentTime + 0.02, nextChunkStartTime);
     voiceDiagLog(
       `play chunk scheduled in ${Math.max(0, Math.round((startAt - ctx.currentTime) * 1000))}ms, ${(prepared.buffer!.duration / clamp(rate * ZAARA_VOICE_RATE, 0.5, 1.5)).toFixed(2)}s audio`,
@@ -1069,11 +1098,13 @@ function playPreparedServerAudio(
     gain.gain.setValueAtTime(1, Math.max(startAt + fade, endAt - fade));
     gain.gain.linearRampToValueAtTime(0, endAt);
     liveChunkSources.add(source);
+    syncVoiceAmplitudeTimer();
     let done = false;
     const settle = (result: "ended" | "error" | "blocked") => {
       if (done) return;
       done = true;
       liveChunkSources.delete(source);
+      syncVoiceAmplitudeTimer();
       resolve(result);
     };
     source.onended = () => settle("ended");

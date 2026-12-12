@@ -10,6 +10,8 @@ import VideoAvatar from "@/components/VideoAvatar";
 import AvatarStage from "@/components/AvatarStage";
 import MoodScene from "@/components/MoodScene";
 import { sceneMood, type SceneMood } from "@/lib/mood";
+import { feedMoodSentiment, resetMoodGlow } from "@/lib/mood-glow";
+import { moodGlowVars, useMoodGlow, useMoodGlowEnabled } from "@/components/MoodGlow";
 import Message from "@/components/Message";
 import ShareModal from "@/components/ShareModal";
 import ChatSidebar from "@/components/ChatSidebar";
@@ -583,6 +585,21 @@ export default function ChatBox() {
   const [liveActive, setLiveActive] = useState(false);
   const [liveFallbackNote, setLiveFallbackNote] = useState(false);
   const [cameraNote, setCameraNote] = useState<string | null>(null);
+  // MOOD GLOW 2026-12-12 (SANNI: "gussa karta hun wo pura laal ho
+  // jaati", "har mood ke liye ready rahe wo"): her halo colour
+  // follows the feeling in the words — his and hers. Live/classic
+  // call captions + interim speech feed it during a call; chat
+  // messages feed it outside one. On-device keyword sentiment
+  // (lib/mood-glow.ts), no API call, no quota. Neutral words change
+  // nothing; the mood melts back to calm on its own.
+  const moodGlow = useMoodGlow();
+  const moodGlowOn = useMoodGlowEnabled();
+  useEffect(() => {
+    if (callCaption) feedMoodSentiment(callCaption, liveActive ? "live-caption" : "call-caption");
+  }, [callCaption, liveActive]);
+  useEffect(() => {
+    if (callInterim) feedMoodSentiment(callInterim, liveActive ? "live-user" : "call-user");
+  }, [callInterim, liveActive]);
   const liveVisionLastSentRef = useRef(0);
   const liveVisionSkipLogRef = useRef<{ reason: string; at: number }>({
     reason: "",
@@ -2159,6 +2176,7 @@ export default function ChatBox() {
       setLiveActive(false);
       setLiveFallbackNote(false);
       setCameraNote(null);
+      resetMoodGlow();
       if (callRetryRef.current) {
         clearTimeout(callRetryRef.current);
         callRetryRef.current = null;
@@ -2978,9 +2996,21 @@ export default function ChatBox() {
     return owners;
   }, [session?.messages]);
 
+  // Mood glow from chat words (outside a call — captions cover calls).
+  const lastChatMessage = session?.messages[session.messages.length - 1];
+  useEffect(() => {
+    if (inCall || !lastChatMessage) return;
+    feedMoodSentiment(
+      lastChatMessage.text,
+      lastChatMessage.role === "assistant" ? "chat-zaara" : "chat-user",
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [inCall, lastChatMessage?.id, lastChatMessage?.text]);
+
   if (!mounted || !session || !profile) return <Loading />;
 
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
+  const kidsMode = normalizeAudienceMode(profile.audienceMode) === "kids";
   // The scene mood — her tone, or "angry" while her latest reply is
   // upset. Drives the background scene AND the avatar glow hue.
   const scene = sceneMood(session.messages, profile.tone ?? "warm");
@@ -2990,6 +3020,8 @@ export default function ChatBox() {
     "--ambient-glow": ambientTone.glow,
     "--ambient-core": ambientTone.core,
     "--ambient-side": ambientTone.side,
+    // Mood glow colours for the call halo (undefined when OFF).
+    ...(moodGlowVars(moodGlow, avatarState, kidsMode, moodGlowOn) ?? {}),
   } as CSSProperties;
   const greeting = greetingFor(undefined, locale, false, assistantName);
   const callStatus = inCall
@@ -3216,7 +3248,7 @@ export default function ChatBox() {
 
       {/* Call mode: full-screen takeover like ChatGPT voice — big avatar at the top-centre, three controls below, back-to-typing at the bottom. */}
       {inCall && (
-        <div ref={callCardRef} style={ambientVars} className="ambient-tone fixed inset-0 z-50 flex flex-col bg-[#212121] text-[#ececec]">
+        <div ref={callCardRef} style={ambientVars} className={`ambient-tone fixed inset-0 z-50 flex flex-col bg-[#212121] text-[#ececec]${moodGlowOn ? " mood-glow" : ""}`}>
           {/* Mood scene — Zaara's mood, fully automatic: the whole call
               screen changes with her (starry calm, golden warm, lively
               playful, stormy angry), crossfading over ~2s. No user
@@ -3261,12 +3293,13 @@ export default function ChatBox() {
                 <div
                   className={`h-full w-full rounded-full ${AMBIENT_ANIMATION[avatarState]}`}
                   style={{
-                    background:
-                      "radial-gradient(circle, var(--ambient-glow) 0%, var(--ambient-core) 45%, transparent 70%)",
+                    background: moodGlowOn
+                      ? "radial-gradient(circle, var(--mood-glow) 0%, var(--mood-core) 45%, transparent 70%)"
+                      : "radial-gradient(circle, var(--ambient-glow) 0%, var(--ambient-core) 45%, transparent 70%)",
                   }}
                 />
               </div>
-              <VideoAvatar state={avatarState} motionEnabled={profile.avatarMotion} fluid />
+              <VideoAvatar state={avatarState} motionEnabled={profile.avatarMotion} fluid kids={kidsMode} />
             </div>
             <p className="mt-4 text-2xl font-semibold text-[#ececec]">{assistantName}</p>
             <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
@@ -3483,7 +3516,7 @@ export default function ChatBox() {
       {/* Messages, or the centred empty state with suggestion chips. */}
       {session.messages.length === 0 ? (
         <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col items-center justify-center px-4 py-10 text-center">
-          <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} size={120} showState={false} />
+          <AvatarBox state={avatarState} motionEnabled={profile.avatarMotion} size={120} showState={false} kids={kidsMode} />
           <h1 className="mt-5 text-2xl font-semibold text-[#ececec]">
             {profile.name ? `${t("common.hello")}, ${firstNameOf(profile.name)}!` : greeting}
           </h1>
@@ -3515,7 +3548,7 @@ export default function ChatBox() {
           aria-label={zaaraText(t("chat.title"))}
           className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-6"
         >
-          <AvatarStage state={avatarState} motionEnabled={profile.avatarMotion} assistantName={assistantName} />
+          <AvatarStage state={avatarState} motionEnabled={profile.avatarMotion} assistantName={assistantName} kids={kidsMode} />
           {session.messages.map((message: ChatMessage, i: number) => (
             <div key={message.id} className="flex flex-col gap-2">
               <Message

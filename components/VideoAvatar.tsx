@@ -65,10 +65,13 @@ export default function VideoAvatar({
   state,
   motionEnabled = true,
   fluid = false,
+  kids = false,
 }: {
   state: AvatarState;
   motionEnabled?: boolean;
   fluid?: boolean;
+  /** Kids mode: mood glow stays gentle (happy/calm only, never red). */
+  kids?: boolean;
 }) {
   // Clips that failed to load (usually: not uploaded yet) — fall back to
   // the photo for that state, silently.
@@ -271,13 +274,13 @@ export default function VideoAvatar({
   }, [playVideo]);
 
   if (!motionEnabled) {
-    return <AvatarBox state={state} motionEnabled={false} fluid showState={false} />;
+    return <AvatarBox state={state} motionEnabled={false} fluid showState={false} kids={kids} />;
   }
 
   return (
     <div className={`relative ${fluid ? "h-full w-full" : ""}`}>
       {/* Photo base — always rendered, so the avatar is never a black box. */}
-      <AvatarBox state={state} motionEnabled={motionEnabled} fluid showState={false} />
+      <AvatarBox state={state} motionEnabled={motionEnabled} fluid showState={false} kids={kids} />
       {/* Clips stacked on top of the photo; only the active one is visible,
           cross-fading with a slow 0.8s opacity dissolve (no black flash,
           no hard cut — the eye sees one continuous person, not a switch).

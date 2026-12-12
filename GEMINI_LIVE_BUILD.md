@@ -239,3 +239,6 @@ call after push + deploy.
    say she cannot see you now.
 6. If anything is off, screenshot the diagnostics log (frame
    sent/skipped lines name the reason).
+
+---
+Pushed to GitHub: commit `9896c63b27c3f6f8104d4d139a7fece830337efc` (2026-12-12, SANNI approved). This stamp section is local-only and rides on the next push.

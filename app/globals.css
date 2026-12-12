@@ -173,6 +173,49 @@ html[data-mood-bg="on"] body {
     --ambient-side 2s ease;
 }
 
+/* Mood glow (lib/mood-glow.ts, SANNI 2026-12-12) — her feeling as
+   light behind the avatar. --mood-color is SANNI's own variable
+   name from his spec. Registered so a mood change MELTS over ~2s
+   (golden -> red -> blue...) instead of snapping; older browsers
+   without @property flip instantly and nothing breaks. The halo
+   breathes with opacity/transform only — no layout, no paint
+   thrash on a slow phone. */
+@property --mood-color {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: #e56a8e;
+}
+@property --mood-glow {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(229, 106, 142, 0.5);
+}
+@property --mood-core {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(167, 139, 250, 0.28);
+}
+.mood-glow {
+  transition:
+    --mood-color 2s ease,
+    --mood-glow 2s ease,
+    --mood-core 2s ease;
+}
+@keyframes mood-glow-breathe {
+  0%,
+  100% {
+    opacity: 0.75;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.08);
+  }
+}
+.animate-mood-glow-breathe {
+  animation: mood-glow-breathe 3.8s ease-in-out infinite;
+}
+
 /* Mood scenes — CSS-only backgrounds that follow Zaara's mood
    (components/MoodScene.tsx). Slow, soft motion only; the tempo follows
    her call state through --scene-speed (idle slow, speaking faster).
@@ -269,8 +312,14 @@ html[data-mood-bg="on"] body {
   .animate-logo-glow,
   .animate-pulse-ring,
   .animate-mic-wave,
+  .animate-mood-glow-breathe,
   .animate-fade-up {
     animation: none !important;
+  }
+  /* Mood colours still change (information, not motion) — but
+     instantly, with no melt, for reduced-motion users. */
+  .mood-glow {
+    transition: none;
   }
 }
 
