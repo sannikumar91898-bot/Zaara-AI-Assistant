@@ -55,6 +55,7 @@ import {
   type ResearchTopic,
 } from "@/lib/self-research";
 import { deleteChatEverywhere } from "@/lib/deletion";
+import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
 import { decide, logDecision } from "@/lib/decision-engine";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
@@ -2536,6 +2537,20 @@ export default function ChatBox() {
           showSpeakingFor(reply);
           return;
         }
+      }
+
+      // Virtual Practice (2026-12-12) — "practice karo" runs one
+      // synthetic-case round on this device: presenter cases, her
+      // real safety/routing layer answers, Critic scores, galti +
+      // seekh saved with creator credit. Kids get gentle paheli/
+      // study practice only, never medical cases. Practice score
+      // is never certification — the summary says so every time.
+      if (!callActiveRef.current && isPracticeCommand(text)) {
+        const replyLocale = locale === "hi" ? "hi" : "en";
+        const round = runPracticeRound(replyLocale, { kids: kidsTurn });
+        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(round.summary)] });
+        showSpeakingFor(round.summary);
+        return;
       }
 
       // Self-Research commands (2026-12-12) — typed chat only:

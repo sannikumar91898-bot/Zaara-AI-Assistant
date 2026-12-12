@@ -43,6 +43,7 @@ import {
 } from "./self-research";
 import { STORAGE_KEYS } from "./config";
 import { clearHealthRecords, clearTriageState, HEALTH_RECORDS_KEY, scrubHealthRecords, scrubTriageStates, TRIAGE_STATE_KEY } from "./medical";
+import { clearPracticeRecords, scrubPracticeRecords, VIRTUAL_PRACTICE_KEY } from "./virtual-practice";
 
 /** Storage keys that can hold user content (never tokens/settings). */
 const CONTENT_KEYS = [
@@ -58,6 +59,7 @@ const CONTENT_KEYS = [
   RESEARCH_TOPICS_KEY,
   HEALTH_RECORDS_KEY,
   TRIAGE_STATE_KEY,
+  VIRTUAL_PRACTICE_KEY,
 ];
 
 /**
@@ -141,6 +143,7 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubResearchTopics(needle);
     scrubHealthRecords(needle);
     scrubTriageStates(needle);
+    scrubPracticeRecords(needle);
     scrubAutonomousLog(needle);
   }
   return {
@@ -180,6 +183,7 @@ export function deleteChatEverywhere(sessionId: string): DeletionReport {
     skillsRemoved += scrubLearnedSkills(snippet.slice(0, 80));
     scrubResearchMemories(snippet.slice(0, 80));
     scrubResearchTopics(snippet.slice(0, 80));
+    scrubPracticeRecords(snippet.slice(0, 80));
   }
   return {
     gone: !loadSessions().some((s) => s.id === sessionId),
@@ -205,6 +209,7 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearResearchTopics();
   clearHealthRecords();
   clearTriageState();
+  clearPracticeRecords();
   saveSchedules([]);
   try {
     if (typeof window !== "undefined") {

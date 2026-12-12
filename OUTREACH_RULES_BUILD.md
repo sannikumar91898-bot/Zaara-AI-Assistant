@@ -107,3 +107,6 @@ Kids mode: no outreach at all.
 - "ICMR ke scientist ko proposal bhejna hai" → pehle background
   verification report, phir draft + recipient, email sirf tumhari
   saaf "Haan" ke baad.
+
+## Push stamp
+Pushed 2026-12-12, commit 6b50afd49aa9978b38fb3fcdfa14a7e0e10dc0db (parent a214baae). This stamp is local-only and rides the next push.

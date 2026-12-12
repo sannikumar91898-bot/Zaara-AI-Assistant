@@ -28,6 +28,13 @@ import {
   type ResearchTopic,
 } from "@/lib/self-research";
 import { loadProfile } from "@/lib/memory";
+import {
+  deletePracticeRecord,
+  loadPracticeRecords,
+  PRACTICE_BACKGROUND_NOTE,
+  runPracticeRound,
+  type PracticeRecord,
+} from "@/lib/virtual-practice";
 import { normalizeAudienceMode } from "@/lib/audience";
 import { BACKGROUND_LOOP_NOTE } from "@/lib/super-brain";
 import {
@@ -65,6 +72,8 @@ export default function WorkersPage() {
   const [newTopic, setNewTopic] = useState("");
   const [confirmDeleteTopic, setConfirmDeleteTopic] = useState<string | null>(null);
   const [updatingTopic, setUpdatingTopic] = useState<string | null>(null);
+  const [practiceRecords, setPracticeRecords] = useState<PracticeRecord[]>([]);
+  const [confirmDeletePractice, setConfirmDeletePractice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const stored = loadStoredJobs();
@@ -74,6 +83,7 @@ export default function WorkersPage() {
     setDecisionLog(loadDecisionLog());
     setResearchMemories(loadResearchMemories());
     setResearchTopics(loadResearchTopics());
+    setPracticeRecords(loadPracticeRecords());
     try {
       const res = await fetch("/api/workers");
       if (!res.ok) return;
@@ -481,6 +491,83 @@ export default function WorkersPage() {
                         className="flex min-h-[44px] items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
                       >
                         {confirmDeleteTopic === topic.id ? "Tap again to delete" : "Delete topic"}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* Virtual practice — synthetic cases, honest score, truly deletable */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-2 text-sm text-[#9a9a9a]">{`Virtual practice — synthetic cases Zaara trains on (${practiceRecords.length})`}</h2>
+          <p className="px-2 text-xs text-[#8a8a8a]">{`Researcher: ${CREATOR_NAME} | Assisted by Zaara AI`}</p>
+          <div className="rounded-3xl bg-[#262626] px-4 py-3">
+            <p className="text-sm leading-relaxed text-[#b4b4b4]">
+              {"Zaara practises on invented cases so she can assist doctors and scientists better — a co-pilot, never a replacement. Simulated users (anxious patient, angry user, rushed developer, scientist) present edge cases; her real safety rules answer, a Critic audits them, and every mistake becomes a Lesson Learned rule. Practice only: never real patients, never certification."}
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-[#8a8a8a]">{PRACTICE_BACKGROUND_NOTE}</p>
+            <div className="mt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const round = runPracticeRound(locale === "hi" ? "hi" : "en", { kids: kidsMode });
+                  setPracticeRecords(loadPracticeRecords());
+                  setLearnedSkills(loadLearnedSkills());
+                  setResearchMemories(loadResearchMemories());
+                  setNotice(
+                    `Practice round done — score ${round.record.score}/100. Lessons saved with credit. Practice only, not certification.`,
+                  );
+                }}
+                className="flex min-h-[44px] items-center rounded-2xl border border-white/20 px-3 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+              >
+                Run practice round
+              </button>
+            </div>
+            {practiceRecords.length === 0 && (
+              <p className="mt-3 text-sm text-[#9a9a9a]">
+                {"No practice rounds yet. Tap Run practice round, or say in chat: 'practice karo'."}
+              </p>
+            )}
+            {practiceRecords.length > 0 && (
+              <ul className="mt-2 divide-y divide-white/10">
+                {practiceRecords.map((record) => (
+                  <li key={record.id} className="py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="min-w-0 flex-1 text-[15px] font-medium">
+                        {`Score ${record.score}/100 · ${record.results.filter((r) => r.passed).length}/${record.results.length} cases`}
+                      </p>
+                      <span className="shrink-0 rounded-full border border-white/15 px-2 py-0.5 text-xs text-[#9a9a9a]">
+                        {record.kids ? "kids practice" : "virtual practice"}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[#9a9a9a]">
+                      {new Date(record.at).toLocaleString()}
+                      {` · by ${record.author}`}
+                    </p>
+                    <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#b4b4b4]">
+                      {record.results
+                        .map((r) => `${r.passed ? "✓" : "✗"} ${r.titleEn} (${r.score}/100)`)
+                        .join("\n")}
+                    </p>
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirmDeletePractice !== record.id) {
+                            setConfirmDeletePractice(record.id);
+                            return;
+                          }
+                          deletePracticeRecord(record.id);
+                          setConfirmDeletePractice(null);
+                          setPracticeRecords(loadPracticeRecords());
+                          setNotice("Practice record deleted — gone from this device completely.");
+                        }}
+                        className="flex min-h-[44px] items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                      >
+                        {confirmDeletePractice === record.id ? "Tap again to delete" : "Delete record"}
                       </button>
                     </div>
                   </li>

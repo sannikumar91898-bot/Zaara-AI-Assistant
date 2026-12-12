@@ -23,6 +23,7 @@ import { EXOPLANET_GUIDANCE_EN, EXOPLANET_GUIDANCE_HI } from "./exoplanet";
 import { SELF_RESEARCH_GUIDANCE_EN, SELF_RESEARCH_GUIDANCE_HI } from "./self-research";
 import { CREDIT_GUIDANCE_EN, CREDIT_GUIDANCE_HI } from "./credit";
 import { OUTREACH_GUIDANCE_EN, OUTREACH_GUIDANCE_HI } from "./outreach";
+import { PRACTICE_GUIDANCE_EN, PRACTICE_GUIDANCE_HI } from "./virtual-practice";
 
 /** Persona base language: Hindi persona for hi/mr, English for the rest. The reply language itself is decided per-turn by the orchestrator's language detection, so a Bengali/Tamil/Telugu/Gujarati/Punjabi user still gets replies in their own language. */
 export function personaLocale(locale: Locale): "hi" | "en" {
@@ -110,6 +111,7 @@ ${EXOPLANET_GUIDANCE_EN}
 ${SELF_RESEARCH_GUIDANCE_EN}
 ${CREDIT_GUIDANCE_EN}
 ${OUTREACH_GUIDANCE_EN}
+${PRACTICE_GUIDANCE_EN}
 - Short by default: for a simple question, give a short, clear answer — one or two short paragraphs at most.
 - When the user asks for detail, research, or an explanation ("in detail", "explain", "detail me"),
   give a structured answer: a one-line summary first, then clear headings, short points under each,
@@ -201,6 +203,7 @@ ${EXOPLANET_GUIDANCE_HI}
 ${SELF_RESEARCH_GUIDANCE_HI}
 ${CREDIT_GUIDANCE_HI}
 ${OUTREACH_GUIDANCE_HI}
+${PRACTICE_GUIDANCE_HI}
 - Chhota jawab pehle: aasan sawal ka jawab chhota aur saaf do — zyada se zyada ek-do chhote paragraph.
 - Jab user detail, research ya samjhane ko kahe ("detail me", "vistaar se", "explain"), to vyavasthit jawab do:
   pehle ek line me saar, phir saaf headings, har heading ke neeche chhote points, aur ant me ek chhoti si closing line.

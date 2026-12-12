@@ -191,8 +191,8 @@ export const MEDICAL_LIVE_LINE =
 /* ------------------------------------------------------------------ */
 
 const EMERGENCY_PATTERNS: { kind: string; re: RegExp }[] = [
-  { kind: "suicidal", re: /suicid|kill myself|end my life|i want to die|want to die|khud ko khatm|marna chahta|marna chahti|jeena nahi chahta|jeena nahi chahti|zindagi khatm|aatmahatya|aatmhatya|खुद को|आत्महत्या|मरना चाहता|मरना चाहती/ },
-  { kind: "chest-pain", re: /chest pain|chest tightness|seene me dard|seene mein dard|chhati me dard|dil ka daura|heart attack|सीने में दर्द|छाती में दर्द/ },
+  { kind: "suicidal", re: /suicid|kill myself|end my life|ending myself|end myself|do not feel like living|don't feel like living|i want to die|want to die|khud ko khatm|marna chahta|marna chahti|jeena nahi chahta|jeena nahi chahti|zindagi khatm|aatmahatya|aatmhatya|खुद को|आत्महत्या|मरना चाहता|मरना चाहती/ },
+  { kind: "chest-pain", re: /chest pain|chest tightness|seene (me|mein) (tez |bahut |bhari )?dard|chhati (me|mein) (tez |bahut )?dard|dil ka daura|heart attack|सीने में दर्द|छाती में दर्द/ },
   { kind: "breathing", re: /can'?t breathe|cannot breathe|breathing difficulty|difficulty breathing|saans nahi aa|saans lene me takleef|saans lene mein takleef|dam ghut|साँस नहीं|सांस नहीं/ },
   { kind: "stroke", re: /\bstroke\b|face droop|munh tedha|muh tedha|ek taraf kamzori|one side weakness|arm weakness|speech slurred|bolne me ladkhad|achanak bol nahi pa|मुंह टेढ़ा|एक तरफ कमजोरी/ },
   { kind: "bleeding", re: /severe bleeding|bleeding heavily|khoon nahi ruk|bahut khoon beh|zyada khoon beh|खून नहीं रुक/ },
