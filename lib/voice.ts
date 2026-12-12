@@ -422,16 +422,34 @@ function speechWords(text: string): string[] {
     .filter(Boolean);
 }
 
-/** Words that mean "stop talking" in either script — a one-word barge-in. */
-const BARGE_IN_WORDS = new Set([
-  "ruk", "ruko", "stop", "bas", "chup", "sun", "suno", "wait", "arre",
-  "रुक", "रुको", "बस", "चुप", "सुन", "सुनो",
+/**
+ * HARD interrupt words — alone they stop her at once ("ruk!").
+ * ROUND-2 FIX 2026-12-12: "arre", "sun", "suno" and "wait" were
+ * removed from this list. Zaara herself says "arre/suno" constantly
+ * in her warm persona, and a one-word interim echo of "arre" (or a
+ * mishearing that lands on it) interrupted her mid-reply — part of
+ * the remaining ruk-ruk after round 1. Soft words now only count
+ * with another fresh word beside them ("arre ruko" still works via
+ * "ruko"; "arre suno na" via the fresh-word rule).
+ */
+const BARGE_IN_HARD_WORDS = new Set([
+  "ruk", "ruko", "stop", "bas", "chup",
+  "रुक", "रुको", "बस", "चुप", "स्टॉप",
+]);
+
+/** SOFT interrupt words — count only with another fresh word. */
+const BARGE_IN_SOFT_WORDS = new Set([
+  "sun", "suno", "wait", "arre",
+  "सुन", "सुनो", "अरे", "वेट",
 ]);
 
 /**
  * Roman ↔ Devanagari twins of the interrupt words. If her reply says
  * "suno" (Roman) and the mic hears her echo as "सुनो" (Devanagari),
- * that is still HER word — never an interruption.
+ * that is still HER word — never an interruption. ROUND-2 FIX:
+ * "arre/अरे", "stop/स्टॉप" and "wait/वेट" twins were MISSING — an
+ * echoed "अरे" looked like a fresh interrupt word even when her
+ * Roman reply contained "arre". All pairs are listed now.
  */
 const BARGE_IN_TWINS: Record<string, string> = {
   ruk: "रुक", "रुक": "ruk",
@@ -440,6 +458,9 @@ const BARGE_IN_TWINS: Record<string, string> = {
   chup: "चुप", "चुप": "chup",
   sun: "सुन", "सुन": "sun",
   suno: "सुनो", "सुनो": "suno",
+  arre: "अरे", "अरे": "arre",
+  stop: "स्टॉप", "स्टॉप": "stop",
+  wait: "वेट", "वेट": "wait",
 };
 
 /** Which script dominates a text — for the echo guard below. */
@@ -482,21 +503,32 @@ function dominantScript(text: string): "devanagari" | "latin" | "other" {
 export function shouldBargeIn(interim: string, spokenText: string): boolean {
   const words = speechWords(interim);
   if (words.length === 0) return false;
-  const spoken = new Set(speechWords(spokenText));
-  const hasInterruptWord = words.some(
-    (w) =>
-      BARGE_IN_WORDS.has(w) &&
-      !spoken.has(w) &&
-      !(BARGE_IN_TWINS[w] && spoken.has(BARGE_IN_TWINS[w])),
-  );
-  if (words.length === 1) return hasInterruptWord;
+  // Spoken words plus their other-script twins — her echo in either
+  // script is still her words, never fresh.
+  const spoken = new Set<string>();
+  for (const w of speechWords(spokenText)) {
+    spoken.add(w);
+    if (BARGE_IN_TWINS[w]) spoken.add(BARGE_IN_TWINS[w]);
+  }
+  const isFreshInterrupt = (set: Set<string>) =>
+    words.some((w) => set.has(w) && !spoken.has(w));
+  const hasHardWord = isFreshInterrupt(BARGE_IN_HARD_WORDS);
+  const hasSoftWord = isFreshInterrupt(BARGE_IN_SOFT_WORDS);
+  // One word: only a HARD interrupt ("ruk", "bas", "stop") counts.
+  // A lone echoed/misheard "arre" or "suno" never stops her.
+  if (words.length === 1) return hasHardWord;
   const heard = dominantScript(interim);
   const speaking = dominantScript(spokenText);
   if (heard !== "other" && speaking !== "other" && heard !== speaking) {
-    return hasInterruptWord;
+    // Script mismatch: only a hard interrupt word counts — soft
+    // words are exactly what her echo produces.
+    return hasHardWord;
   }
   const fresh = words.filter((w) => !spoken.has(w));
-  if (hasInterruptWord && fresh.length >= 2) return true;
+  // A hard word she is NOT saying, with anything beside it, is an
+  // interrupt ("arre ruko" — "arre" may be her echo, "ruko" is not).
+  if (hasHardWord && words.length >= 2) return true;
+  if (hasSoftWord && fresh.length >= 2) return true;
   return fresh.length >= 3 && fresh.length / words.length >= 0.6;
 }
 
@@ -531,11 +563,21 @@ export function pickVoice(locale: Locale): SpeechSynthesisVoice | null {
   const lang = VOICE_LANG[locale];
   const exact = voices.filter((v) => v.lang === lang);
   const sameFamily = voices.filter((v) => v.lang.startsWith(`${locale}-`) || v.lang.startsWith(locale));
+  // ROUND-2 FIX 2026-12-12: prefer LOCAL voices over remote ones.
+  // Chrome's "Google हिन्दी" voice is network-synthesised — on slow
+  // 4G every utterance waits on the network and speech stutters
+  // sentence by sentence. A local voice speaks instantly, offline.
+  const female = (list: SpeechSynthesisVoice[]) =>
+    list.find((v) => FEMALE_VOICE_HINT.test(v.name));
+  const local = (list: SpeechSynthesisVoice[]) => list.filter((v) => v.localService);
   return (
-    exact.find((v) => FEMALE_VOICE_HINT.test(v.name)) ??
-    exact.find((v) => v.localService) ??
+    female(local(exact)) ??
+    local(exact)[0] ??
+    female(exact) ??
     exact[0] ??
-    sameFamily.find((v) => FEMALE_VOICE_HINT.test(v.name)) ??
+    female(local(sameFamily)) ??
+    local(sameFamily)[0] ??
+    female(sameFamily) ??
     sameFamily[0] ??
     null
   );
@@ -558,6 +600,7 @@ export function warmUpVoices(): void {
 
 export function isSpeaking(): boolean {
   if (serverAudio && !serverAudio.paused && !serverAudio.ended) return true;
+  if (liveChunkSources.size > 0) return true;
   return speechSynthesisSupported() && window.speechSynthesis.speaking;
 }
 
@@ -599,7 +642,9 @@ export function chunkForServerTts(text: string): string[] {
       current = sentence;
       continue;
     }
-    const limit = chunks.length === 0 ? 110 : 280;
+    // ROUND-2: first chunk shorter (fast first audio), later chunks
+    // larger (fewer synthesis round trips = fewer chances to gap).
+    const limit = chunks.length === 0 ? 90 : 360;
     if (current.length + 1 + sentence.length <= limit) {
       current = `${current} ${sentence}`;
     } else {
@@ -611,9 +656,9 @@ export function chunkForServerTts(text: string): string[] {
   const out: string[] = [];
   for (const chunk of chunks) {
     let rest = chunk;
-    while (rest.length > 320) {
-      const cut = rest.lastIndexOf(" ", 320);
-      const at = cut > 120 ? cut : 320;
+    while (rest.length > 420) {
+      const cut = rest.lastIndexOf(" ", 420);
+      const at = cut > 160 ? cut : 420;
       out.push(rest.slice(0, at).trim());
       rest = rest.slice(at).trim();
     }
@@ -622,17 +667,30 @@ export function chunkForServerTts(text: string): string[] {
   return out.filter(Boolean);
 }
 
+/** One fetched chunk plus its measured DOWNLOAD speed (bytes/sec),
+ *  when the download was long enough to measure honestly. */
+export interface ServerAudioFetch {
+  blob: Blob;
+  downloadBytesPerSecond?: number;
+}
+
 /**
- * One /api/voice attempt for one chunk. Returns the audio blob, or
- * "unavailable" when the route answered 503 (no key / bad key / quota
- * — remembered for this page load so later replies skip the round
- * trip), or null on a transient failure. Never throws.
+ * One /api/voice attempt for one chunk. Returns the audio blob (with
+ * measured download speed), or "unavailable" when the route answered
+ * 503 (no key / bad key / quota — remembered for this page load so
+ * later replies skip the round trip), or null on a transient
+ * failure. Never throws.
+ *
+ * ROUND-2: the body is read as a stream so DOWNLOAD speed is
+ * measured from first byte to last — synthesis time on the server
+ * (seconds) must not masquerade as slow bandwidth, or every reply
+ * would look "slow" and fall back to the browser voice.
  */
 async function fetchServerAudio(
   text: string,
   locale: Locale,
   signal: AbortSignal,
-): Promise<Blob | "unavailable" | null> {
+): Promise<ServerAudioFetch | "unavailable" | null> {
   if (serverVoiceKnown === false) return "unavailable";
   let res: Response;
   try {
@@ -652,8 +710,31 @@ async function fetchServerAudio(
   if (!res.ok) return null;
   serverVoiceKnown = true;
   try {
-    const blob = await res.blob();
-    return blob.size ? blob : null;
+    const contentType = res.headers.get("Content-Type") ?? "audio/mpeg";
+    if (!res.body) {
+      const blob = await res.blob();
+      return blob.size ? { blob } : null;
+    }
+    const reader = res.body.getReader();
+    const parts: Uint8Array[] = [];
+    let total = 0;
+    let firstByteAt = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value?.length) continue;
+      if (!firstByteAt) firstByteAt = Date.now();
+      parts.push(value);
+      total += value.length;
+    }
+    if (!total) return null;
+    const downloadSeconds = firstByteAt ? (Date.now() - firstByteAt) / 1000 : 0;
+    const blob = new Blob(parts as BlobPart[], { type: contentType });
+    // Only trust the measurement when the download actually took
+    // measurable time; a tiny/fast download says nothing about speed.
+    return downloadSeconds >= 0.2 && total >= 8000
+      ? { blob, downloadBytesPerSecond: total / downloadSeconds }
+      : { blob };
   } catch {
     return null;
   }
@@ -694,10 +775,129 @@ function playServerBlob(
   });
 }
 
+/**
+ * Gapless Web Audio playback — ROUND-2 FIX 2026-12-12. Each chunk
+ * used to be a fresh <audio> element: element creation + decode on
+ * a mobile browser gaps every join, and waveform discontinuity at
+ * joins clicks ("khar-khar"). Now chunks are decoded ahead of time
+ * (prepareServerAudio, while the previous chunk plays) and scheduled
+ * back-to-back on ONE AudioContext with 5ms micro fade-in/out per
+ * chunk, so joins are sample-accurate and click-free. Any Web Audio
+ * failure falls back to the <audio> element path — never silence.
+ */
+let voiceAudioCtx: AudioContext | null = null;
+let nextChunkStartTime = 0;
+const liveChunkSources = new Set<AudioBufferSourceNode>();
+
+/**
+ * Create/resume the shared AudioContext inside a user gesture
+ * (call start). Mobile autoplay policies block audio contexts
+ * created outside a gesture; resuming here, on the Call tap, keeps
+ * later chunk scheduling unblocked. Safe to call repeatedly.
+ */
+export function unlockVoiceAudio(): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (!voiceAudioCtx) {
+      const Ctor =
+        window.AudioContext ??
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctor) return;
+      voiceAudioCtx = new Ctor();
+    }
+    if (voiceAudioCtx.state === "suspended") void voiceAudioCtx.resume();
+  } catch {
+    voiceAudioCtx = null;
+  }
+}
+
+export interface PreparedServerAudio {
+  blob: Blob;
+  buffer?: AudioBuffer;
+}
+
+/** Decode a chunk ahead of playback (no-op fallback keeps the blob). */
+async function prepareServerAudio(blob: Blob): Promise<PreparedServerAudio> {
+  unlockVoiceAudio();
+  if (!voiceAudioCtx) return { blob };
+  try {
+    const data = await blob.arrayBuffer();
+    const buffer = await voiceAudioCtx.decodeAudioData(data.slice(0));
+    return { blob, buffer };
+  } catch {
+    return { blob };
+  }
+}
+
+function playPreparedServerAudio(
+  prepared: PreparedServerAudio,
+  rate: number,
+  registerStop: (stop: () => void) => void,
+): Promise<"ended" | "error" | "blocked"> {
+  const ctx = voiceAudioCtx;
+  if (!ctx || !prepared.buffer) {
+    return playServerBlob(prepared.blob, rate, registerStop);
+  }
+  if (ctx.state === "suspended") {
+    // Autoplay policy still holding it — the <audio> element path
+    // is allowed after the call-start gesture; use it instead of
+    // scheduling into silence.
+    void ctx.resume();
+    return playServerBlob(prepared.blob, rate, registerStop);
+  }
+  return new Promise((resolve) => {
+    const source = ctx.createBufferSource();
+    source.buffer = prepared.buffer as AudioBuffer;
+    const playbackRate = clamp(rate * ZAARA_VOICE_RATE, 0.5, 1.5);
+    source.playbackRate.value = playbackRate;
+    const gain = ctx.createGain();
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    const startAt = Math.max(ctx.currentTime + 0.02, nextChunkStartTime);
+    const duration = prepared.buffer!.duration / playbackRate;
+    const endAt = startAt + duration;
+    nextChunkStartTime = endAt;
+    // 5ms micro fades — chunk joins never click/pop.
+    const fade = Math.min(0.005, duration / 4);
+    gain.gain.setValueAtTime(0, startAt);
+    gain.gain.linearRampToValueAtTime(1, startAt + fade);
+    gain.gain.setValueAtTime(1, Math.max(startAt + fade, endAt - fade));
+    gain.gain.linearRampToValueAtTime(0, endAt);
+    liveChunkSources.add(source);
+    let done = false;
+    const settle = (result: "ended" | "error" | "blocked") => {
+      if (done) return;
+      done = true;
+      liveChunkSources.delete(source);
+      resolve(result);
+    };
+    source.onended = () => settle("ended");
+    registerStop(() => {
+      nextChunkStartTime = 0;
+      try {
+        source.stop();
+      } catch {
+        // Already ended.
+      }
+      settle("ended");
+    });
+    try {
+      source.start(startAt);
+    } catch {
+      settle("error");
+    }
+  });
+}
+
 /** Injected pieces of the chunk queue — real ones in speak(), stubs in tests. */
 export interface ServerSpeakDeps {
-  fetchAudio: (text: string, signal: AbortSignal) => Promise<Blob | "unavailable" | null>;
-  playAudio: (blob: Blob) => Promise<"ended" | "error" | "blocked">;
+  fetchAudio: (
+    text: string,
+    signal: AbortSignal,
+  ) => Promise<ServerAudioFetch | Blob | "unavailable" | null>;
+  /** Optional decode-ahead step; its result is passed to playAudio. */
+  prepareAudio?: (blob: Blob) => Promise<unknown>;
+  playAudio: (audio: Blob | unknown) => Promise<"ended" | "error" | "blocked">;
   /** Browser-voice fallback for the unspoken tail; must call done once. */
   speakBrowser: (text: string, done: () => void) => boolean;
   /** Fired once, when the first chunk is about to play. */
@@ -710,29 +910,112 @@ export interface ServerSpeakDeps {
 }
 
 /**
- * Play server-TTS chunks back to back, prefetching each next chunk
- * while the current one plays — no synthesis/download gap between
- * sentences (STUTTER FIX 2026-12-12). Returns true when handled
- * (audio played, tail read by the browser voice, or superseded —
- * the superseder owns onEnd then); false only when NOTHING played,
- * so the caller can fall back to the browser voice for the whole
- * reply exactly as before.
+ * Play server-TTS chunks back to back — ROUND-2 STUTTER FIX
+ * 2026-12-12 (SANNI still heard ruk-ruk on slow 4G after round 1;
+ * his screenshots showed 2.98–130KB/s). Round 1 prefetched ONE
+ * chunk ahead and started playing on the first chunk: when chunk
+ * N+1's synthesis+download took longer than chunk N's playback,
+ * every join gapped. Now:
+ * - ADAPTIVE PRE-BUFFER: playback (and onStart) waits until at
+ *   least 2 chunks are in memory — the WHOLE reply when it is
+ *   short (≤3 chunks, the normal call reply). Once she starts,
+ *   she does not stop mid-reply.
+ * - BANDWIDTH DETECTION + INSTANT FALLBACK: the first chunk's
+ *   DOWNLOAD speed is measured byte-stream time only (synthesis
+ *   excluded). MP3 speech needs ~4KB/s; under ~8KB/s (2× realtime)
+ *   the connection cannot sustain server voice, so the queue
+ *   returns false at once and the browser voice speaks the whole
+ *   reply — no waiting through stutter. (The 35KB/s figure from
+ *   the WAV era would misfire now: it was sized for 32KB/s WAV.)
+ * - DEPTH-2 PIPELINE: while chunk i plays, chunks i+1 and i+2 are
+ *   already fetching (max 3 concurrent, so quota/rate limits and a
+ *   weak uplink are not hammered).
+ * Returns true when handled (audio played, tail read by the
+ * browser voice, or superseded — the superseder owns onEnd then);
+ * false only when NOTHING played, so the caller can fall back to
+ * the browser voice for the whole reply exactly as before.
  */
 export async function runServerSpeakQueue(
   chunks: string[],
   deps: ServerSpeakDeps,
 ): Promise<boolean> {
   if (chunks.length === 0) return false;
-  let started = false;
-  let nextFetch: Promise<Blob | "unavailable" | null> | null = deps.fetchAudio(
-    chunks[0],
-    deps.signal,
-  );
-  for (let i = 0; i < chunks.length; i++) {
-    const audio = await nextFetch;
-    nextFetch = null;
+  const fetches: (Promise<ServerAudioFetch | "unavailable" | null> | null)[] =
+    chunks.map(() => null);
+  let nextToStart = 0;
+  let inFlight = 0;
+  let fetchLimit = -1;
+  const pumpFetches = () => {
+    while (inFlight < 3 && nextToStart < chunks.length && nextToStart <= fetchLimit) {
+      const index = nextToStart;
+      nextToStart += 1;
+      inFlight += 1;
+      fetches[index] = Promise.resolve(deps.fetchAudio(chunks[index], deps.signal))
+        .then((result) =>
+          result && result !== "unavailable" && result instanceof Blob
+            ? { blob: result }
+            : result,
+        )
+        .catch(() => null)
+        .finally(() => {
+          inFlight -= 1;
+          pumpFetches();
+        });
+    }
+  };
+  const ensureFetches = (uptoIndex: number) => {
+    fetchLimit = Math.max(fetchLimit, Math.min(uptoIndex, chunks.length - 1));
+    pumpFetches();
+  };
+
+  // Pre-buffer phase: queue every chunk fetch (the scheduler caps
+  // concurrency at 3), measure real speed from the first download,
+  // then decide how much must be in memory before the first word
+  // plays. Queueing all fetches up front keeps the pipeline full —
+  // a fetch slot never sits idle while playback catches up.
+  ensureFetches(chunks.length - 1);
+  const first = await fetches[0];
+  if (!deps.isCurrent()) return true;
+  if (!first || first === "unavailable") return false;
+  // Instant speed fallback: measured download under ~8KB/s cannot
+  // sustain even 4KB/s MP3 with headroom — browser voice speaks the
+  // whole reply now, no pre-buffer wait, no stutter. A single-chunk
+  // reply is already downloaded, so it simply plays.
+  if (
+    chunks.length > 1 &&
+    first.downloadBytesPerSecond !== undefined &&
+    first.downloadBytesPerSecond < 8_000
+  ) {
+    return false;
+  }
+  const preBufferTarget = chunks.length <= 3 ? chunks.length : 3;
+  if (preBufferTarget > 1) {
+    await Promise.all(fetches.slice(1, preBufferTarget));
     if (!deps.isCurrent()) return true;
-    if (!audio || audio === "unavailable") {
+  }
+
+  // Decode-ahead: chunk i+1 decodes while chunk i plays, so joins
+  // are gapless (Web Audio scheduling in the real player).
+  const prepared: (Promise<unknown> | null)[] = chunks.map(() => null);
+  const ensurePrepared = (index: number) => {
+    if (index >= chunks.length || prepared[index] || !deps.prepareAudio) return;
+    prepared[index] = Promise.resolve(fetches[index])
+      .then((fetched) =>
+        fetched && fetched !== "unavailable"
+          ? deps.prepareAudio!(fetched.blob)
+          : null,
+      )
+      .catch(() => null);
+  };
+  ensurePrepared(0);
+
+  let started = false;
+  for (let i = 0; i < chunks.length; i++) {
+    ensureFetches(i + 2);
+    ensurePrepared(i + 1);
+    const fetched = await fetches[i];
+    if (!deps.isCurrent()) return true;
+    if (!fetched || fetched === "unavailable") {
       if (!started) return false;
       // Mid-reply failure (quota/network): the browser voice reads
       // the rest at once — Zaara never stops mid-sentence.
@@ -741,14 +1024,14 @@ export async function runServerSpeakQueue(
       if (!ok) deps.onEnd?.();
       return true;
     }
-    // Prefetch the next chunk while this one plays.
-    if (i + 1 < chunks.length) {
-      nextFetch = deps.fetchAudio(chunks[i + 1], deps.signal);
-    }
     if (!started) {
       started = true;
       deps.onStart?.();
     }
+    const audio = deps.prepareAudio
+      ? ((await prepared[i]) ?? fetched.blob)
+      : fetched.blob;
+    if (!deps.isCurrent()) return true;
     const result = await deps.playAudio(audio);
     if (!deps.isCurrent()) return true;
     if (result === "blocked") {
@@ -757,8 +1040,8 @@ export async function runServerSpeakQueue(
       deps.onEnd?.();
       return true;
     }
-    // "error" on one chunk: skip it and keep going — the next chunk
-    // is already prefetched, so the reply does not stall.
+    // "error" on one chunk: skip it and keep going — later chunks
+    // are already buffered/prefetching, so the reply does not stall.
   }
   deps.onEnd?.();
   return true;
@@ -809,8 +1092,9 @@ export function speak(
   const chunks = chunkForServerTts(text.replace(/\s+/g, " ").trim().slice(0, 3000));
   void runServerSpeakQueue(chunks, {
     fetchAudio: (chunkText, signal) => fetchServerAudio(chunkText, locale, signal),
-    playAudio: (blob) =>
-      playServerBlob(blob, rate, (stop) => {
+    prepareAudio: (blob) => prepareServerAudio(blob),
+    playAudio: (audio) =>
+      playPreparedServerAudio(audio as PreparedServerAudio, rate, (stop) => {
         stopCurrentAudio = stop;
       }),
     speakBrowser: (rest, done) => speakViaBrowser(rest, locale, rate, done, onStart),
@@ -941,10 +1225,13 @@ export class SentenceSpeaker {
   private uttering = false;
   private ended = false;
 
+  private startFired = false;
+
   constructor(
     private locale: Locale,
     private rate = 1,
     private onEnd?: () => void,
+    private onStart?: () => void,
   ) {
     liveSentenceSpeakers.add(this);
   }
@@ -996,10 +1283,18 @@ export class SentenceSpeaker {
 
   private pump(): void {
     if (this.cancelled || this.uttering) return;
-    const next = this.queue.shift();
+    let next = this.queue.shift();
     if (next === undefined) {
       if (this.finished) this.end();
       return;
+    }
+    // ROUND-2 FIX: merge already-queued sentences into ONE utterance
+    // (up to ~320 chars). Every utterance boundary is a potential
+    // audible gap — worst with a network system voice on slow 4G —
+    // so fewer, longer utterances speak smoother. Sentences still
+    // arriving later join the next utterance as before.
+    while (this.queue.length > 0 && next.length + 1 + this.queue[0].length <= 320) {
+      next = `${next} ${this.queue.shift()}`;
     }
     if (!speechSynthesisSupported()) {
       // No browser voice at all — drop the queue and end, so the call
@@ -1015,6 +1310,15 @@ export class SentenceSpeaker {
     utterance.rate = safeRate;
     utterance.pitch = 1.15;
     if (voice) utterance.voice = voice;
+    if (!this.startFired && this.onStart) {
+      // Real audio start — the call loop's echo guard counts from
+      // here, not from the first streamed delta.
+      utterance.onstart = () => {
+        if (this.startFired) return;
+        this.startFired = true;
+        this.onStart?.();
+      };
+    }
     this.uttering = true;
     utterance.onend = () => {
       this.uttering = false;

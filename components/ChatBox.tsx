@@ -27,7 +27,7 @@ import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAu
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
-import { CALL_SILENCE_MS, SentenceSpeaker, checkMicrophone, createSilenceTrigger, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, voiceMessage } from "@/lib/voice";
+import { CALL_SILENCE_MS, SentenceSpeaker, checkMicrophone, createSilenceTrigger, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
 import type { SilenceTrigger } from "@/lib/voice";
 import { hapticError, hapticSend, hapticSuccess } from "@/lib/haptics";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
@@ -2124,14 +2124,23 @@ export default function ChatBox() {
    */
   function ensureStreamSpeaker(): SentenceSpeaker {
     if (streamSpeakerRef.current) return streamSpeakerRef.current;
-    const speaker = new SentenceSpeaker(locale, profile?.voiceRate ?? 1, () => {
-      streamSpeakerRef.current = null;
-      setSpeaking(false);
-      if (!callActiveRef.current) return;
-      stopBargeWatch();
-      callPhaseRef.current = "listening";
-      beginListening();
-    });
+    const speaker = new SentenceSpeaker(
+      locale,
+      profile?.voiceRate ?? 1,
+      () => {
+        streamSpeakerRef.current = null;
+        setSpeaking(false);
+        if (!callActiveRef.current) return;
+        stopBargeWatch();
+        callPhaseRef.current = "listening";
+        beginListening();
+      },
+      () => {
+        // Echo guard counts from REAL audio start (round-2 fix —
+        // the first streamed delta can precede sound by seconds).
+        speakStartedAtRef.current = Date.now();
+      },
+    );
     streamSpeakerRef.current = speaker;
     return speaker;
   }
@@ -2181,17 +2190,27 @@ export default function ChatBox() {
           // Watch hiccup (no-speech while she talks is normal) — the
           // watch restarts itself as long as she is still speaking.
           if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
+          // ROUND-2 FIX: slower restart backoff. Recognition streams
+          // mic audio to Google's servers; on slow 4G an error/restart
+          // loop competes with the voice download for the same weak
+          // connection and makes the stutter worse.
           if (callRetryRef.current) clearTimeout(callRetryRef.current);
           callRetryRef.current = setTimeout(() => {
             if (callActiveRef.current && callPhaseRef.current === "speaking") beginBargeWatch();
-          }, 1200);
+          }, 2500);
         },
         onEnd: () => {
           if (bargeListenRef.current !== handle) return;
           // The browser ended the watch session (network blip, long
-          // turn) — restart it while she is still speaking.
+          // turn) — restart it while she is still speaking, after a
+          // short pause (round-2: instant restarts churn the weak
+          // connection; 700ms still catches a real "ruk" in time
+          // because call replies are short).
           if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
-          beginBargeWatch();
+          if (callRetryRef.current) clearTimeout(callRetryRef.current);
+          callRetryRef.current = setTimeout(() => {
+            if (callActiveRef.current && callPhaseRef.current === "speaking") beginBargeWatch();
+          }, 700);
         },
       },
       { continuous: true },
@@ -2400,6 +2419,9 @@ export default function ChatBox() {
     // of a send is the send button's tap retargeted onto the Call
     // button that mounted in the same slot, never a real call tap.
     if (Date.now() - lastSendAtRef.current < 800) return;
+    // Resume the Web Audio context inside this user gesture so
+    // gapless chunk playback is never autoplay-blocked (round-2).
+    unlockVoiceAudio();
     stopSpeaking();
     clearSpeakVisual();
     setNotice(null);

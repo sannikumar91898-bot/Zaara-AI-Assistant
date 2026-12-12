@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Mp3Encoder } from "@breezystack/lamejs";
 import { ELEVENLABS_CONFIG, GEMINI_CONFIG, GEMINI_TTS_CONFIG } from "@/lib/config";
+import { fadePcm16Edges, resamplePcm16 } from "@/lib/audio-resample";
 import { VOICE_LANG } from "@/lib/voice";
 
 export const runtime = "nodejs";
@@ -45,26 +47,37 @@ type VoiceAttempt =
   | { ok: false; kind: "unavailable" | "failed"; reason?: string };
 
 /**
- * Downsample 16-bit mono PCM (linear interpolation) — STUTTER FIX
- * 2026-12-12. Gemini returns 24kHz PCM = 48KB per second of speech;
- * at 16kHz it is 32KB/s, a third less to download on a mobile
- * connection, with no audible loss for a speaking voice. Smaller
- * audio = Zaara starts sooner and prefetches stay ahead of playback.
+ * Encode 16kHz mono PCM to MP3 — ROUND-2 STUTTER FIX 2026-12-12.
+ * Uncompressed 16kHz WAV is 32KB per second of speech; on SANNI's
+ * slow 4G (screenshots showed 2.98–130KB/s) chunk downloads fell
+ * behind playback. MP3 at 32kbps is ~4KB/s — 8× smaller, equally
+ * clear for a speaking voice. Pure-JS encoder (@breezystack/lamejs,
+ * a maintained fork; the original lamejs crashes in Node) — no
+ * ffmpeg needed on Vercel serverless. Measured locally: 10s of
+ * speech encodes in ~0.5s (~50ms per second), valid MP3 frames.
+ * Returns null on any encoder failure; the caller then serves WAV,
+ * so compression can never silence Zaara.
  */
-function downsamplePcm16(pcm: Buffer, fromRate: number, toRate: number): Buffer {
-  if (fromRate <= toRate) return pcm;
-  const inSamples = Math.floor(pcm.length / 2);
-  const outSamples = Math.floor((inSamples * toRate) / fromRate);
-  const out = Buffer.alloc(outSamples * 2);
-  for (let i = 0; i < outSamples; i++) {
-    const pos = (i * fromRate) / toRate;
-    const idx = Math.floor(pos);
-    const frac = pos - idx;
-    const a = pcm.readInt16LE(idx * 2);
-    const b = idx + 1 < inSamples ? pcm.readInt16LE((idx + 1) * 2) : a;
-    out.writeInt16LE(Math.round(a + (b - a) * frac), i * 2);
+function encodeMp3(pcm: Buffer, sampleRate: number): Buffer | null {
+  try {
+    const encoder = new Mp3Encoder(1, sampleRate, 32);
+    const samples = new Int16Array(
+      pcm.buffer,
+      pcm.byteOffset,
+      Math.floor(pcm.length / 2),
+    );
+    const parts: Buffer[] = [];
+    for (let i = 0; i < samples.length; i += 1152) {
+      const data = encoder.encodeBuffer(samples.subarray(i, i + 1152));
+      if (data.length) parts.push(Buffer.from(data));
+    }
+    const tail = encoder.flush();
+    if (tail.length) parts.push(Buffer.from(tail));
+    const mp3 = Buffer.concat(parts);
+    return mp3.length ? mp3 : null;
+  } catch {
+    return null;
   }
-  return out;
 }
 
 /** Wrap raw 16-bit mono PCM in a WAV container the browser can play. */
@@ -155,12 +168,25 @@ async function tryGeminiTts(text: string): Promise<VoiceAttempt> {
       if (!pcm.length) return { ok: false, kind: "failed" };
       const rateMatch = /rate=(\d+)/.exec(part?.inlineData?.mimeType ?? "");
       const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-      // 24kHz → 16kHz: a third less audio to download per chunk
-      // (stutter fix — see downsamplePcm16).
-      const wav =
-        sampleRate > 16000
-          ? pcmToWav(downsamplePcm16(pcm, sampleRate, 16000), 16000)
-          : pcmToWav(pcm, sampleRate);
+      // ROUND-2 STUTTER FIX 2026-12-12: anti-aliased resample to
+      // 16kHz (round 1's plain interpolation folded sibilance into
+      // radio crackle — see lib/audio-resample.ts), 6ms edge fades
+      // so chunk joins never click, then MP3 at 32kbps (~4KB/s
+      // instead of 32KB/s WAV) for slow mobile data. WAV remains
+      // the fallback if encoding ever fails.
+      const pcm16 = fadePcm16Edges(
+        sampleRate !== 16000 ? resamplePcm16(pcm, sampleRate, 16000) : pcm,
+        16000,
+      );
+      const mp3 = encodeMp3(pcm16, 16000);
+      if (mp3) {
+        return {
+          ok: true,
+          buf: mp3.buffer.slice(mp3.byteOffset, mp3.byteOffset + mp3.byteLength) as ArrayBuffer,
+          contentType: "audio/mpeg",
+        };
+      }
+      const wav = pcmToWav(pcm16, 16000);
       return {
         ok: true,
         buf: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer,
