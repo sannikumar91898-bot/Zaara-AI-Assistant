@@ -605,3 +605,10 @@ html[data-theme="dark"] .border-zaara-400 {
 .zaara-large-text textarea {
   font-size: 1.125rem !important;
 }
+
+/* PERF 2026-12-12 (INP): offscreen chat rows skip layout/paint until
+   scrolled near; intrinsic size keeps scrollbar honest. */
+.msg-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 140px;
+}

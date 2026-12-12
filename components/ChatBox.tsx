@@ -3,7 +3,8 @@
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import type { CSSProperties } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import VideoAvatar from "@/components/VideoAvatar";
@@ -14,7 +15,8 @@ import { sceneMood, type SceneMood } from "@/lib/mood";
 import { feedMoodSentiment, resetMoodGlow } from "@/lib/mood-glow";
 import { MoodHalo, moodGlowVars, useMoodGlow, useMoodGlowEnabled } from "@/components/MoodGlow";
 import Message from "@/components/Message";
-import ShareModal from "@/components/ShareModal";
+// PERF 2026-12-12: share sheet + voice diagnostics load only when opened.
+const ShareModal = dynamic(() => import("@/components/ShareModal"), { ssr: false });
 import ChatSidebar from "@/components/ChatSidebar";
 import MicButton from "@/components/MicButton";
 import Loading from "@/components/Loading";
@@ -83,7 +85,7 @@ import { CALL_SILENCE_MS, SentenceSpeaker, browserVoiceInfo, checkMicrophone, cr
 import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
 import { startGeminiLiveCall, type GeminiLiveCall } from "@/lib/gemini-live";
 import { liveCallEnabled } from "@/lib/gemini-live-core";
-import VoiceDiagnosticsPanel from "@/components/VoiceDiagnosticsPanel";
+const VoiceDiagnosticsPanel = dynamic(() => import("@/components/VoiceDiagnosticsPanel"), { ssr: false });
 import type { SilenceTrigger } from "@/lib/voice";
 import { hapticError, hapticSend, hapticSuccess } from "@/lib/haptics";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
@@ -209,7 +211,7 @@ function TopMenuLink({
  * preview yet), the card still shows the player + open button — the
  * player itself shows YouTube's own title/thumbnail.
  */
-function PagePreviewCard({
+const PagePreviewCard = memo(function PagePreviewCard({
   preview,
   url,
   locale,
@@ -378,10 +380,10 @@ function PagePreviewCard({
       </div>
     </div>
   );
-}
+});
 
 /** The preview card for one chat message: its open_page result, or a YouTube link inside its text. */
-function MessagePagePreview({
+const MessagePagePreview = memo(function MessagePagePreview({
   message,
   locale,
   allowFallback,
@@ -413,7 +415,7 @@ function MessagePagePreview({
   const ytUrl = urls.find((u) => extractYouTubeId(u) !== null);
   if (!ytUrl) return null;
   return <PagePreviewCard url={ytUrl} locale={locale} />;
-}
+});
 
 /**
  * Newest photo the user attached in this chat (data URL), if any.
@@ -556,6 +558,10 @@ export default function ChatBox() {
   const [shareOpen, setShareOpen] = useState(false);
   // Which assistant message is still streaming in (its live cursor).
   const [streamingId, setStreamingId] = useState<string | null>(null);
+  // PERF 2026-12-12: render only the latest slice of a long chat;
+  // older rows mount on demand ("Show earlier messages").
+  const [visibleCount, setVisibleCount] = useState(60);
+  useEffect(() => { setVisibleCount(60); }, [session?.id]);
   // Which picker is open inside the ⋮ menu: language or audience mode.
   const [menuSection, setMenuSection] = useState<"mode" | null>(null);
   // A Gmail send draft awaiting the user's explicit confirmation
@@ -703,7 +709,8 @@ export default function ChatBox() {
 
   /**
    * Flush the streaming buffer into the in-progress message. State
-   * updates are cheap; the localStorage persist is throttled (~500ms)
+   * updates are cheap; the localStorage persist is throttled (~2s,
+   * PERF 2026-12-12 — whole-session JSON.stringify blocked input)
    * plus a final write, so a long streamed reply doesn't hammer disk.
    * The thinking dots go away as soon as the first chunk lands.
    */
@@ -716,7 +723,7 @@ export default function ChatBox() {
           ...prev,
           messages: prev.messages.map((m) => (m.id === id ? { ...m, text } : m)),
         };
-        if (final || Date.now() - streamPersistedAtRef.current > 500) {
+        if (final || Date.now() - streamPersistedAtRef.current > 2000) {
           streamPersistedAtRef.current = Date.now();
           upsertSession(next);
         }
@@ -3620,13 +3627,24 @@ export default function ChatBox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [inCall, lastChatMessage?.id, lastChatMessage?.text]);
 
+  // PERF 2026-12-12: scene mood scans messages — memoise so typing
+  // (input state) never rescans the whole chat.
+  const scene = useMemo(
+    () => sceneMood(session?.messages ?? [], profile?.tone ?? "warm"),
+    [session?.messages, profile?.tone],
+  );
+  // fal hint photo presence: scan once per message change, not per keystroke.
+  const falPhotoPresent = useMemo(
+    () => Boolean(resolveFalPhoto(session?.messages ?? [], session?.id, "")),
+    [session?.messages, session?.id],
+  );
+
   if (!mounted || !session || !profile) return <Loading />;
 
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
   const kidsMode = normalizeAudienceMode(profile.audienceMode) === "kids";
   // The scene mood — her tone, or "angry" while her latest reply is
   // upset. Drives the background scene AND the avatar glow hue.
-  const scene = sceneMood(session.messages, profile.tone ?? "warm");
   // World scenes (SANNI 2026-12-12: all the world's colours, every
   // beloved scene — sunset, stars, roses, rain, mountains, sea).
   // She chooses by conversation cue > her mood > time of day; the
@@ -4230,11 +4248,20 @@ export default function ChatBox() {
           className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-6"
         >
           <AvatarStage state={avatarState} motionEnabled={profile.avatarMotion} assistantName={assistantName} kids={kidsMode} />
-          {session.messages.map((message: ChatMessage, i: number) => (
-            <div key={message.id} className="flex flex-col gap-2">
+          {session.messages.length > visibleCount && (
+            <button
+              type="button"
+              onClick={() => setVisibleCount((c) => c + 60)}
+              className="mx-auto flex min-h-[44px] items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
+            >
+              Show earlier messages ({session.messages.length - visibleCount} more)
+            </button>
+          )}
+          {session.messages.slice(-visibleCount).map((message: ChatMessage, i: number, arr: ChatMessage[]) => (
+            <div key={message.id} className="msg-row flex flex-col gap-2">
               <Message
                 message={message}
-                isLast={i === session.messages.length - 1}
+                isLast={i === arr.length - 1}
                 streaming={streamingId === message.id}
                 onRegenerate={regenerate}
                 onContinue={continueLastReply}
@@ -4443,9 +4470,7 @@ export default function ChatBox() {
           {/* fal.ai hint — when a photo is attached (this message or an
               earlier turn) AND the words ask to make something from it.
               Own photo only; fal.ai credits come from SANNI's own account. */}
-          {(pendingImage ||
-            resolveFalPhoto(session?.messages ?? [], session?.id, input)) &&
-            detectFalIntent(input) && (
+          {(pendingImage || falPhotoPresent) && detectFalIntent(input) && (
             <p className="mb-2 text-xs leading-relaxed text-[#b4b4b4]">
               Made only from your own photo — fal.ai credits come from your account.
             </p>
@@ -4625,12 +4650,14 @@ export default function ChatBox() {
           </form>
         </div>
       </div>
-      <ShareModal
-        open={shareOpen}
-        onClose={() => setShareOpen(false)}
-        transcript={transcriptText()}
-        hasMessages={session ? session.messages.length > 0 : false}
-      />
+      {shareOpen && (
+        <ShareModal
+          open={shareOpen}
+          onClose={() => setShareOpen(false)}
+          transcript={transcriptText()}
+          hasMessages={session ? session.messages.length > 0 : false}
+        />
+      )}
     </div>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 
+import { memo } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import { useLanguage } from "@/lib/i18n";
 import { assistantDisplayName } from "@/lib/persona";
@@ -21,7 +22,7 @@ import type { AvatarState } from "@/lib/types";
  * States reuse the avatar.* locale keys: "Zaara yahin hai",
  * "Zaara soch rahi hai", "Zaara bol rahi hai", "Zaara sun rahi hai".
  */
-export default function AvatarStage({
+function AvatarStage({
   state,
   motionEnabled = true,
   assistantName,
@@ -71,3 +72,6 @@ export default function AvatarStage({
     </div>
   );
 }
+
+// PERF 2026-12-12: header/avatar skip re-render on typing.
+export default memo(AvatarStage);

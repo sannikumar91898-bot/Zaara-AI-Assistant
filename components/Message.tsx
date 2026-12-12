@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLanguage } from "@/lib/i18n";
 import VoiceButton from "@/components/VoiceButton";
 import type { ChatMessage } from "@/lib/types";
@@ -204,13 +204,15 @@ function renderMessageText(text: string): ReactNode[] {
   return nodes;
 }
 
-export default function Message({ message, isLast = false, onRegenerate, onContinue, streaming = false }: MessageProps) {
+function Message({ message, isLast = false, onRegenerate, onContinue, streaming = false }: MessageProps) {
   const { locale, t } = useLanguage();
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(() => loadFeedback(message.id));
   const [moreOpen, setMoreOpen] = useState(false);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // PERF 2026-12-12: parse/highlight once per text, not per parent render.
+  const renderedText = useMemo(() => renderMessageText(message.text), [message.text]);
 
   useEffect(() => {
     return () => {
@@ -284,11 +286,12 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
         alt=""
         width={36}
         height={36}
+        sizes="36px"
         className="mt-0.5 h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-pink-400/70"
       />
       <div className="min-w-0 flex-1">
         <div className="text-[15px] leading-relaxed text-[#ececec]">
-          {renderMessageText(message.text)}
+          {renderedText}
           {streaming && (
             <span aria-hidden className="ml-0.5 inline-block h-4 w-[2px] animate-pulse bg-pink-400 align-middle" />
           )}
@@ -433,3 +436,8 @@ export default function Message({ message, isLast = false, onRegenerate, onConti
     </div>
   );
 }
+
+// PERF 2026-12-12: typing/streaming re-renders ChatBox often; a message
+// row whose props are unchanged must not re-render (INP evidence:
+// dozens of 50-120ms row renders per interaction).
+export default memo(Message);
