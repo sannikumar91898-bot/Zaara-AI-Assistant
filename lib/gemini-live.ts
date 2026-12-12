@@ -13,10 +13,12 @@
  * Persona: the same systemPromptFor() the chat uses, callMode on,
  * plus spoken-call rules (lib/gemini-live-core).
  *
- * Camera: OFF in Live v1 by design. Live accepts image frames, but
- * every frame competes with audio on a 3–130KB/s link and audio
- * smoothness wins over everything. The call UI says so honestly
- * when the camera button is tapped in a Live call.
+ * Camera: LIVE VISION 2026-12-12 — when the user taps the camera
+ * on, small JPEG frames ride the session (realtimeInput.video)
+ * behind the bandwidth plan in lib/vision-frame.ts: audio always
+ * wins, frames skip on slow links / while she speaks / socket
+ * backlog. Frames are ephemeral — captured, sent, dropped, never
+ * stored. No self-view anywhere; green dot on the toggle only.
  *
  * Failure contract: start() resolves only after setupComplete.
  * Any failure before that (no key, quota, socket error, mic
@@ -29,9 +31,11 @@
 import {
   base64ToBytes,
   buildLiveAudioFrame,
+  buildLiveCameraStateTurn,
   buildLiveGreetingTurn,
   buildLiveSetup,
   buildLiveSystemInstruction,
+  buildLiveVideoFrame,
   buildLiveWsUrl,
   bytesToBase64,
   downsampleTo16k,
@@ -143,6 +147,9 @@ export class GeminiLiveCall {
   private firstAudioLogged = false;
   private tokenInfo: LiveTokenResponse | null = null;
   private modelInUse = "";
+  /** Camera state as last told by the UI — re-notified after a
+   *  resumption reconnect so she never pretends either way. */
+  private cameraOn = false;
 
   constructor(opts: LiveCallOptions) {
     this.opts = opts;
@@ -150,6 +157,43 @@ export class GeminiLiveCall {
 
   get isConnected(): boolean {
     return this.connected && !this.closed;
+  }
+
+  /** True while her audio is playing — frames skip while she speaks. */
+  get isSpeaking(): boolean {
+    return this.speaking;
+  }
+
+  /** Bytes queued on the socket — frames never queue ahead of audio. */
+  get socketBufferedBytes(): number {
+    return this.ws?.bufferedAmount ?? 0;
+  }
+
+  /**
+   * Send one ephemeral camera frame into the session. The caller
+   * (ChatBox) owns capture + the bandwidth plan; this only puts
+   * the frame on the wire and drops it. Returns false when the
+   * session cannot take it right now — the caller logs the skip.
+   */
+  sendVideoFrame(jpegBase64: string): boolean {
+    if (this.closed || !this.connected || !this.cameraOn) return false;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+    this.ws.send(JSON.stringify(buildLiveVideoFrame(jpegBase64)));
+    return true;
+  }
+
+  /**
+   * Camera toggled in the UI: tell the model (hidden context note,
+   * no reply triggered) so she knows whether she can see the user
+   * and never pretends. Camera OFF also blocks sendVideoFrame at
+   * once, even if a capture was already in flight.
+   */
+  notifyCamera(on: boolean): void {
+    this.cameraOn = on;
+    voiceDiagLog(`live camera ${on ? "ON — frames may flow" : "OFF — frames stopped"}`);
+    if (this.closed || !this.connected) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify(buildLiveCameraStateTurn(on)));
   }
 
   async start(): Promise<void> {
@@ -277,6 +321,10 @@ export class GeminiLiveCall {
                 buildLiveGreetingTurn(firstNameOf(this.opts.name)),
               ),
             );
+          } else if (this.cameraOn) {
+            // Resumption reconnect with the camera still on: remind
+            // her she can see the user; frames resume via ChatBox.
+            ws.send(JSON.stringify(buildLiveCameraStateTurn(true)));
           }
           this.opts.callbacks.onListening();
           resolve();
@@ -526,6 +574,7 @@ export class GeminiLiveCall {
     if (this.closed) return;
     this.closed = true;
     this.connected = false;
+    this.cameraOn = false;
     voiceDiagLog("live call closed by user");
     this.stopPlayback();
     try { this.ws?.close(); } catch { /* already gone */ }

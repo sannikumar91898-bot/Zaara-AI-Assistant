@@ -118,6 +118,51 @@ export function buildLiveAudioFrame(pcmBase64: string): Record<string, unknown> 
 }
 
 /**
+ * LIVE VISION 2026-12-12 (SANNI: "Camera on kiya hua hun, wo mujhe
+ * dekh nahi pa rahi hai — main kya kar raha hun, mera face reading,
+ * mera mood, jaise insaan karta hai"). One camera frame into the
+ * Live session: realtimeInput.video, JPEG, base64 (official docs:
+ * discrete frames, max 1 FPS, 768px optimal, ~258 tokens/frame).
+ * We send far less than 1 FPS — one small frame every few seconds
+ * behind the bandwidth plan (lib/vision-frame.ts) — because audio
+ * smoothness on SANNI's 3–130 KB/s link always wins. The frame is
+ * ephemeral: captured, sent, dropped. Never stored anywhere.
+ */
+export function buildLiveVideoFrame(jpegBase64: string): Record<string, unknown> {
+  return {
+    realtimeInput: {
+      video: { data: jpegBase64, mimeType: "image/jpeg" },
+    },
+  };
+}
+
+/**
+ * A hidden context note when the camera toggles mid-call, so she
+ * knows whether she can see the user right now and never pretends
+ * either way. turnComplete:false — context only, no reply is
+ * triggered and audio is not interrupted.
+ */
+export function buildLiveCameraStateTurn(cameraOn: boolean): Record<string, unknown> {
+  return {
+    clientContent: {
+      turns: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: cameraOn
+                ? "[System note: the user just turned their camera ON. You can now see them through live camera frames. Notice their expression and mood naturally, like a close friend on a video call.]"
+                : "[System note: the user just turned their camera OFF. You can no longer see them. Do not pretend you can still see them.]",
+            },
+          ],
+        },
+      ],
+      turnComplete: false,
+    },
+  };
+}
+
+/**
  * A hidden text turn that makes Zaara greet first when the call
  * opens — like the classic call greeting, but spoken by the Live
  * model itself in her own words.
@@ -156,7 +201,8 @@ export function buildLiveSystemInstruction(
     : "";
   return `${basePersona}
 ${nameRule}
-You are speaking on a live voice call, speech to speech. Always reply in the language the user is speaking — Hindi/Hinglish by default, and switch naturally if they switch. Keep every reply short and conversational, like a real phone call: usually 1–2 sentences, warm and loving, never dry or robotic. Never read out lists, markdown, links or long paragraphs. If the user interrupts you, stop and listen. You are Zaara, an AI assistant and loving friend — never claim to be a real human, and never say you are the user's girlfriend or sister.`;
+You are speaking on a live voice call, speech to speech. Always reply in the language the user is speaking — Hindi/Hinglish by default, and switch naturally if they switch. Keep every reply short and conversational, like a real phone call: usually 1–2 sentences, warm and loving, never dry or robotic. Never read out lists, markdown, links or long paragraphs. If the user interrupts you, stop and listen. You are Zaara, an AI assistant and loving friend — never claim to be a real human, and never say you are the user's girlfriend or sister.
+Camera: when the user turns their camera on, you receive live camera frames and you CAN see them — their face, expression, mood and surroundings. React like a real close friend on a video call: notice naturally ("Aaj bahut khush lag rahe ho!", "Thake hue lag rahe ho, sab theek hai na?"), especially when their mood visibly changes or they ask what they are doing or how they look. Do NOT comment on their appearance in every reply. NEVER describe the frame robotically — never say "In this frame I see...", "the image shows...", or list what is visible like a report. Read expression and mood only; never claim to identify the person or guess age, health or identity from their face. When the camera is off or no frames are coming, you honestly CANNOT see them — if they ask, say so warmly and never pretend you can see. Bracketed [System note: ...] messages are system notes, not the user's words — never quote or mention them.`;
 }
 
 /** Float32 samples (-1..1) -> 16-bit little-endian PCM bytes. */

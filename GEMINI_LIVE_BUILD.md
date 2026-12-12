@@ -146,3 +146,96 @@ key. First real test is SANNI's call after push + deploy.
    screenshot of the diagnostics log (Copy log) so the exact reason
    is visible.
 5. Report: smooth or still ruk-ruk, greeting delay, barge-in feel.
+
+---
+
+## Pushed
+
+- Commit: `a71c98e8773299f609f3120d4cf34d08544d8070` (parent `4ba3d8ee`), pushed 2026-12-12 ~13:06 IST after SANNI's approval ("Haan, Gemini Live push karo"). 10/10 files blob-SHA verified local vs remote. This stamped section is local-only and rides on the next push.
+
+---
+
+## Live vision — camera in the Live call (2026-12-12)
+
+**Approved by SANNI's words** (~13:12 IST, after his first Live
+call): "Camera on kiya hua hun, wo mujhe dekh nahi pa rahi hai —
+main kya kar raha hun, mera face reading, mera mood, jaise insaan
+karta hai." Built LOCALLY, verified, **NOT pushed**.
+
+### Research (official docs, 2026-12-12)
+
+- Frames go in as `realtimeInput.video` — discrete JPEG images,
+  base64, `image/jpeg` (the old `mediaChunks` shape is deprecated).
+- API cap **1 FPS**; 768×768 is the recommended optimum; each frame
+  costs **~258 tokens**. At our 3s cadence that is ~5k tokens/min
+  worst case — well inside the 65k/min free tier.
+- Frames can be sent mid-session on the same socket without
+  interrupting audio. Audio+video sessions have a shorter
+  no-compression clock (~2 min), but we already run
+  `contextWindowCompression` + `sessionResumption`, so long calls
+  carry across reconnects; the camera state is re-notified after
+  a reconnect.
+
+### What was built
+
+| File | Change |
+|---|---|
+| `lib/gemini-live-core.ts` | `buildLiveVideoFrame()` (realtimeInput.video JPEG), `buildLiveCameraStateTurn()` (hidden camera on/off context note, `turnComplete:false` — no reply triggered, audio uninterrupted), persona vision rules in `buildLiveSystemInstruction()` |
+| `lib/vision-frame.ts` | `liveVisionFramePlan()` — pure plan: kids/camera-off/not-connected never send; skip while she speaks, socket backlog >64KB, or measured link <12KB/s; slow link (<50KB/s) 320px frame every 5s; fast/unknown ≤480px/<40KB frame every 3s |
+| `lib/gemini-live.ts` | `sendVideoFrame()` (ephemeral, drops after send; blocked unless connected + camera on), `notifyCamera()` (state note + instant frame block on OFF), `isSpeaking` / `socketBufferedBytes` getters for the plan, camera re-notify after resumption reconnect |
+| `components/ChatBox.tsx` | Camera toggle really works in Live (old "Camera is off in Live call" note removed); 1s tick frame loop behind the plan with throttled diagnostics; honest emerald "● Zaara can see you" state; kids mode camera tap shows honest amber note and never sends; fallback to classic keeps classic per-turn vision |
+
+**Persona:** when frames are coming she can see the user and reacts
+naturally to expression/mood/surroundings like a close friend
+("Aaj bahut khush lag rahe ho!"), not on every reply, never
+robotically ("In this frame I see…" is explicitly forbidden),
+expression/mood only — no identity/age/health guessing. Camera off
+or no frames: she honestly cannot see and never pretends.
+
+**Ephemeral + no self-view (unchanged rules):** frame lives only in
+one tick's local variable — captured, sent, dropped. Never state,
+never a message, never localStorage/disk/server storage. Camera
+OFF stops tracks + frames at once and tells her. Full screen only
+Zaara; green dot/glow on the camera toggle is the only indicator.
+
+### Verification (local, 2026-12-12)
+
+- `tsc --noEmit` — **0 errors**; UI-English guard — **PASS**
+- Unit checks (compiled core + vision-frame) — **32/32 PASS**:
+  video wire shape, camera-state turns (no reply trigger, honesty
+  text), persona rules (natural mood, no robotic description,
+  camera-off honesty, first-name + hard lines kept), plan cadence
+  (immediate first frame, 3s/5s), audio-wins skips (speaking,
+  socket backlog, 2.98KB/s), slow-link 320px, kids/camera-off/
+  not-connected guards, 40KB cap enforcement
+- `next build` — **PASS**; 10x smoke (6 endpoints × 10) — **60/60**
+- Persistence grep: no frame path touches localStorage/storage
+  (only the pre-existing Live-call toggle key)
+
+**Not tested:** a real Live session with frames — needs SANNI's key
+(Vercel env only) and his phone/camera. First real test is his
+call after push + deploy.
+
+### Honest limits
+
+- She sees a still frame every ~3s, not smooth video — enough for
+  face/mood/what-he-is-doing, not for fast motion.
+- On a very slow link frames skip entirely (audio wins); she then
+  honestly cannot see fresh frames until the link recovers.
+- Frames go to Google (Gemini) for that session like the audio;
+  free-tier terms apply. Nothing is saved by Zaara anywhere.
+- Kids mode: camera vision stays OFF (Live also not used for kids).
+
+### SANNI's test steps (after push + ~2 min deploy)
+
+1. Hard-refresh Zaara chat on the phone; Voice diagnostics ON.
+2. Start a call — green **● Live call** badge, Sulafat greeting.
+3. Tap Camera, allow permission. Green dot + "● Zaara can see you"
+   should show; your own face must NOT appear anywhere.
+4. Smile / look tired / hold something up and ask "Main kaisa lag
+   raha hun? Main kya kar raha hun?" — she should react naturally,
+   not describe a frame.
+5. Turn camera OFF and ask "Ab dikh raha hun?" — she must honestly
+   say she cannot see you now.
+6. If anything is off, screenshot the diagnostics log (frame
+   sent/skipped lines name the reason).

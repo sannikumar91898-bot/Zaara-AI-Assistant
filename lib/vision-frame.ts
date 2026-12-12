@@ -113,3 +113,69 @@ export function pickVisionFrame(
   }
   return null;
 }
+
+/**
+ * LIVE VISION 2026-12-12 — frame plan for the Gemini Live call.
+ * SANNI wants Zaara to SEE him on the Live call (face, mood, what
+ * he is doing, like a human), but audio smoothness is what the
+ * whole Live build exists for, so frames ride the round-4
+ * bandwidth plan and lose every fight with audio:
+ * - Kids mode / camera off / session not connected: never send.
+ * - She is speaking (audio streaming down) or the socket already
+ *   has audio queued (bufferedAmount high): skip — a 40KB frame
+ *   must never queue ahead of her voice on a 3–130 KB/s link.
+ * - Measured link under ~12KB/s: skip entirely (visionFramePlan).
+ * - Slow link (<50KB/s): one small 320px frame every 5s.
+ * - Fast/unknown link: normal ≤480px steps, one frame every 3s —
+ *   a human-like glance cadence, far under the API's 1 FPS cap
+ *   (~258 tokens/frame, so 3s cadence ≈ 5k tokens/min worst case,
+ *   well inside the 65k/min free tier).
+ * Pure function — unit-tested. The caller captures, sends and
+ * drops the frame; nothing here stores anything.
+ */
+export interface LiveVisionPlan {
+  send: boolean;
+  reason: string;
+  steps: ReadonlyArray<readonly [number, number]>;
+  intervalMs: number;
+}
+
+export const LIVE_VISION_INTERVAL_MS = 3000;
+export const LIVE_VISION_SLOW_INTERVAL_MS = 5000;
+/** Socket backlog above which a frame would delay queued audio. */
+export const LIVE_VISION_MAX_BUFFERED_BYTES = 64_000;
+
+export function liveVisionFramePlan(opts: {
+  cameraOn: boolean;
+  kidsMode: boolean;
+  connected: boolean;
+  measuredDownloadBytesPerSecond: number | null;
+  audioBusy: boolean;
+  socketBufferedBytes: number;
+  nowMs: number;
+  lastSentAtMs: number;
+}): LiveVisionPlan {
+  const no = (reason: string): LiveVisionPlan => ({
+    send: false,
+    reason,
+    steps: [],
+    intervalMs: LIVE_VISION_INTERVAL_MS,
+  });
+  if (opts.kidsMode) return no("kids-mode");
+  if (!opts.cameraOn) return no("camera-off");
+  if (!opts.connected) return no("not-connected");
+  if (opts.audioBusy) return no("audio-busy");
+  if (opts.socketBufferedBytes > LIVE_VISION_MAX_BUFFERED_BYTES) {
+    return no("socket-backlog");
+  }
+  const plan = visionFramePlan(opts.measuredDownloadBytesPerSecond, false);
+  if (plan.skip) return no(plan.reason);
+  const intervalMs =
+    plan.reason === "slow-link-small-frame"
+      ? LIVE_VISION_SLOW_INTERVAL_MS
+      : LIVE_VISION_INTERVAL_MS;
+  if (opts.lastSentAtMs > 0 && opts.nowMs - opts.lastSentAtMs < intervalMs) {
+    return { send: false, reason: "cadence", steps: plan.steps, intervalMs };
+  }
+  return { send: true, reason: plan.reason, steps: plan.steps, intervalMs };
+}

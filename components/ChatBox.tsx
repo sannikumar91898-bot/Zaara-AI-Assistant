@@ -42,7 +42,7 @@ import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/pers
 import { firstNameOf } from "@/lib/names";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
-import { pickVisionFrame, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
+import { liveVisionFramePlan, pickVisionFrame, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
 import { FAL_CONFIG } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
@@ -574,13 +574,20 @@ export default function ChatBox() {
   // call (the Stonic-style architecture) with automatic fallback to
   // the classic chunked-voice call. liveActive = Live session is
   // running; liveFallbackNote = honest on-screen note when Live
-  // could not start/drop and classic took over; liveCameraNote =
-  // camera frames are OFF in Live v1 (audio wins on slow links).
+  // could not start/drop and classic took over. LIVE VISION
+  // (2026-12-12, SANNI asked her to SEE him — face, mood, like a
+  // human): camera frames ride the Live session behind the
+  // bandwidth plan; cameraNote = honest amber note (kids mode).
   const liveCallRef = useRef<GeminiLiveCall | null>(null);
   const liveActiveRef = useRef(false);
   const [liveActive, setLiveActive] = useState(false);
   const [liveFallbackNote, setLiveFallbackNote] = useState(false);
-  const [liveCameraNote, setLiveCameraNote] = useState(false);
+  const [cameraNote, setCameraNote] = useState<string | null>(null);
+  const liveVisionLastSentRef = useRef(0);
+  const liveVisionSkipLogRef = useRef<{ reason: string; at: number }>({
+    reason: "",
+    at: 0,
+  });
   // Avatar full screen in a call — the avatar stays at the top, like a
   // video-call screen, and expands to fill the whole screen on tap.
   const [avatarFullscreen, setAvatarFullscreen] = useState(false);
@@ -2151,7 +2158,7 @@ export default function ChatBox() {
       liveActiveRef.current = false;
       setLiveActive(false);
       setLiveFallbackNote(false);
-      setLiveCameraNote(false);
+      setCameraNote(null);
       if (callRetryRef.current) {
         clearTimeout(callRetryRef.current);
         callRetryRef.current = null;
@@ -2524,26 +2531,99 @@ export default function ChatBox() {
 
   /** Camera button: front camera on/off. Turning it OFF stops the
       tracks at once, so frame sending stops immediately; denial
-      only shows a note. */
+      only shows a note. LIVE VISION 2026-12-12: in a Live call the
+      toggle now really works — frames ride the session behind the
+      bandwidth plan (effect below) and the model is told honestly
+      whether she can see the user. Kids mode: vision stays OFF. */
   const toggleCamera = useCallback(async () => {
-    // GEMINI LIVE v1: camera frames stay OFF so audio never
-    // competes with uploads on a slow link. Say so honestly
-    // instead of lighting a green dot that sees nothing.
-    if (liveActiveRef.current) {
-      setLiveCameraNote(true);
+    if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
+      setCameraNote("Camera vision is off in Kids mode.");
       return;
     }
+    setCameraNote(null);
     if (cameraStreamRef.current) {
       cameraStreamRef.current.getTracks().forEach((track) => track.stop());
       cameraStreamRef.current = null;
       lastVisionRef.current = null;
+      liveVisionLastSentRef.current = 0;
       setCameraStream(null);
       setCameraOn(false);
       setCameraDenied(false);
+      // Tell her at once she can no longer see — never pretend.
+      if (liveActiveRef.current) liveCallRef.current?.notifyCamera(false);
       return;
     }
     await startCamera();
-  }, [startCamera]);
+    if (cameraStreamRef.current && liveActiveRef.current) {
+      liveVisionLastSentRef.current = 0;
+      liveCallRef.current?.notifyCamera(true);
+    }
+  }, [profile?.audienceMode, startCamera]);
+
+  // LIVE VISION frame loop: while a Live call runs with the camera
+  // on, tick once a second and let the bandwidth plan decide —
+  // send one small ephemeral frame every ~3s (5s on slow links),
+  // skip while she speaks / socket backlog / link too slow. Audio
+  // always wins. The frame lives only in this tick's local
+  // variable: captured, sent, dropped — never state, never
+  // storage. Camera OFF / call end / fallback to classic clears
+  // the interval via the effect deps, so frames stop at once.
+  const liveVisionKids = normalizeAudienceMode(profile?.audienceMode) === "kids";
+  useEffect(() => {
+    if (!liveActive || !cameraOn || liveVisionKids) return;
+    const tick = () => {
+      const live = liveCallRef.current;
+      if (!live || !callActiveRef.current || !cameraStreamRef.current) return;
+      // Bandwidth: last measured TTS download if any, else the
+      // browser's connection estimate (downlink is Mbps).
+      let bps = lastMeasuredDownloadBytesPerSecond();
+      if (bps === null) {
+        const downlink = (
+          navigator as Navigator & { connection?: { downlink?: number } }
+        ).connection?.downlink;
+        if (typeof downlink === "number" && downlink > 0) {
+          bps = (downlink * 1_000_000) / 8;
+        }
+      }
+      const plan = liveVisionFramePlan({
+        cameraOn: true,
+        kidsMode: false,
+        connected: live.isConnected,
+        measuredDownloadBytesPerSecond: bps,
+        audioBusy: live.isSpeaking,
+        socketBufferedBytes: live.socketBufferedBytes,
+        nowMs: Date.now(),
+        lastSentAtMs: liveVisionLastSentRef.current,
+      });
+      if (!plan.send) {
+        // Log skips throttled: reason change or every 10s, so the
+        // 160-line diagnostics log is not flooded by 1s ticks.
+        const last = liveVisionSkipLogRef.current;
+        if (plan.reason !== "cadence" && (last.reason !== plan.reason || Date.now() - last.at > 10_000)) {
+          liveVisionSkipLogRef.current = { reason: plan.reason, at: Date.now() };
+          voiceDiagLog(`live vision frame skipped (${plan.reason}) — audio priority`);
+        }
+        return;
+      }
+      const frame = captureVisionFrame(plan.steps);
+      if (!frame) {
+        voiceDiagLog("live vision frame skipped (capture-failed)");
+        return;
+      }
+      const base64 = frame.slice(frame.indexOf(",") + 1);
+      if (live.sendVideoFrame(base64)) {
+        liveVisionLastSentRef.current = Date.now();
+        voiceDiagLog(
+          `live vision frame sent ${Math.round(visionFrameByteSize(frame) / 1024)}KB plan=${plan.reason} every=${plan.intervalMs / 1000}s`,
+        );
+      } else {
+        voiceDiagLog("live vision frame skipped (session-not-ready)");
+      }
+    };
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [liveActive, cameraOn, liveVisionKids, captureVisionFrame]);
 
   const startCall = useCallback(async () => {
     if (inCall) return;
@@ -2569,7 +2649,7 @@ export default function ChatBox() {
     callActiveRef.current = true;
     callArmedRef.current = false;
     setLiveFallbackNote(false);
-    setLiveCameraNote(false);
+    setCameraNote(null);
     setCallCaption("");
     // GEMINI LIVE CALL MODE 2026-12-12: try the speech-to-speech
     // Live session first (Settings toggle, default ON; kids mode
@@ -3211,9 +3291,14 @@ export default function ChatBox() {
                 Live call unavailable right now — using standard voice.
               </p>
             )}
-            {liveCameraNote && liveActive && (
+            {cameraNote && (
               <p className="mt-2 max-w-md text-center text-xs text-amber-300" aria-live="polite">
-                Camera is off in Live call so the voice stays smooth.
+                {cameraNote}
+              </p>
+            )}
+            {liveActive && cameraOn && (
+              <p className="mt-2 max-w-md text-center text-xs text-emerald-300" aria-live="polite">
+                ● Zaara can see you
               </p>
             )}
             {/* Live subtitle — what Zaara just said, styled like real
