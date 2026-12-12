@@ -1,10 +1,13 @@
 /**
- * Voice — ElevenLabs first (Rachel for English, Meher for Hindi),
- * browser voice as fallback:
- * SpeechRecognition to listen, Rachel's audio (via /api/voice) to speak
- * when the server key ELEVENLABS_API_KEY is set, otherwise the browser's
- * free speechSynthesis. No voice is ever cloned — Rachel is ElevenLabs'
- * public library voice, and the browser fallback uses system voices only.
+ * Voice — Gemini TTS first (Sulafat, warm female prebuilt voice;
+ * SANNI's pick 2026-12-12 after ElevenLabs' free quota ran out),
+ * ElevenLabs (Meher/Rachel) as server fallback, browser voice as
+ * last resort:
+ * SpeechRecognition to listen, server audio (via /api/voice) to speak
+ * when a server key is set, otherwise the browser's free
+ * speechSynthesis. No voice is ever cloned — Sulafat, Meher and
+ * Rachel are stock library voices, and the browser fallback uses
+ * system voices only.
  *
  * Friendly error messages live here as Hindi/English pairs, keyed by
  * locale — the locale JSON files belong to another worker's area.
@@ -461,15 +464,15 @@ const FEMALE_VOICE_HINT =
 export const ZAARA_VOICE_RATE = 0.95;
 
 /**
- * Display name of the ElevenLabs voice that will actually speak a
- * reply in this language — voice domain, not UI chrome (the row shows
- * the voice that speaks, so the name follows the reply language).
- * Meher for Hindi (replaced Samisha 2026-12-08), Rachel otherwise —
- * same choice as /api/voice. Settings used to show the stale
- * "Samisha" name; that was wrong.
+ * Display name of the voice that will actually speak a reply —
+ * voice domain, not UI chrome. Since 2026-12-12 that is Gemini's
+ * Sulafat (warm female prebuilt voice) in every language, with
+ * ElevenLabs (Meher/Rachel) only as the server fallback — same
+ * order as /api/voice. The locale parameter stays so Settings does
+ * not change shape if per-language voices ever return.
  */
-export function elevenVoiceName(locale: Locale): string {
-  return locale === "hi" ? "ElevenLabs (Meher)" : "ElevenLabs (Rachel)";
+export function zaaraVoiceName(_locale: Locale): string {
+  return "Gemini (Sulafat)";
 }
 
 /** Pick the best available system voice for the language (no downloads). */
@@ -506,46 +509,46 @@ export function warmUpVoices(): void {
 }
 
 export function isSpeaking(): boolean {
-  if (elevenAudio && !elevenAudio.paused && !elevenAudio.ended) return true;
+  if (serverAudio && !serverAudio.paused && !serverAudio.ended) return true;
   return speechSynthesisSupported() && window.speechSynthesis.speaking;
 }
 
-/** Rachel (ElevenLabs) audio — at most one plays at a time. */
-let elevenAudio: HTMLAudioElement | null = null;
-/** onEnd waiting on the Rachel audio, if one is playing. */
-let elevenOnEnd: (() => void) | null = null;
+/** Server voice audio (Gemini/ElevenLabs) — at most one plays at a time. */
+let serverAudio: HTMLAudioElement | null = null;
+/** onEnd waiting on the server audio, if one is playing. */
+let serverOnEnd: (() => void) | null = null;
 /** null = unknown yet, true = the voice route answered, false = no key (503). */
-let elevenKnown: boolean | null = null;
+let serverVoiceKnown: boolean | null = null;
 /** Generation counter — a new speak() or stopSpeaking() invalidates any
- *  in-flight Rachel fetch, so a stopped reply never starts playing. */
+ *  in-flight server-voice fetch, so a stopped reply never starts playing. */
 let speakGen = 0;
 
-function stopElevenAudio(): void {
-  if (elevenAudio) {
-    elevenAudio.pause();
-    elevenAudio.src = "";
-    elevenAudio = null;
+function stopServerAudio(): void {
+  if (serverAudio) {
+    serverAudio.pause();
+    serverAudio.src = "";
+    serverAudio = null;
   }
   // Mirror browser speech: stopping still resolves the pending onEnd once.
-  const cb = elevenOnEnd;
-  elevenOnEnd = null;
+  const cb = serverOnEnd;
+  serverOnEnd = null;
   cb?.();
 }
 
 /**
- * Try Rachel (ElevenLabs) for this reply. Returns true when the attempt is
+ * Try the server voice (Gemini Sulafat first, ElevenLabs fallback) for this reply. Returns true when the attempt is
  * resolved without a fallback (audio playing, or played-and-ended, or
  * failed after onEnd fired); false means "fall back to the browser voice"
  * (nothing played and onEnd has NOT fired). onEnd fires exactly once.
  */
-async function speakViaElevenLabs(
+async function speakViaServer(
   text: string,
   locale: Locale,
   rate: number,
   gen: number,
   onEnd?: () => void,
 ): Promise<boolean> {
-  if (elevenKnown === false) return false;
+  if (serverVoiceKnown === false) return false;
   const cleaned = text.replace(/\s+/g, " ").trim();
   if (!cleaned) return false;
   let res: Response;
@@ -562,11 +565,11 @@ async function speakViaElevenLabs(
   if (res.status === 503) {
     // No key on the server — remember it for this page load, so every
     // reply does not waste a round trip. (A redeploy + reload retries.)
-    elevenKnown = false;
+    serverVoiceKnown = false;
     return false;
   }
   if (!res.ok) return false;
-  elevenKnown = true;
+  serverVoiceKnown = true;
   let blob: Blob;
   try {
     blob = await res.blob();
@@ -577,15 +580,15 @@ async function speakViaElevenLabs(
   const audio = new Audio(URL.createObjectURL(blob));
   // The Settings speed slider still controls the pace, as with the browser voice.
   audio.playbackRate = clamp(rate * ZAARA_VOICE_RATE, 0.5, 1.5);
-  elevenAudio = audio;
-  elevenOnEnd = onEnd ?? null;
+  serverAudio = audio;
+  serverOnEnd = onEnd ?? null;
   let done = false;
   const finishOnce = () => {
     if (done) return;
     done = true;
     URL.revokeObjectURL(audio.src);
-    if (elevenAudio === audio) elevenAudio = null;
-    if (elevenOnEnd === onEnd) elevenOnEnd = null;
+    if (serverAudio === audio) serverAudio = null;
+    if (serverOnEnd === onEnd) serverOnEnd = null;
     onEnd?.();
   };
   audio.onended = finishOnce;
@@ -603,7 +606,7 @@ async function speakViaElevenLabs(
 
 /**
  * Speak only the given reply text, in the user's language.
- * Rachel (ElevenLabs) is tried first; any failure falls back to the
+ * The server voice is tried first; any failure falls back to the
  * browser voice, and if neither can speak, onEnd still fires once so the
  * call loop never stalls in the "speaking" phase. Returns true when some
  * voice path may speak, false only when nothing can. A new speak() (or
@@ -613,19 +616,19 @@ export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void
   if (!text.trim()) return false;
   speakGen += 1;
   const gen = speakGen;
-  stopElevenAudio();
-  void speakViaElevenLabs(text, locale, rate, gen, onEnd).then((handled) => {
+  stopServerAudio();
+  void speakViaServer(text, locale, rate, gen, onEnd).then((handled) => {
     if (gen !== speakGen) return;
     if (handled) return;
     const ok = speakViaBrowser(text, locale, rate, onEnd);
     if (!ok) onEnd?.();
   });
-  return speechSynthesisSupported() || elevenKnown !== false;
+  return speechSynthesisSupported() || serverVoiceKnown !== false;
 }
 
 export function stopSpeaking(): void {
   speakGen += 1;
-  stopElevenAudio();
+  stopServerAudio();
   // A streaming sentence speaker is voice too — stopping cancels it
   // (no onEnd: a stopped reply never resumes listening by itself,
   // the caller decides what happens next).
@@ -704,12 +707,12 @@ function speakViaBrowser(text: string, locale: Locale, rate = 1, onEnd?: () => v
  * called AND every queued sentence has been spoken. cancel() stops
  * everything at once and never fires onEnd.
  *
- * Why browser TTS only, not ElevenLabs: a per-sentence ElevenLabs
+ * Why browser TTS only, not server TTS: a per-sentence server
  * call costs one network round trip per sentence (~0.5–2s each) and
  * free-quota characters per sentence — that IS the delay SANNI
  * reported. Browser speechSynthesis starts in ~50–200ms with no
  * network, so the first sentence speaks almost the instant it
- * arrives. Full (non-streamed) replies still try ElevenLabs first
+ * arrives. Full (non-streamed) replies still try the server voice first
  * via speak(). A live speaker registers itself so stopSpeaking()
  * cancels it like any other voice.
  */

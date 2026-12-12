@@ -9,7 +9,7 @@ import { clearGmailConnection, GMAIL_SCOPES, hasGoogleScope, loadGmailConnection
 import { loadGithubConnection } from "@/lib/github";
 import { loadWebhooks } from "@/lib/webhooks";
 import { translate, useLanguage } from "@/lib/i18n";
-import { elevenVoiceName } from "@/lib/voice";
+import { zaaraVoiceName } from "@/lib/voice";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
@@ -267,10 +267,10 @@ export default function SettingsPage() {
   const theme = profile.theme ?? "system";
   const modes: ThemeMode[] = ["light", "dark", "system"];
   const searching = query.trim() !== "";
-  // Voice row shows the ElevenLabs voice that will actually speak
-  // the reply (Meher for Hindi, Rachel otherwise) — the name comes
+  // Voice row shows the voice that will actually speak
+  // the reply (Gemini Sulafat since 2026-12-12) — the name comes
   // from lib/voice, not from a locale branch in this UI file.
-  const voiceName = elevenVoiceName(locale);
+  const voiceName = zaaraVoiceName(locale);
   const toggleExpanded = (key: Exclude<ExpandedSection, null>) =>
     setExpanded((v) => (v === key ? null : key));
 
@@ -422,7 +422,7 @@ export default function SettingsPage() {
                 </div>
               )}
             </div>
-            <div data-search="voice elevenlabs rachel samisha speak speed" id="voice" className="scroll-mt-20">
+            <div data-search="voice gemini sulafat elevenlabs speak speed" id="voice" className="scroll-mt-20">
               <button
                 type="button"
                 onClick={() => toggleExpanded("voice")}

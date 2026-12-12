@@ -57,6 +57,25 @@ export const GEMINI_CONFIG = {
 } as const;
 
 /**
+ * Gemini text-to-speech — Zaara's voice since 2026-12-12 (SANNI's
+ * decision on a voice call: "Zaara direct Gemini ka hi voice le lete
+ * hain"). Same GEMINI_API_KEY as chat/vision (already in Vercel, set
+ * by SANNI himself from Google AI Studio) — no new setup. Free on
+ * the Gemini free tier, Hindi supported. Voice: Sulafat, Google's
+ * warm female prebuilt voice — SANNI picked a soft female voice and
+ * Sulafat matches Zaara's warm persona. No voice cloning: Sulafat is
+ * a stock prebuilt voice, never a copy of a real person.
+ * The fallback model is tried once if the primary model name is not
+ * found (404), so a model rename at Google does not silence Zaara.
+ */
+export const GEMINI_TTS_CONFIG = {
+  model: process.env.GEMINI_TTS_MODEL ?? "gemini-3.8-flash-lite-tts",
+  fallbackModel: "gemini-2.5-flash-preview-tts",
+  voiceName: "Sulafat",
+  timeoutMs: 25_000,
+} as const;
+
+/**
  * OpenRouter provider — SANNI's key, 2026-12-08. OpenAI-compatible chat
  * completions, so it shares Groq's call shape. Default model is a free
  * one (Llama 3.3 70B Instruct, `:free`); SANNI can pick another model by
