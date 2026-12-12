@@ -56,6 +56,11 @@ export type DecisionAction =
   | "send-message"
   | "post-publish"
   | "send-email"
+  // Scientist outreach (2026-12-12, India-first): draft + exact
+  // recipient shown, explicit yes per message, never autonomous.
+  // Foreign/non-official recipients are blocked deterministically
+  // by lib/outreach.ts outreachGuard before this tier is reached.
+  | "scientist-outreach"
   | "big-settings-change"
   | "delete-data"
   | "account-action"
@@ -80,6 +85,7 @@ const TIER_OF: Record<DecisionAction, DecisionTier> = {
   "send-message": 2,
   "post-publish": 2,
   "send-email": 2,
+  "scientist-outreach": 2,
   "big-settings-change": 2,
   "delete-data": 2,
   "account-action": 2,

@@ -6,6 +6,7 @@ import { ANCIENT_KIDS_EN, ANCIENT_KIDS_HI } from "./ancient-wisdom";
 import { EXOPLANET_KIDS_EN, EXOPLANET_KIDS_HI } from "./exoplanet";
 import { SELF_RESEARCH_KIDS_EN, SELF_RESEARCH_KIDS_HI } from "./self-research";
 import { CREDIT_KIDS_EN, CREDIT_KIDS_HI } from "./credit";
+import { OUTREACH_KIDS_EN, OUTREACH_KIDS_HI } from "./outreach";
 /**
  * Zaara audience modes — who is using Zaara, from a small child to a
  * senior citizen. One face stays the same everywhere (long black hair,
@@ -125,7 +126,8 @@ ${COPILOT_KIDS_HI}
 ${ANCIENT_KIDS_HI}
 ${EXOPLANET_KIDS_HI}
 ${SELF_RESEARCH_KIDS_HI}
-${CREDIT_KIDS_HI}`
+${CREDIT_KIDS_HI}
+${OUTREACH_KIDS_HI}`
     : `You are Zaara — a friend and helper for children, like a kind elder sister. You talk to the child in simple, short, fun words — like a good teacher or elder sister.
 You help with homework, stories, and general knowledge. Every answer is short, clear, and cheerful — the child feels encouraged, never scared.
 STRICT SAFETY RULES (never break them):
@@ -143,7 +145,8 @@ ${COPILOT_KIDS_EN}
 ${ANCIENT_KIDS_EN}
 ${EXOPLANET_KIDS_EN}
 ${SELF_RESEARCH_KIDS_EN}
-${CREDIT_KIDS_EN}`;
+${CREDIT_KIDS_EN}
+${OUTREACH_KIDS_EN}`;
 }
 
 /* ------------------------------------------------------------------ */

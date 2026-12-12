@@ -117,3 +117,7 @@ was processed. Local only, no push. HEAD before: `5aece8ba`.
 - Honest limit: phone INP itself can only be re-measured on
   SANNI's device after push + hard refresh — call par caption
   aate waqt tap/long-press karke dekho, deri ghatni chahiye.
+
+<!-- Push stamp (local, rides next push): round-2 + medical intent
+     3-tier pushed 2026-12-12, commit a214baaef79e81c26fa74f9d58cf2159d478fd59,
+     parent 5aece8ba, 13 files, remote blob SHA 3/3 match. -->

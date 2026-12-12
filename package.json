@@ -42,7 +42,8 @@
     "check:exoplanet": "node scripts/check-exoplanet.mjs",
     "check:self-research": "node scripts/check-self-research.mjs",
     "check:credit": "node scripts/check-credit.mjs",
-    "check:perf": "node scripts/check-perf.mjs"
+    "check:perf": "node scripts/check-perf.mjs",
+    "check:outreach": "node scripts/check-outreach.mjs"
   },
   "version": "1.0.0"
 }
