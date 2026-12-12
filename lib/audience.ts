@@ -9,6 +9,7 @@ import { CREDIT_KIDS_EN, CREDIT_KIDS_HI } from "./credit";
 import { OUTREACH_KIDS_EN, OUTREACH_KIDS_HI } from "./outreach";
 import { PRACTICE_KIDS_EN, PRACTICE_KIDS_HI } from "./virtual-practice";
 import { LANGUAGE_KIDS_EN, LANGUAGE_KIDS_HI } from "./conlang";
+import { DECISION_KIDS_EN, DECISION_KIDS_HI } from "./decision-engine";
 /**
  * Zaara audience modes — who is using Zaara, from a small child to a
  * senior citizen. One face stays the same everywhere (long black hair,
@@ -131,7 +132,8 @@ ${SELF_RESEARCH_KIDS_HI}
 ${CREDIT_KIDS_HI}
 ${OUTREACH_KIDS_HI}
 ${PRACTICE_KIDS_HI}
-${LANGUAGE_KIDS_HI}`
+${LANGUAGE_KIDS_HI}
+${DECISION_KIDS_HI}`
     : `You are Zaara — a friend and helper for children, like a kind elder sister. You talk to the child in simple, short, fun words — like a good teacher or elder sister.
 You help with homework, stories, and general knowledge. Every answer is short, clear, and cheerful — the child feels encouraged, never scared.
 STRICT SAFETY RULES (never break them):
@@ -152,7 +154,8 @@ ${SELF_RESEARCH_KIDS_EN}
 ${CREDIT_KIDS_EN}
 ${OUTREACH_KIDS_EN}
 ${PRACTICE_KIDS_EN}
-${LANGUAGE_KIDS_EN}`;
+${LANGUAGE_KIDS_EN}
+${DECISION_KIDS_EN}`;
 }
 
 /* ------------------------------------------------------------------ */

@@ -112,3 +112,6 @@ GPU budget beyond free Vercel. Blueprint only until SANNI decides.
 4. Kutta/billi ki photo bhejo: "ye kaisa feel kar raha hai?" —
    bhaav + confidence % + uncertainty.
 5. "pattern check karo: 2 3 5 7 11" — prime ginati + anumaan label.
+
+## Push stamp
+Pushed 2026-12-12, commit 401b534bb622cfef6b634be8944bf110d3f5ce4c (parent 884e7305). This stamp is local-only and rides the next push.
