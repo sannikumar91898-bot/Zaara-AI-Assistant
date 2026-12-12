@@ -49,6 +49,7 @@ import {
   heavyDoseRefusalReply,
 } from "@/lib/ancient-wisdom";
 import { isWeaponDesignRequest, weaponRefusalReply } from "@/lib/simulation";
+import { conlangModeInstruction } from "@/lib/conlang";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
 import { detectFalIntent } from "@/lib/fal-intent";
@@ -176,6 +177,10 @@ interface ChatRequestBody {
    * findings) — shown in the Morning Digest only when they exist.
    */
   researchUpdates?: string[];
+  /** Zaara-bhasha fun mode ON on this device (meaning always shown). */
+  conlangMode?: boolean;
+  /** Learned Zaara-bhasha words from this device's dictionary. */
+  conlangDictionary?: { word: string; meaning: string }[];
 }
 
 function offlineReply(locale: Locale): string {
@@ -1897,11 +1902,25 @@ export async function POST(req: NextRequest) {
         .join("\n")
     : "";
   const visualInstruction = visualExpertInstruction(visualClassification);
+  // Zaara-bhasha fun mode — only when the device says it is ON,
+  // and NEVER for safety/medical/red-flag/outreach turns: those
+  // always stay in the user's plain language (112 readable).
+  const conlangBlocked =
+    !lastUser ||
+    detectEmergency(lastUser.content).emergency ||
+    isPrescriptionRequest(lastUser.content) ||
+    detectMedicalIntent(lastUser.content).kind !== "none" ||
+    /\b(scientist|icmr|aiims|tata memorial|csir|drdo|outreach|email bhejo|proposal bhejo)\b/i.test(lastUser.content);
+  const conlangBlock =
+    body.conlangMode && !conlangBlocked
+      ? `\n\n${conlangModeInstruction((body.conlangDictionary ?? []).slice(0, 60))}`
+      : "";
   const systemForChat =
     (detected.code === "en" || detected.code === "hi"
       ? systemWithPersona
       : `${systemWithPersona}\n${languageInstruction(detected)}`) +
     researchBlock +
+    conlangBlock +
     (visualInstruction ? `\n\n${visualInstruction}` : "");
 
   // 0a) Deep Research (Step 2) — multi-hop research with real

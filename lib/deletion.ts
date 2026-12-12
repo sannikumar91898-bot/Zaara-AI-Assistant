@@ -44,6 +44,7 @@ import {
 import { STORAGE_KEYS } from "./config";
 import { clearHealthRecords, clearTriageState, HEALTH_RECORDS_KEY, scrubHealthRecords, scrubTriageStates, TRIAGE_STATE_KEY } from "./medical";
 import { clearPracticeRecords, scrubPracticeRecords, VIRTUAL_PRACTICE_KEY } from "./virtual-practice";
+import { clearConlang, scrubConlangWords, CONLANG_DICT_KEY, CONLANG_MODE_KEY } from "./conlang";
 
 /** Storage keys that can hold user content (never tokens/settings). */
 const CONTENT_KEYS = [
@@ -60,6 +61,8 @@ const CONTENT_KEYS = [
   HEALTH_RECORDS_KEY,
   TRIAGE_STATE_KEY,
   VIRTUAL_PRACTICE_KEY,
+  CONLANG_DICT_KEY,
+  CONLANG_MODE_KEY,
 ];
 
 /**
@@ -144,6 +147,7 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubHealthRecords(needle);
     scrubTriageStates(needle);
     scrubPracticeRecords(needle);
+    scrubConlangWords(needle);
     scrubAutonomousLog(needle);
   }
   return {
@@ -184,6 +188,7 @@ export function deleteChatEverywhere(sessionId: string): DeletionReport {
     scrubResearchMemories(snippet.slice(0, 80));
     scrubResearchTopics(snippet.slice(0, 80));
     scrubPracticeRecords(snippet.slice(0, 80));
+    scrubConlangWords(snippet.slice(0, 80));
   }
   return {
     gone: !loadSessions().some((s) => s.id === sessionId),
@@ -210,6 +215,7 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearHealthRecords();
   clearTriageState();
   clearPracticeRecords();
+  clearConlang();
   saveSchedules([]);
   try {
     if (typeof window !== "undefined") {

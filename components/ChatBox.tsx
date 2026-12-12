@@ -56,6 +56,14 @@ import {
 } from "@/lib/self-research";
 import { deleteChatEverywhere } from "@/lib/deletion";
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
+import {
+  ancientLanguageReply,
+  bioacousticsReply,
+  conlangCommandReply,
+  detectConlangCommand,
+  isAncientLanguageQuestion,
+  isBioacousticsQuestion,
+} from "@/lib/conlang";
 import { decide, logDecision } from "@/lib/decision-engine";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
@@ -2551,6 +2559,40 @@ export default function ChatBox() {
         persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(round.summary)] });
         showSpeakingFor(round.summary);
         return;
+      }
+
+      // Zaara-bhasha + ancient-language honesty (2026-12-12) —
+      // typed chat only. "apni bhasha me bolo" / "alien language
+      // mode" toggles her fun invented language; every conlang
+      // reply carries its meaning below (Translate-for-Human).
+      // Encode/decode/dictionary are deterministic on this device.
+      // Safety/medical/outreach never ride the conlang — those
+      // commands simply do not match here, and the server drops
+      // conlang mode for such turns. Kids: same fun, meaning
+      // always shown, no new words saved for a child.
+      if (!callActiveRef.current) {
+        const conlangCmd = detectConlangCommand(text);
+        if (conlangCmd) {
+          const replyLocale = locale === "hi" ? "hi" : "en";
+          const reply = conlangCommandReply(conlangCmd, replyLocale, { kids: kidsTurn });
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+        if (isBioacousticsQuestion(text)) {
+          const replyLocale = locale === "hi" ? "hi" : "en";
+          const reply = bioacousticsReply(replyLocale);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+        if (isAncientLanguageQuestion(text)) {
+          const replyLocale = locale === "hi" ? "hi" : "en";
+          const reply = ancientLanguageReply(replyLocale);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
       }
 
       // Self-Research commands (2026-12-12) — typed chat only:

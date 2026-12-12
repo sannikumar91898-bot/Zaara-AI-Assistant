@@ -159,6 +159,11 @@ const ROMAN_WORD_LISTS: { code: string; name: string; words: string[] }[] = [
     words: ["jambo", "habari", "asante", "mimi", "wewe", "sana", "nzuri", "tafadhali", "ndiyo"],
   },
   {
+    code: "bho-roman",
+    name: "Bhojpuri (Roman letters)",
+    words: ["ka", "hal", "ba", "hau", "raua", "tohar", "hamar", "kaise", "bani", "kaha", "jata", "aail", "khaile", "bhaiya", "dhanyabad"],
+  },
+  {
     code: "ur-roman",
     name: "Urdu (Roman letters)",
     words: ["aap", "mujhe", "kya", "kaise", "shukriya", "meherbani", "aapka", "kahan", "kab", "kyun", "acha", "theek"],
@@ -216,7 +221,7 @@ export function detectChatLanguage(text: string): DetectedLanguage {
   }
 
   // 2) Roman script: common-word lists, needs 2 hits (or 1 in a short message).
-  const words = clean.toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean);
+  const words = clean.toLowerCase().replace(/[^\p{L}\s]/gu, " ").split(/\s+/).filter(Boolean);
   if (words.length > 0) {
     let bestList: (typeof ROMAN_WORD_LISTS)[number] | null = null;
     let bestHits = 0;
@@ -246,14 +251,19 @@ export function uiLocaleForLanguage(detected: DetectedLanguage): "hi" | "en" {
 
 /** One line appended to the system prompt so the model replies in the user's language. */
 export function languageInstruction(detected: DetectedLanguage): string {
-  if (detected.code === "en") {
+  if (detected.code === "en" && detected.confidence !== "low") {
     return "Reply in English, the language the user is writing in.";
   }
   return (
-    `Reply in the user's language: ${detected.name} (${detected.code}). ` +
-    `If the user wrote in Roman letters (Hinglish/Roman script), reply in the same Roman letters — ` +
-    `do not switch to Devanagari or to English. If the user wrote in Devanagari, reply in Devanagari. ` +
-    `Match their mix exactly. Never answer in a different language than the user used.`
+    `Reply in the user's exact language: ${detected.name} (${detected.code}), in the same script ` +
+    `and cultural tone — any world language (Spanish, French, Arabic, Japanese, Chinese, German, …) ` +
+    `and every Indian language. If the user wrote in Roman letters (Hinglish/Roman script), reply ` +
+    `in the same Roman letters — do not switch to Devanagari or to English. If the user wrote in ` +
+    `Devanagari, reply in Devanagari. Match their mix exactly. Never force Hindi or English on ` +
+    `someone writing in another language, and never answer in a different language than the user used.` +
+    (detected.confidence === "low"
+      ? " Detection is unsure here — mirror the language and script of the user's own words exactly."
+      : "")
   );
 }
 

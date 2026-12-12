@@ -108,3 +108,6 @@ Chat me bolo **"practice karo"** — score, galti, seekh aana
 chahiye, upar VIRTUAL PRACTICE label ke saath. Workers page par
 Virtual practice section me record aur Run practice round button
 dikhega.
+
+## Push stamp
+Pushed 2026-12-12, commit 884e730531f97d2079e7145f20f8ebb9ba8ad005 (parent 6b50afd4). This stamp is local-only and rides the next push.

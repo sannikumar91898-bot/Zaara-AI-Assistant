@@ -30,6 +30,7 @@ export type VisualKind =
   | "agriculture"
   | "machine-electrical"
   | "document"
+  | "animal-emotion"
   | "personal"
   | "general";
 
@@ -68,6 +69,9 @@ const VISUAL_PATTERNS: { kind: VisualKind; domain: DomainId; re: RegExp }[] = [
   },
 ];
 
+const ANIMAL_EMOTION_RE =
+  /\b(dog|puppy|cat|kitten|bird|parrot|cow|buffalo|goat|horse|cattle|pet|kutta|kutte|billi|panchhi|pakshi|tota|gaay|gay|bhains|bakri|ghoda|jaanvar|janvar)\b/;
+
 const PERSONAL_RE =
   /selfie|my photo|meri photo|mera photo|photo of me|person smiling|expression|mood|khush lag|happy|tired|sad|excited|calm|chehra|face/;
 
@@ -84,6 +88,13 @@ export function classifyVisualContent(
   if (!combined) return { kind: "general", domain: "daily-life", expert: false };
   for (const { kind, domain, re } of VISUAL_PATTERNS) {
     if (re.test(combined)) return { kind, domain, expert: true };
+  }
+  // Pet/Animal Emotion Translator MVP (2026-12-12): an animal in
+  // the photo/video (or the user asking about one) gets the
+  // emotion-reading instruction — feeling/need + confidence +
+  // uncertainty, Critic reality check, never full translation.
+  if (ANIMAL_EMOTION_RE.test(combined)) {
+    return { kind: "animal-emotion", domain: "daily-life", expert: true };
   }
   const routed = detectDomain(combined);
   if (routed.primary !== "daily-life" && routed.domains.length >= 1 && !PERSONAL_RE.test(combined)) {
@@ -107,7 +118,9 @@ export function visualExpertInstruction(
   const base =
     "Deep Visual Expert mode: the user shared visual content. Do a deep visual inspection of what was actually seen — visible text, numbers, colours, shapes and any abnormalities — and never guess a value, word or part you could not read; say honestly what was unclear. Map what you saw to book-level knowledge in its field, explain the meaning in simple language, and give clear next steps. Cite real sources only when research actually ran (PubMed for medical, arXiv/Semantic Scholar for science); otherwise label general knowledge as such and invent no citation.";
   const guardrail =
-    classification.kind === "medical-report"
+    classification.kind === "animal-emotion"
+      ? " Bio-Emotion Assistant (Pet/Animal Emotion Translator): the user shared a pet/animal photo or video (dog/bird/cattle/pet). Read body language — kaan (ears), aankhein (eyes), poonch (tail), posture, munh, harkat — and sound pattern where the path provides it, then explain the basic feeling in easy, loving Hinglish or the user's own language (Hindi/Hinglish/Bhojpuri/English/any world language): Khushi / Darr / Stress / Bhookh / Khel mood / Alertness (thakaan or dard ka sanket if cues say so). Strict honesty: NEVER a 100% claim, never a human-like story about what the animal 'said' — basic feeling possibility only — never claim full animal-language translation. ALWAYS give a confidence score 0-100% (e.g. '85% sure: stress/anxious') AND the clue basis ('kaan peeche, poonch neeche — isliye'). If the photo is blurry or no clear clue is visible, say exactly in spirit: 'Pakka nahi keh sakti, ek saaf photo ya 5 second ki video bhejein' — never invent a cue. Critic reality check before answering: only cues truly seen, uncertainty plain. If the animal looks ill or in pain: no medicine, no diagnosis — seedha Vet (pashu doctor) ki salah do. Audio-only analysis is not available in this app today — if the user sent only sound, say so honestly and ask for a photo or 5-second video."
+      : classification.kind === "medical-report"
       ? " Medical guardrail: explain values simply, flag out-of-range values, possible meaning only — never a definitive diagnosis, never a prescription or dose; end with questions for the doctor, a Doctor Visit Card, and the medical disclaimer."
       : classification.kind === "machine-electrical"
         ? " Safety guardrail: electrical/machine safety warnings first (power off before touching, no wet hands, licensed electrician/engineer for repair); never approve wiring or a machine as safe."

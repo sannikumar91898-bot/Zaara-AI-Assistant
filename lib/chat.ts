@@ -10,6 +10,7 @@ import { looksLikeHindi, newId, titleFromText } from "@/lib/utils";
 import { greetingFor, isDetailedRequest } from "@/lib/persona";
 import { firstNameOf } from "@/lib/names";
 import { detectRememberCommand, rememberReply } from "@/lib/persona-files";
+import { isConlangModeOn, loadLearnedWords } from "@/lib/conlang";
 
 export interface ChatTurn {
   role: ChatRole;
@@ -215,6 +216,16 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(learnedSkills?.length ? { learnedSkills } : {}),
         ...(researchMemories?.length ? { researchMemories } : {}),
         ...(researchUpdates?.length ? { researchUpdates } : {}),
+        // Zaara-bhasha fun mode (this device): mode flag + learned
+        // dictionary ride along so the server speaks the same
+        // consistent language, meaning always below. The server
+        // drops it for safety/medical/outreach turns.
+        ...(isConlangModeOn()
+          ? {
+              conlangMode: true,
+              conlangDictionary: loadLearnedWords().map((w) => ({ word: w.word, meaning: w.meaning })),
+            }
+          : {}),
         ...(onToken ? { stream: true } : {}),
       }),
       signal,
