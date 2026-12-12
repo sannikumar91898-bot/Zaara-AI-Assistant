@@ -37,6 +37,7 @@
 
 import { needsWebSearch } from "./search";
 import { needsDeepResearch } from "./research";
+import { isScientificResearchAsk } from "./papers";
 
 /* ------------------------------------------------------------------ */
 /* Detection — hard task, offer, or fast-layer answer                  */
@@ -52,6 +53,8 @@ export interface SuperBrainDetection {
   searchAllowed: boolean;
   /** A safe code check may run inside the Super-Brain. */
   codeAllowed: boolean;
+  /** Scientific research ask — Researcher reads real papers (arXiv/Semantic Scholar). */
+  scientific?: boolean;
 }
 
 /**
@@ -117,11 +120,15 @@ export function detectSuperBrainTask(
   opts: { kids?: boolean } = {},
 ): SuperBrainDetection {
   const lower = (text ?? "").toLowerCase().trim();
-  const searchAllowed = needsWebSearch(text) || needsDeepResearch(text);
+  const scientific = isScientificResearchAsk(text);
+  const searchAllowed = needsWebSearch(text) || needsDeepResearch(text) || scientific;
   const codeAllowed =
-    /code|program|script|function|python|javascript/.test(lower) &&
-    /chalao|run|output|test karo|check karo/.test(lower);
-  if (!lower) return { kind: "none", reason: "empty", searchAllowed, codeAllowed };
+    (/code|program|script|function|python|javascript/.test(lower) &&
+      /chalao|run|output|test karo|check karo/.test(lower)) ||
+    // Data analysis ask with real numbers to crunch (Coder stats).
+    (/analyse|analyze|analysis|vishleshan|average|mean|median|statistics/.test(lower) &&
+      /\d/.test(lower));
+  if (!lower) return { kind: "none", reason: "empty", searchAllowed, codeAllowed, scientific };
 
   const emotional = EMOTIONAL_SIGNALS.some((s) => lower.includes(s));
   const explicit = EXPLICIT_TASK_SIGNALS.some((s) => lower.includes(s));
@@ -131,23 +138,32 @@ export function detectSuperBrainTask(
   // first stays present; the plan can be asked again). No — if he
   // explicitly asked for the work, do the work AND stay warm in the
   // acknowledgement. Pure emotional talk never spawns a job.
-  if (emotional && !explicit) {
-    return { kind: "none", reason: "emotional-talk", searchAllowed: false, codeAllowed: false };
+  if (emotional && !explicit && !scientific) {
+    return { kind: "none", reason: "emotional-talk", searchAllowed: false, codeAllowed: false, scientific: false };
   }
 
   if (explicit) {
-    return { kind: "task", reason: "explicit-deep-work", searchAllowed, codeAllowed };
+    return { kind: "task", reason: "explicit-deep-work", searchAllowed, codeAllowed, scientific };
+  }
+
+  // Scientific research ask (Research System 2026-12-12): Planner
+  // splits it into sub-questions, Researcher reads real papers
+  // (arXiv + Semantic Scholar), Coder analyses, Critic verifies
+  // claims against sources. Simple/emotional talk never lands here
+  // — isScientificResearchAsk is phrase-bound.
+  if (scientific) {
+    return { kind: "task", reason: "scientific-research", searchAllowed: true, codeAllowed, scientific: true };
   }
 
   // Kids: a school project / essay / homework plan is real work for
   // the Super-Brain; a single homework question is answered fast.
   if (opts.kids && /project banao|essay likho|nibandh|homework plan|study plan|padhai ka plan/.test(lower)) {
-    return { kind: "task", reason: "kids-study-task", searchAllowed, codeAllowed: false };
+    return { kind: "task", reason: "kids-study-task", searchAllowed, codeAllowed: false, scientific };
   }
 
   // Clearly multi-step hard task: chained asks in a long message.
   if (lower.length >= 180 && looksMultiStep(lower)) {
-    return { kind: "task", reason: "multi-step", searchAllowed, codeAllowed };
+    return { kind: "task", reason: "multi-step", searchAllowed, codeAllowed, scientific };
   }
 
   // Medium-hard: detailed comparison / long how-to. She answers
@@ -156,10 +172,10 @@ export function detectSuperBrainTask(
     /compare|tulna|kaun sa behtar|konsa behtar|which is better|pros and cons|fayde aur nuksan/.test(lower) ||
     (lower.length >= 220 && /\b(kaise|how|kyun|why)\b/.test(lower));
   if (mediumHard) {
-    return { kind: "offer", reason: "medium-hard", searchAllowed, codeAllowed };
+    return { kind: "offer", reason: "medium-hard", searchAllowed, codeAllowed, scientific };
   }
 
-  return { kind: "none", reason: "fast-layer", searchAllowed, codeAllowed };
+  return { kind: "none", reason: "fast-layer", searchAllowed, codeAllowed, scientific };
 }
 
 /* ------------------------------------------------------------------ */
@@ -236,7 +252,8 @@ export const SUPER_BRAIN_PHASE_SPECIALIST: Partial<Record<SuperBrainPhase, strin
  */
 export function initialPlanSteps(detection: SuperBrainDetection): string[] {
   const steps = ["Planning the steps", "Checking what I remember"];
-  if (detection.searchAllowed) steps.push("Searching real sources");
+  if (detection.scientific) steps.push("Reading research papers");
+  else if (detection.searchAllowed) steps.push("Searching real sources");
   if (detection.codeAllowed) steps.push("Running a safe code check");
   steps.push("Thinking it through", "Writing your answer");
   return steps;

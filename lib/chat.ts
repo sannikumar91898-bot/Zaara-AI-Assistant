@@ -116,6 +116,12 @@ export interface SendChatOptions {
   callMode?: boolean;
   /** Skills Zaara learned on this device — the swarm may reuse one. */
   learnedSkills?: { id: string; name: string; description: string; steps: string[]; keywords: string[] }[];
+  /** Past research recalled on this device — both brains may use it. */
+  researchMemories?: {
+    question: string;
+    summary: string;
+    papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
+  }[];
   /**
    * Stream Zaara's reply token-by-token: called with each text chunk
    * and the full text so far, as the server streams it. Only simple
@@ -177,7 +183,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode, learnedSkills }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode, learnedSkills, researchMemories }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -205,6 +211,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(attachedImage ? { attachedImage } : {}),
         ...(callMode ? { callMode: true } : {}),
         ...(learnedSkills?.length ? { learnedSkills } : {}),
+        ...(researchMemories?.length ? { researchMemories } : {}),
         ...(onToken ? { stream: true } : {}),
       }),
       signal,

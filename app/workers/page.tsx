@@ -18,6 +18,7 @@ import {
 import { SKILLS } from "@/lib/skills";
 import { deleteLearnedSkill, loadLearnedSkills, type LearnedSkill } from "@/lib/learned-skills";
 import { deleteDecisionLogEntry, loadDecisionLog, type DecisionLogEntry } from "@/lib/decision-engine";
+import { deleteResearchMemory, loadResearchMemories, type ResearchMemory } from "@/lib/research-memory";
 import { BACKGROUND_LOOP_NOTE } from "@/lib/super-brain";
 
 /**
@@ -42,6 +43,8 @@ export default function WorkersPage() {
   const [learnedSkills, setLearnedSkills] = useState<LearnedSkill[]>([]);
   const [decisionLog, setDecisionLog] = useState<DecisionLogEntry[]>([]);
   const [confirmDeleteSkill, setConfirmDeleteSkill] = useState<string | null>(null);
+  const [researchMemories, setResearchMemories] = useState<ResearchMemory[]>([]);
+  const [confirmDeleteResearch, setConfirmDeleteResearch] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const stored = loadStoredJobs();
@@ -49,6 +52,7 @@ export default function WorkersPage() {
     setSchedules(loadSchedules());
     setLearnedSkills(loadLearnedSkills());
     setDecisionLog(loadDecisionLog());
+    setResearchMemories(loadResearchMemories());
     try {
       const res = await fetch("/api/workers");
       if (!res.ok) return;
@@ -323,6 +327,55 @@ export default function WorkersPage() {
                   ))}
                 </ol>
                 <p className="mt-1 text-xs text-[#8a8a8a]">{`Reused ${skill.uses} time${skill.uses === 1 ? "" : "s"} · data + safe snippets only, never arbitrary code`}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Research memory — past findings + real papers, truly deletable */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-2 text-sm text-[#9a9a9a]">{`Research memory — what Zaara found (${researchMemories.length})`}</h2>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            {researchMemories.length === 0 && (
+              <p className="px-4 py-4 text-sm text-[#9a9a9a]">
+                {"No research saved yet. Ask a scientific question and Zaara reads real papers (arXiv, Semantic Scholar), then remembers the finding here on this device."}
+              </p>
+            )}
+            {researchMemories.map((memory) => (
+              <div key={memory.id} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 flex-1 text-[15px] font-medium">{memory.question}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmDeleteResearch !== memory.id) {
+                        setConfirmDeleteResearch(memory.id);
+                        return;
+                      }
+                      deleteResearchMemory(memory.id);
+                      setConfirmDeleteResearch(null);
+                      setResearchMemories(loadResearchMemories());
+                      setNotice("Research memory deleted — gone from this device completely.");
+                    }}
+                    className="flex min-h-[44px] shrink-0 items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                  >
+                    {confirmDeleteResearch === memory.id ? "Tap again to delete" : "Delete research"}
+                  </button>
+                </div>
+                <p className="mt-0.5 text-sm text-[#9a9a9a]">{memory.summary}</p>
+                {memory.papers.length > 0 && (
+                  <ul className="mt-1.5 space-y-0.5 text-[13px] text-[#8a8a8a]">
+                    {memory.papers.map((paper) => (
+                      <li key={paper.url}>
+                        <a href={paper.url} target="_blank" rel="noreferrer" className="underline decoration-white/30 underline-offset-2">
+                          {paper.title}
+                        </a>
+                        {paper.year ? ` (${paper.year})` : ""}
+                        {paper.venue ? ` · ${paper.venue}` : ""}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </div>
             ))}
           </div>

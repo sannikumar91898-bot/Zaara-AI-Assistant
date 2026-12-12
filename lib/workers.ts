@@ -92,6 +92,12 @@ export interface WorkerJob {
   };
   /** Super-Brain only: id of a saved skill the swarm reused. */
   reusedSkillId?: string;
+  /** Scientific research only: finding to save in on-device research memory. */
+  researchMemory?: {
+    question: string;
+    summary: string;
+    papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
+  };
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
@@ -213,6 +219,12 @@ export interface WorkerContext {
     description: string;
     steps: string[];
     keywords: string[];
+  }[];
+  /** Research System: past findings recalled on this device (RAG-lite). */
+  researchMemories?: {
+    question: string;
+    summary: string;
+    papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
   }[];
 }
 

@@ -133,6 +133,12 @@ interface ChatRequestBody {
   callMode?: boolean;
   /** Skills Zaara learned on this device (self-writing skills). */
   learnedSkills?: { id: string; name: string; description: string; steps: string[]; keywords: string[] }[];
+  /** Past research recalled on this device (research memory RAG-lite). */
+  researchMemories?: {
+    question: string;
+    summary: string;
+    papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
+  }[];
 }
 
 function offlineReply(locale: Locale): string {
@@ -1189,6 +1195,8 @@ export async function POST(req: NextRequest) {
                 .filter((m) => m?.key && m?.value)
                 .map((m) => ({ key: m.key as string, value: m.value as string })),
         learnedSkills: (body.learnedSkills ?? []).slice(0, 30),
+        researchMemories:
+          audienceMode === "kids" ? [] : (body.researchMemories ?? []).slice(0, 3),
       });
       return NextResponse.json({
         reply: superBrainAck(locale === "en" ? "en" : "hi", { kids: audienceMode === "kids" }),
@@ -1544,10 +1552,27 @@ export async function POST(req: NextRequest) {
   // decides the reply language. For languages outside hi/en (and for
   // Roman Hinglish), the simple path gets the same instruction.
   const detected = lastUser ? detectChatLanguage(lastUser.content) : detectChatLanguage("");
+  // Research memory recall: past findings the device matched to
+  // this message — she answers "pichli research yaad hai?" from
+  // real saved findings + real paper citations, never invented.
+  const recalledResearch =
+    audienceMode === "kids" ? [] : (body.researchMemories ?? []).slice(0, 3);
+  const researchBlock = recalledResearch.length
+    ? `\n\nPast research you already did with this user (this device's research memory — recall it warmly when asked, cite the same real papers, invent no new findings or citations):\n` +
+      recalledResearch
+        .map(
+          (m) =>
+            `- Earlier research "${m.question}": ${m.summary}` +
+            (m.papers?.length
+              ? ` Papers: ${m.papers.map((pp) => `${pp.title}${pp.year ? ` (${pp.year})` : ""} — ${pp.url}`).join("; ")}`
+              : ""),
+        )
+        .join("\n")
+    : "";
   const systemForChat =
-    detected.code === "en" || detected.code === "hi"
+    (detected.code === "en" || detected.code === "hi"
       ? systemWithPersona
-      : `${systemWithPersona}\n${languageInstruction(detected)}`;
+      : `${systemWithPersona}\n${languageInstruction(detected)}`) + researchBlock;
 
   // 0a) Deep Research (Step 2) — multi-hop research with real
   // citations, low temperature (0.3). Runs before the orchestrator:

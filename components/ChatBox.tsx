@@ -39,6 +39,7 @@ import {
   type SuperBrainPhase,
 } from "@/lib/super-brain";
 import { learnedSkillAnnouncement, loadLearnedSkills, markLearnedSkillUsed, saveLearnedSkill } from "@/lib/learned-skills";
+import { recallResearchMemories, saveResearchMemory } from "@/lib/research-memory";
 import { deleteChatEverywhere } from "@/lib/deletion";
 import { logDecision } from "@/lib/decision-engine";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
@@ -904,6 +905,9 @@ export default function ChatBox() {
       });
       // Shared memory write-back: both brains, one memory.
       for (const fact of job.facts ?? []) saveFact(fact.key, fact.value);
+      // Research memory write-back: scientific finding + real
+      // papers saved on this device for recall (RAG-lite).
+      if (job.researchMemory) saveResearchMemory(job.researchMemory);
       if (job.reusedSkillId) markLearnedSkillUsed(job.reusedSkillId);
       let text = job.result ?? "";
       // Self-writing skill: she announces it honestly when learned.
@@ -964,6 +968,7 @@ export default function ChatBox() {
               locale,
               memories: recallFactsForPrompt(),
               learnedSkills: loadLearnedSkills(),
+              researchMemories: recallResearchMemories(pending.task),
               audienceMode: normalizeAudienceMode(profile?.audienceMode),
               name: profile?.name || undefined,
             }),
@@ -1327,6 +1332,10 @@ export default function ChatBox() {
             ...(loadAutonomousSetting() ? { autonomous: true } : {}),
             ...(profile?.audienceMode ? { audienceMode: normalizeAudienceMode(profile.audienceMode) } : {}),
             ...(loadLearnedSkills().length ? { learnedSkills: loadLearnedSkills() } : {}),
+            ...(() => {
+              const recalled = lastUser ? recallResearchMemories(lastUser.text) : [];
+              return recalled.length ? { researchMemories: recalled } : {};
+            })(),
             // CALL MODE (2026-12-11): the server answers in 1–2 short
             // conversational sentences for this turn only — text chat
             // never sends this flag, so full replies stay full.
@@ -1745,6 +1754,9 @@ export default function ChatBox() {
           // kids-safe one and drops memories from the prompt.
           audienceMode: normalizeAudienceMode(profile?.audienceMode),
           learnedSkills: loadLearnedSkills(),
+          researchMemories: recallResearchMemories(
+            [...baseMessages].reverse().find((m) => m.role === "user")?.text ?? "",
+          ),
           // fal.ai server guard — the photo travels ONLY when the last
           // user message asks to make an image/video from it.
           ...(attachedImage ? { attachedImage } : {}),

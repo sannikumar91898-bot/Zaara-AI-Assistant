@@ -35,6 +35,7 @@ import {
 } from "./super-brain";
 import { clearLearnedSkills, scrubLearnedSkills } from "./learned-skills";
 import { clearDecisionLog, scrubDecisionLog } from "./decision-engine";
+import { clearResearchMemories, scrubResearchMemories } from "./research-memory";
 import { STORAGE_KEYS } from "./config";
 
 /** Storage keys that can hold user content (never tokens/settings). */
@@ -47,6 +48,7 @@ const CONTENT_KEYS = [
   "zaara.schedules.v1",
   "zaara.autonomous-log.v1",
   "zaara.decision-log.v1",
+  "zaara.research-memory.v1",
 ];
 
 /**
@@ -126,6 +128,7 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     skillsRemoved += scrubLearnedSkills(needle);
     scrubSchedules(needle);
     scrubDecisionLog(needle);
+    scrubResearchMemories(needle);
     scrubAutonomousLog(needle);
   }
   return {
@@ -162,6 +165,7 @@ export function deleteChatEverywhere(sessionId: string): DeletionReport {
     workerCopiesRemoved += removeStoredJobsContaining(snippet.slice(0, 80));
     pendingRemoved += scrubPendingSuperBrainTasks(snippet.slice(0, 80));
     skillsRemoved += scrubLearnedSkills(snippet.slice(0, 80));
+    scrubResearchMemories(snippet.slice(0, 80));
   }
   return {
     gone: !loadSessions().some((s) => s.id === sessionId),
@@ -183,6 +187,7 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearPendingSuperBrainTasks();
   clearLearnedSkills();
   clearDecisionLog();
+  clearResearchMemories();
   saveSchedules([]);
   try {
     if (typeof window !== "undefined") {

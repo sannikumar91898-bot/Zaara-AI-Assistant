@@ -153,16 +153,101 @@ const RUN_MAX_CHARS = 2000;
 const RUN_MAX_OUTPUT_CHARS = 1000;
 const RUN_MAX_LOOP = 1000;
 
-type Value = number | string | boolean;
+type Value = number | string | boolean | number[];
 
 function isNum(v: Value): v is number {
   return typeof v === "number";
 }
 
-/** Tiny expression evaluator: numbers, strings, variables, + - * / % **, brackets, len(), str(), int(). */
+function isList(v: Value): v is number[] {
+  return Array.isArray(v);
+}
+
+/** Statistics over a number list — the Coder's analysis tools. */
+export function listStats(values: number[]): {
+  count: number;
+  sum: number;
+  mean: number;
+  median: number;
+  min: number;
+  max: number;
+  stdev: number;
+} {
+  const clean = values.filter((v) => Number.isFinite(v));
+  const count = clean.length;
+  if (count === 0) return { count: 0, sum: 0, mean: 0, median: 0, min: 0, max: 0, stdev: 0 };
+  const sum = clean.reduce((a, b) => a + b, 0);
+  const mean = sum / count;
+  const sorted = [...clean].sort((a, b) => a - b);
+  const mid = Math.floor(count / 2);
+  const median = count % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+  const variance = clean.reduce((a, b) => a + (b - mean) ** 2, 0) / count;
+  return {
+    count,
+    sum,
+    mean,
+    median,
+    min: sorted[0],
+    max: sorted[count - 1],
+    stdev: Math.sqrt(variance),
+  };
+}
+
+function fmtNum(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Number(n.toFixed(4)));
+}
+
+/**
+ * Deterministic data analysis the Coder can show its working for:
+ * count/sum/mean/median/min/max/stdev as a small table. Pure maths
+ * on numbers the user/task actually gave — nothing invented.
+ */
+export function analyzeNumbers(values: number[]): string {
+  const s = listStats(values);
+  if (s.count === 0) return "No numbers to analyse.";
+  return [
+    `count = ${s.count}`,
+    `sum = ${fmtNum(s.sum)}`,
+    `mean = ${fmtNum(s.mean)}`,
+    `median = ${fmtNum(s.median)}`,
+    `min = ${fmtNum(s.min)}`,
+    `max = ${fmtNum(s.max)}`,
+    `stdev = ${fmtNum(s.stdev)}`,
+  ].join("\n");
+}
+
+/**
+ * Pull a number list out of a task ("data: 12, 15, 9, 21 analyse
+ * karo" / "[3, 5, 8]"). Returns [] when there is no clear list —
+ * the Coder never invents data to analyse.
+ */
+export function extractNumberList(text: string): number[] {
+  const bracket = /\[([\d\s.,-]+)\]/.exec(text ?? "");
+  const source = bracket?.[1] ?? "";
+  const fromBracket = source
+    .split(/[,\s]+/)
+    .map((s) => Number(s))
+    .filter((n) => Number.isFinite(n));
+  if (fromBracket.length >= 3) return fromBracket.slice(0, 200);
+  const runs = (text ?? "").match(/(?:-?\d+(?:\.\d+)?\s*,\s*){2,}-?\d+(?:\.\d+)?/g) ?? [];
+  let best: number[] = [];
+  for (const run of runs) {
+    const nums = run.split(",").map((s) => Number(s.trim())).filter((n) => Number.isFinite(n));
+    if (nums.length > best.length) best = nums;
+  }
+  return best.length >= 3 ? best.slice(0, 200) : [];
+}
+
+/**
+ * Tiny expression evaluator: numbers, strings, number lists
+ * ([1, 2, 3] — data analysis), variables, + - * / % **, brackets,
+ * len()/str()/int() and statistics: sum/mean/median/min/max/stdev
+ * over a list, sqrt/abs/round over a number. Still no eval, no
+ * imports, no files, no network — only these tokens exist.
+ */
 function evalExpr(expr: string, vars: Map<string, Value>): Value {
   const tokens: string[] = [];
-  const re = /\s*(\d+\.\d+|\d+|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_][A-Za-z0-9_]*|\*\*|[+\-*/%(),])/g;
+  const re = /\s*(\d+\.\d+|\d+|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_][A-Za-z0-9_]*|\*\*|[+\-*/%(),[\]])/g;
   let m: RegExpExecArray | null;
   let last = 0;
   while ((m = re.exec(expr)) !== null) {
@@ -191,15 +276,47 @@ function evalExpr(expr: string, vars: Map<string, Value>): Value {
     if ((t.startsWith('"') && t.endsWith('"')) || (t.startsWith("'") && t.endsWith("'"))) {
       return t.slice(1, -1);
     }
-    if (t === "len" || t === "str" || t === "int") {
+    if (t === "[") {
+      // Number list literal: [1, 2.5, -3] — analysis data only.
+      const items: number[] = [];
+      if (peek() === "]") {
+        next();
+        return items;
+      }
+      for (;;) {
+        const item = parseAdd();
+        if (!isNum(item)) throw new Error("list holds numbers only");
+        items.push(item);
+        if (items.length > 500) throw new Error("list too long");
+        const sep = next();
+        if (sep === "]") break;
+        if (sep !== ",") throw new Error("missing , or ] in list");
+      }
+      return items;
+    }
+    if (
+      t === "len" || t === "str" || t === "int" ||
+      t === "sum" || t === "mean" || t === "median" || t === "min" ||
+      t === "max" || t === "stdev" || t === "sqrt" || t === "abs" || t === "round"
+    ) {
       if (next() !== "(") throw new Error("missing (");
       const arg = parseAdd();
       if (next() !== ")") throw new Error("missing )");
-      if (t === "len") return typeof arg === "string" ? arg.length : 0;
-      if (t === "str") return String(arg);
+      if (t === "len") return typeof arg === "string" || isList(arg) ? arg.length : 0;
+      if (t === "str") return isList(arg) ? `[${arg.join(", ")}]` : String(arg);
+      if (t === "sum" || t === "mean" || t === "median" || t === "min" || t === "max" || t === "stdev") {
+        if (!isList(arg)) throw new Error(`${t}() needs a number list`);
+        return listStats(arg)[t === "sum" ? "sum" : t];
+      }
       const n = Number(arg);
-      if (!Number.isFinite(n)) throw new Error("int() needs a number");
-      return Math.trunc(n);
+      if (!Number.isFinite(n)) throw new Error(`${t}() needs a number`);
+      if (t === "int") return Math.trunc(n);
+      if (t === "sqrt") {
+        if (n < 0) throw new Error("sqrt of negative");
+        return Math.sqrt(n);
+      }
+      if (t === "abs") return Math.abs(n);
+      return Math.round(n * 10000) / 10000;
     }
     if (/^[A-Za-z_]/.test(t)) {
       if (!vars.has(t)) throw new Error(`unknown name: ${t}`);
@@ -255,12 +372,15 @@ function evalExpr(expr: string, vars: Map<string, Value>): Value {
 
 function formatValue(v: Value): string {
   if (typeof v === "number") return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(6)));
+  if (Array.isArray(v)) return `[${v.map((n) => formatValue(n)).join(", ")}]`;
   return String(v);
 }
 
 /**
  * Run a small safe snippet. Supported: `x = <expr>`, `print(<expr>)`,
- * `print("text", x)`, `for i in range(n):` with one indented body line.
+ * `print("text", x)`, number lists with statistics
+ * (`data = [4, 8, 15]`, `print(mean(data))`), `for i in range(n):`
+ * with indented body lines.
  * Everything else → unsupported (honest, never faked). No eval, no
  * shell, no FS, no network, no imports — the interpreter only knows
  * the tokens above.

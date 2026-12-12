@@ -44,6 +44,11 @@ interface CreateWorkerBody {
   /** Super-Brain resume: shared memory + learned skills from device. */
   memories?: { key: string; value: string }[];
   learnedSkills?: { id: string; name: string; description: string; steps: string[]; keywords: string[] }[];
+  researchMemories?: {
+    question: string;
+    summary: string;
+    papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
+  }[];
   audienceMode?: string;
   name?: string;
 }
@@ -86,6 +91,7 @@ export async function POST(req: NextRequest) {
     ...(callModel ? { callModel } : {}),
     ...(body.memories ? { memories: body.memories.slice(0, 15) } : {}),
     ...(body.learnedSkills ? { learnedSkills: body.learnedSkills.slice(0, 30) } : {}),
+    ...(body.researchMemories ? { researchMemories: body.researchMemories.slice(0, 3) } : {}),
     ...(body.audienceMode ? { audienceMode: body.audienceMode } : {}),
     ...(body.name ? { userName: body.name } : {}),
   });

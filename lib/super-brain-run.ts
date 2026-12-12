@@ -37,7 +37,8 @@ import { detectChatLanguage } from "./orchestrator";
 import type { ModelMessage } from "./orchestrator";
 import { ensureCitations, isSourcesOnlyReply, runDeepResearch } from "./research";
 import type { ResearchSource } from "./research";
-import { checkCodeSafety, extractCodeBlock, runSafeSnippet } from "./code";
+import { criticRejectsUnsupportedClaims } from "./papers";
+import { analyzeNumbers, checkCodeSafety, extractCodeBlock, extractNumberList, runSafeSnippet } from "./code";
 import { systemPromptFor } from "./persona";
 import {
   composeSuperBrainResult,
@@ -66,6 +67,8 @@ const PHASE_PROGRESS: Record<SuperBrainPhase, number> = {
 
 interface StrategistPlan {
   steps: string[];
+  /** Planner: scientific question split into sub-questions. */
+  subQuestions: string[];
   needsSearch: boolean;
   needsCode: boolean;
   codeSnippet?: string;
@@ -114,6 +117,11 @@ export function criticRejectsDraft(
     const url = m[0].replace(/[.,;]+$/, "");
     if (!allowed.has(url)) return `citation not in real sources: ${url}`;
   }
+  // Research System: claims must carry real sources — a marker for
+  // a source that does not exist, or a full research detail with
+  // no citation at all, is rejected before delivery.
+  const unsupported = criticRejectsUnsupportedClaims(clean, sources.length);
+  if (unsupported) return unsupported;
   // A SUMMARY+DETAIL draft is a real answer even when short; the
   // sources-only trap is a bare link list with no summary at all.
   if (!/SUMMARY:/i.test(clean) && isSourcesOnlyReply(clean)) {
@@ -145,6 +153,7 @@ export async function runSuperBrain(
       summary: undefined,
       facts: undefined,
       learnedSkill: undefined,
+      researchMemory: undefined,
       finishedAt: new Date().toISOString(),
     });
   };
@@ -188,12 +197,13 @@ export async function runSuperBrain(
           content:
             "You are the Strategist inside Zaara, a warm personal AI assistant. " +
             "Break the user's task into a short honest plan. Reply ONLY with JSON: " +
-            '{"steps":["..."],"needsSearch":true/false,"needsCode":true/false,' +
+            '{"steps":["..."],"subQuestions":["..."],"needsSearch":true/false,"needsCode":true/false,' +
             '"codeSnippet":"small safe python snippet or empty",' +
             '"skill":{"name":"...","description":"...","steps":["..."],"keywords":["..."]} or null}. ' +
-            "steps: 3-5 short English step names. needsSearch only if real external/current facts are truly needed. " +
+            "steps: 3-5 short English step names. subQuestions: for a scientific/research question, split it into 2-4 short sub-questions the Researcher must answer from real papers/sources; otherwise []. " +
+            "needsSearch only if real external/current facts are truly needed. " +
             "needsCode only if running a small calculation/snippet would verify the answer; codeSnippet must be tiny, " +
-            "safe python (assignments, print, range loops) with no imports, no files, no network. " +
+            "safe python (assignments, print, range loops, number lists with sum/mean/median/min/max/stdev) with no imports, no files, no network. " +
             "skill: propose a reusable skill ONLY if this is a new kind of task worth remembering how to do; otherwise null. " +
             "Never plan spending money, deleting accounts, passwords/OTP/bank, trading, or sending/posting anything.",
         },
@@ -213,6 +223,9 @@ export async function runSuperBrain(
     const rawPlan = planCall.ok ? parseJsonObject<Partial<StrategistPlan>>(planCall.content ?? "") : null;
     const plan: StrategistPlan = {
       steps: cleanSteps(rawPlan?.steps, initialPlanSteps(detection)),
+      subQuestions: Array.isArray(rawPlan?.subQuestions)
+        ? rawPlan.subQuestions.map((q) => String(q).trim().slice(0, 160)).filter(Boolean).slice(0, 4)
+        : [],
       // The gate is law: the Strategist cannot open search the
       // deterministic gate closed (Wikipedia bug stays dead).
       needsSearch: detection.searchAllowed && rawPlan?.needsSearch !== false,
@@ -238,6 +251,21 @@ export async function runSuperBrain(
     const memoryBlock = memories.length
       ? memories.map((m) => `- ${m.key}: ${m.value}`).join("\n")
       : "(nothing remembered yet)";
+    // Research memory recall: past findings the device matched to
+    // this task (keyword+similarity, lib/research-memory.ts). Both
+    // brains share them; citations stay the real saved papers.
+    const recalledResearch = kids ? [] : (ctx.researchMemories ?? []).slice(0, 3);
+    const recalledBlock = recalledResearch.length
+      ? recalledResearch
+          .map(
+            (m) =>
+              `- Earlier research "${m.question}": ${m.summary}` +
+              (m.papers.length
+                ? ` Papers: ${m.papers.map((pp) => `${pp.title}${pp.year ? ` (${pp.year})` : ""} — ${pp.url}`).join("; ")}`
+                : ""),
+          )
+          .join("\n")
+      : "";
 
     /* ---- Researcher: deep search, gate-respected -------------- */
     let researchNotes = "";
@@ -246,7 +274,9 @@ export async function runSuperBrain(
     if (plan.needsSearch) {
       phase("searching");
       const research = await runDeepResearch({
-        question: task,
+        question: plan.subQuestions.length
+          ? `${task}\nSub-questions to answer from real sources:\n${plan.subQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`
+          : task,
         detected,
         callModel: (messages: ModelMessage[], tools: []) => callModel(messages, tools),
       });
@@ -283,6 +313,16 @@ export async function runSuperBrain(
           }
         }
       }
+      // Data analysis: a real number list in the task gets a
+      // deterministic statistics table (count/sum/mean/median/
+      // min/max/stdev) — computed, never estimated by the model.
+      const numbers = extractNumberList(task);
+      if (numbers.length >= 3) {
+        const table = analyzeNumbers(numbers);
+        codeBlock = codeBlock
+          ? `${codeBlock}\n\nData analysis of the ${numbers.length} numbers given:\n${table}`
+          : `Data analysis of the ${numbers.length} numbers given (computed in the sandbox):\n${table}`;
+      }
       if (cancelled()) return stopCancelled();
     }
 
@@ -303,6 +343,12 @@ export async function runSuperBrain(
             `You worked on this task behind our conversation. Now deliver the result in your own warm voice.\n` +
             `Task: ${task}\n\n` +
             `What you remember about the user:\n${memoryBlock}\n\n` +
+            (recalledBlock
+              ? `Past research you already did together (use when relevant, cite the same real papers, invent no new ones):\n${recalledBlock}\n\n`
+              : "") +
+            (plan.subQuestions.length
+              ? `Sub-questions your answer must cover:\n${plan.subQuestions.map((q, i) => `${i + 1}. ${q}`).join("\n")}\n\n`
+              : "") +
             (researchNotes
               ? `Researcher notes (real sources, cite as [1], [2] and end detail with the Sources list):\n${researchNotes.slice(0, 3000)}\n\n`
               : weakSources
@@ -401,6 +447,27 @@ export async function runSuperBrain(
       summary,
       sources: sources.map((s) => ({ title: s.title, url: s.url })),
       facts,
+      // Research memory write-back: a scientific finding (real
+      // papers behind it) is handed to the device to save, so both
+      // brains recall it next time. Kids mode never saves.
+      ...(!kids && (detection.scientific || sources.some((s) => s.venue))
+        ? {
+            researchMemory: {
+              question: task.slice(0, 300),
+              summary: summary.slice(0, 600),
+              papers: sources
+                .filter((s) => s.venue)
+                .slice(0, 6)
+                .map((s) => ({
+                  title: s.title,
+                  authors: s.authors ?? [],
+                  year: s.year ?? null,
+                  url: s.url,
+                  venue: s.venue ?? "",
+                })),
+            },
+          }
+        : {}),
       ...(plan.skill && plan.skill.steps.length
         ? {
             learnedSkill: {

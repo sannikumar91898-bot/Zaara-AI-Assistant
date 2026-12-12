@@ -64,6 +64,10 @@ const WEB_SEARCH_TRIGGERS: RegExp[] = [
   /\bwiki\b|wikipedia/,
   /\b2026\b.*\b(news|khabar|latest|taaza|taza|hua|hoga kya|me kya hua)\b/,
   /\b(news|khabar|latest|taaza|taza)\b.*\b2026\b/,
+  // Scientific research asks (Research System 2026-12-12): explicit
+  // paper asks only, phrase-bound — "exam paper" / "paper par
+  // likho" stay OFF, a science topic alone stays OFF.
+  /research papers?|scientific papers?|arxiv|semantic scholar|papers? (dikhao|batao|dhoondho|khojo|laao|lao)|shodh patra|research kya kehti|research kya kehta|vigyan kya kehta|science kya kehti/,
 ];
 
 /**
@@ -74,7 +78,10 @@ const WEB_SEARCH_TRIGGERS: RegExp[] = [
 export function needsWebSearch(userMessage: string): boolean {
   const lower = (userMessage ?? "").toLowerCase();
   if (!lower.trim()) return false;
-  return WEB_SEARCH_TRIGGERS.some((re) => re.test(lower));
+  // Exam/board/question papers are school talk — strip that phrase
+  // so "exam paper dikhao" never opens the paper-search gate.
+  const cleaned = lower.replace(/(exam|board|question|test|sample) papers?/g, " ");
+  return WEB_SEARCH_TRIGGERS.some((re) => re.test(cleaned));
 }
 
 /* ------------------------------------------------------------------ */

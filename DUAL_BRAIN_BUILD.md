@@ -187,3 +187,8 @@ note). Avatar face untouched. No pricing touched.
    about it; she honestly says she does not remember.
 6. Start a deep task, close the app, reopen — it resumes and greets
    with the morning summary. It does not fake working while closed.
+
+## Pushed
+
+- Commit: `e7258490710243a146c08d720c6ca25402e111bb` (parent `a8f60434`), 2026-12-12 ~14:20 IST, SANNI approved "Haan, Dual-Brain push karo".
+- 20 files pushed (19 build files + CHAT_ROUTING_FIX.md stamp riding along), remote blob SHA 3/3 MATCH local (lib/super-brain.ts, lib/decision-engine.ts, components/ChatBox.tsx). This stamp section is local-only and rides on the next push.

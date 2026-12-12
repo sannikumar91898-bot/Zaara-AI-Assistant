@@ -22,6 +22,8 @@
 import { webSearch } from "./tools";
 import type { WebSearchResult } from "./tools";
 import { searchWithRealSources, searchStatus, extractKeywords } from "./search";
+import { formatPaperCitation, isScientificResearchAsk, papersToNotes, searchPapers } from "./papers";
+import type { Paper } from "./papers";
 import type { DetectedLanguage, ModelCallResult, ModelMessage } from "./orchestrator";
 
 export interface ResearchSource {
@@ -30,6 +32,22 @@ export interface ResearchSource {
   /** Real URL returned by the search tool — never invented. */
   url: string;
   snippet: string;
+  /** Scientific paper fields (arXiv / Semantic Scholar) — from the API response only. */
+  authors?: string[];
+  year?: number | null;
+  venue?: string;
+}
+
+/** Paper → research source, real fields only. */
+export function paperToSource(paper: Paper): ResearchSource {
+  return {
+    title: paper.title.slice(0, 220),
+    url: paper.url,
+    snippet: paper.summary.slice(0, 300),
+    authors: paper.authors,
+    year: paper.year,
+    venue: paper.venue,
+  };
 }
 
 export interface ResearchResult {
@@ -120,6 +138,10 @@ const ADVICE_SIGNALS = [
  */
 export function needsDeepResearch(text: string): boolean {
   const lower = (text ?? "").toLowerCase();
+  // A genuine scientific research ask (papers / latest research on
+  // a science topic) is deep research by definition — phrase-bound
+  // detection in lib/papers.ts, ordinary talk never matches.
+  if (isScientificResearchAsk(text)) return true;
   const explicit = RESEARCH_SIGNALS.some((w) => lower.includes(w));
   if (!explicit) return false;
   // An explicit "research/latest" ask wins even inside a personal
@@ -252,7 +274,18 @@ export function ensureCitations(reply: string, sources: ResearchSource[]): strin
   const clean = (reply ?? "").trim();
   if (sources.length === 0) return clean;
   const list = sources
-    .map((s, i) => `[${i + 1}] ${s.title} — ${s.url}`)
+    .map((s, i) =>
+      s.venue
+        ? `[${i + 1}] ${formatPaperCitation({
+            title: s.title,
+            authors: s.authors ?? [],
+            year: s.year ?? null,
+            url: s.url,
+            summary: s.snippet,
+            venue: s.venue as Paper["venue"],
+          })}`
+        : `[${i + 1}] ${s.title} — ${s.url}`,
+    )
     .join("\n");
   const hasInline = /\[\d+\]/.test(clean);
   const hasSourcesList = /sources:/i.test(clean);
@@ -323,7 +356,13 @@ function finalPrompt(
   notes: string[],
   sources: ResearchSource[],
 ): string {
-  const numbered = sources.map((s, i) => `[${i + 1}] ${s.title} — ${s.url}`).join("\n");
+  const numbered = sources
+    .map((s, i) =>
+      s.venue
+        ? `[${i + 1}] ${s.title} — ${(s.authors ?? []).slice(0, 2).join(", ")}${s.year ? ` (${s.year})` : ""}, ${s.venue} — ${s.url}`
+        : `[${i + 1}] ${s.title} — ${s.url}`,
+    )
+    .join("\n");
   return (
     `Answer this question with citations, using ONLY the notes and sources below. ` +
     `Reply in the user's language: ${detected.name} (${detected.code}). ` +
@@ -360,6 +399,26 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
   const queries: string[] = [question];
   let hops = 0;
   const search = opts.searchFn ?? webSearch;
+
+  // Scientific research ask (Research System 2026-12-12): the
+  // Researcher also reads real papers — arXiv + Semantic Scholar,
+  // free, no key. Papers join the same source list with real
+  // title/authors/year citations. If both APIs fail, nothing is
+  // added and the web chain + honest fallback carry on as before.
+  if (isScientificResearchAsk(question)) {
+    const paperResult = await searchPapers(question);
+    if (paperResult.papers.length) {
+      notes.push(`Scientific papers found:\n${papersToNotes(paperResult.papers)}`.slice(0, 2500));
+      for (const p of paperResult.papers) {
+        const s = paperToSource(p);
+        if (!sources.has(s.url)) sources.set(s.url, s);
+      }
+    } else if (paperResult.failed.length) {
+      notes.push(
+        `Paper search note: ${paperResult.failed.join(" and ")} did not answer just now — no paper citation may be invented.`,
+      );
+    }
+  }
 
   for (let hop = 1; hop <= maxHops; hop++) {
     hops = hop;
