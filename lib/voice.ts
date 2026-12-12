@@ -539,11 +539,17 @@ const FEMALE_VOICE_HINT =
   /female|zira|samantha|aria|jenny|natasha|kalpana|heera|swara|lekha|google हिन्दी|google us english|microsoft .*female/i;
 
 /**
- * Zaara speaks a touch slower than the nominal rate — soft, warm and
- * unhurried, like the reel feel. Applied on top of the user's Settings
- * speed, so the slider still controls the overall pace.
+ * Zaara speaks slower than the nominal rate — soft, warm and
+ * unhurried, like someone close talking from the heart (SANNI's tone
+ * spec 2026-12-12: TTS rate 0.85–0.92 for calm, settled delivery).
+ * Applied on top of the user's Settings speed, so at the default
+ * slider position (1.0×) her effective rate is 0.90, and the slider
+ * still controls the overall pace from there. Saved slider positions
+ * are kept as-is; only this built-in softness factor changed
+ * (0.95 -> 0.90). Gemini Live speed is model-side and is carried by
+ * the persona instruction, not by this constant.
  */
-export const ZAARA_VOICE_RATE = 0.95;
+export const ZAARA_VOICE_RATE = 0.9;
 
 /**
  * Display name of the voice that will actually speak a reply —

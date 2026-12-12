@@ -138,14 +138,14 @@ html[data-mood-bg="on"] body {
 @keyframes avatar-think {
   0%,
   100% {
-    transform: rotate(-3deg);
+    transform: rotate(-2deg);
   }
   50% {
-    transform: rotate(3deg);
+    transform: rotate(2deg);
   }
 }
 .avatar-think {
-  animation: avatar-think 3.2s ease-in-out infinite;
+  animation: avatar-think 4.6s ease-in-out infinite;
 }
 
 /* Ambient call background — Zaara's mood colours, registered so a tone
@@ -241,7 +241,7 @@ html[data-mood-bg="on"] body {
   }
 }
 .animate-mood-glow-breathe {
-  animation: mood-glow-breathe 3.8s ease-in-out infinite;
+  animation: mood-glow-breathe 5.2s ease-in-out infinite;
 }
 
 /* Multi-colour animated halo (components/MoodGlow.tsx MoodHalo).
@@ -337,7 +337,9 @@ html[data-mood-bg="on"] body {
   --scene-speed: 1.2;
 }
 .scene[data-state="speaking"] {
-  --scene-speed: 0.65;
+  /* Tone sync (SANNI 2026-12-12): speaking no longer speeds the
+     scene up — her soft, slow voice keeps the same calm tempo. */
+  --scene-speed: 0.9;
 }
 @keyframes scene-drift {
   0%,

@@ -205,3 +205,9 @@ Each mood now carries a 4-colour palette (`palette` in
    animation rukna nahi chahiye — rang ghulte hue badlega.
 4. Uske bolte time beech ki roshni awaaz ke saath chamakni chahiye.
 5. Settings → Appearance → Mood glow OFF → purana teal glow.
+
+## Pushed — multi-colour animated glow
+
+- Commit: `3f116e5324222180b1dbd5f57ef7416d0f5bc29d` (parent `e4716886`), pushed 2026-12-12 ~13:26 IST with SANNI's approval ("Haan, multi-colour glow push karo").
+- 6 files, 6/6 remote blob SHA match verified. Vercel auto-redeploys from `main`.
+- (This stamp section is local-only and rides on the next push.)
