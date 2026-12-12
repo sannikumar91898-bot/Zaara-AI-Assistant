@@ -212,7 +212,11 @@ export function getMemoryEntry(key: string): string | null {
 }
 
 export function deleteMemoryEntry(key: string): void {
-  saveMemoryEntries(loadMemoryEntries().filter((e) => e.key !== key));
+  const rest = loadMemoryEntries().filter((e) => e.key !== key);
+  // True deletion (SANNI rule): when nothing remains, the storage
+  // key itself is removed — no empty shell left in the system.
+  if (rest.length === 0) removeKey(MEMORY_ENTRIES_KEY);
+  else saveMemoryEntries(rest);
 }
 
 export function clearMemoryEntries(): void {

@@ -88,7 +88,7 @@ export interface ChatApiResponse {
   /** Generated image (data URI) when the user asked for one. */
   image?: string;
   /** "orchestrator" when the server used the Step 1 tool loop, "deep-research" for Step 2, "digest" for the Morning Digest, "stocks" for a stock-info answer, "content-pack" for a YouTube/Reels pack, "analytics" for a channel summary, "publish" for a YouTube/Instagram post attempt, "connect-guide" for a how-to-connect answer from lib/connect-guides.ts, "browse" for an opened link, "workers" for a multi-worker fan-out, "schedule" for a saved daily schedule. */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish" | "code" | "connect-guide" | "browse" | "workers" | "schedule";
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "stocks" | "content-pack" | "analytics" | "publish" | "code" | "connect-guide" | "browse" | "workers" | "schedule" | "superbrain";
   /** A daily schedule the server detected ("roz subah 8 baje...") — the client saves it on the device. */
   schedule?: { id: string; topic: string; action: string; time: string; frequency: "daily"; createdAt: string };
   /** Worker jobs from a fan-out reply (id/type/title/status/progress). */

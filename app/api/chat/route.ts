@@ -5,6 +5,7 @@ import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
 import { firstSuccess } from "@/lib/stream-race";
 import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/research";
+import { detectSuperBrainTask, initialPlanSteps, superBrainAck } from "@/lib/super-brain";
 import { detectOpenPageIntent, fetchPage } from "@/lib/browse";
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
 import { stockInfo } from "@/lib/tools";
@@ -31,6 +32,7 @@ import {
   detectSplitCommand,
   jobSummary,
   parseScheduleCommand,
+  pumpQueue,
   runJobsParallel,
   scheduleReply,
   workerTitle,
@@ -129,6 +131,8 @@ interface ChatRequestBody {
    * sends this.
    */
   callMode?: boolean;
+  /** Skills Zaara learned on this device (self-writing skills). */
+  learnedSkills?: { id: string; name: string; description: string; steps: string[]; keywords: string[] }[];
 }
 
 function offlineReply(locale: Locale): string {
@@ -1151,6 +1155,48 @@ export async function POST(req: NextRequest) {
         mode: "workers",
         jobs: finished.map(jobSummary),
         ...(allSources.length ? { sources: allSources } : {}),
+      });
+    }
+  }
+
+  // Dual-Brain (2026-12-12): a HARD task — explicit deep work
+  // ("gehri research karo", "plan banao", "code likho aur chalao")
+  // or a clearly multi-step task — is acknowledged instantly by
+  // the fast conversational layer and handed to the Async
+  // Super-Brain swarm (Strategist/Researcher/Coder/Critic) as a
+  // background worker job. The conversation never blocks; the
+  // result arrives as her own warm message. Simple/emotional/
+  // general talk NEVER reaches here (detectSuperBrainTask), and
+  // search inside the swarm obeys the needsWebSearch gate.
+  if (lastUser && body.orchestrator !== false) {
+    const audienceMode = normalizeAudienceMode(body.audienceMode);
+    const detection = detectSuperBrainTask(lastUser.content, { kids: audienceMode === "kids" });
+    const callModel = detection.kind === "task" ? buildResearchCallModel() : null;
+    if (detection.kind === "task" && callModel) {
+      const job = createJob("superbrain", workerTitle("superbrain", lastUser.content), lastUser.content);
+      job.phase = "queued";
+      job.steps = initialPlanSteps(detection);
+      void pumpQueue({
+        locale,
+        autonomousOn: body.autonomous === true,
+        callModel,
+        audienceMode,
+        userName: body.name,
+        memories:
+          audienceMode === "kids"
+            ? []
+            : (body.memories ?? [])
+                .filter((m) => m?.key && m?.value)
+                .map((m) => ({ key: m.key as string, value: m.value as string })),
+        learnedSkills: (body.learnedSkills ?? []).slice(0, 30),
+      });
+      return NextResponse.json({
+        reply: superBrainAck(locale === "en" ? "en" : "hi", { kids: audienceMode === "kids" }),
+        offline: false,
+        model: "super-brain",
+        mode: "superbrain",
+        jobs: [jobSummary(job)],
+        superBrain: { jobId: job.id, title: job.title, steps: job.steps },
       });
     }
   }

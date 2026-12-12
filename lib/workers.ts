@@ -51,7 +51,7 @@ import { buildMorningDigest } from "./ultron";
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-export type WorkerType = "research" | "content" | "monitor" | "posting" | "digest" | "analytics";
+export type WorkerType = "research" | "content" | "monitor" | "posting" | "digest" | "analytics" | "superbrain";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -71,6 +71,27 @@ export interface WorkerJob {
   sources?: { title: string; url: string }[];
   /** Honest failure reason, when failed. */
   error?: string;
+  /** Super-Brain only: current real phase (planning/searching/…). */
+  phase?: string;
+  /** Super-Brain only: the honest plan steps, English chrome. */
+  steps?: string[];
+  /** Super-Brain only: short spoken-style summary of the result. */
+  summary?: string;
+  /** Super-Brain only: facts to write back to shared memory. */
+  facts?: { key: string; value: string }[];
+  /** Cooperative cancel flag — a running Super-Brain checks it
+   *  between phases and stops, clearing any partial result. */
+  cancelRequested?: boolean;
+  /** Super-Brain only: a newly learned skill to save on the device. */
+  learnedSkill?: {
+    name: string;
+    description: string;
+    steps: string[];
+    codeSnippet?: string;
+    keywords: string[];
+  };
+  /** Super-Brain only: id of a saved skill the swarm reused. */
+  reusedSkillId?: string;
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
@@ -132,10 +153,20 @@ export function listJobs(): WorkerJob[] {
   return [...registry.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 
-/** Cancel a queued job (a running job finishes; it is never killed mid-call). */
+/**
+ * Cancel a job. Queued: removed at once. Running Super-Brain:
+ * cooperative cancel — the flag is set and the pipeline stops at
+ * the next phase boundary, clearing any partial result (true
+ * deletion: a cancelled task leaves nothing behind). Other running
+ * jobs finish; they are never killed mid-call.
+ */
 export function cancelJob(id: string): boolean {
   const job = registry.get(id);
   if (!job) return false;
+  if (job.status === "running" && job.type === "superbrain") {
+    job.cancelRequested = true;
+    return true;
+  }
   if (job.status === "queued") {
     job.status = "cancelled";
     job.finishedAt = new Date().toISOString();
@@ -172,6 +203,17 @@ export interface WorkerContext {
    * user's device storage; it hands the facts back.
    */
   onFact?: (key: string, value: string) => void;
+  /** Super-Brain context: who is asking (kids guard) + first name. */
+  audienceMode?: string;
+  userName?: string;
+  /** Super-Brain: skills Zaara already learned on this device. */
+  learnedSkills?: {
+    id: string;
+    name: string;
+    description: string;
+    steps: string[];
+    keywords: string[];
+  }[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -260,6 +302,7 @@ export function buildResearchCallModel(temperature = 0.3): ((messages: ModelMess
 /* ------------------------------------------------------------------ */
 
 const WORKER_LABELS: Record<WorkerType, string> = {
+  superbrain: "Deep think",
   research: "Research",
   content: "Content",
   monitor: "Monitor",
@@ -289,6 +332,15 @@ async function executeWorkerJob(job: WorkerJob, ctx: WorkerContext): Promise<voi
   const hi = ctx.locale === "hi";
   setJob(job, { status: "running", progress: 10, startedAt: new Date().toISOString() });
   try {
+    if (job.type === "superbrain") {
+      // Dual-Brain: the Async Super-Brain pipeline (Planner + Deep
+      // Search + Code Execution + Shared Memory). Imported lazily
+      // so this module stays light for the other worker types.
+      const { runSuperBrain } = await import("./super-brain-run");
+      await runSuperBrain(job, ctx, setJob);
+      return;
+    }
+
     if (job.type === "research") {
       if (!ctx.callModel) {
         throw new Error(
@@ -568,6 +620,44 @@ export function saveStoredJobs(jobs: WorkerJob[]): void {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, MAX_STORED_JOBS);
   writeStorage(WORKER_JOBS_STORAGE_KEY, JSON.stringify(merged));
+}
+
+/**
+ * True-deletion helpers for the device job copy (SANNI rule
+ * 2026-12-12: "Delete karne ke baad yaad na rahe system se").
+ * Unlike saveStoredJobs (which merges), these REMOVE: jobs whose
+ * input/result/title contains the needle are deleted outright, and
+ * an empty list removes the storage key itself — no shell remains.
+ */
+export function removeStoredJobsContaining(needle: string): number {
+  const clean = (needle ?? "").trim().toLowerCase();
+  if (!clean) return 0;
+  const before = loadStoredJobs();
+  const after = before.filter(
+    (j) =>
+      !`${j.title} ${j.input} ${j.result ?? ""} ${j.summary ?? ""}`
+        .toLowerCase()
+        .includes(clean),
+  );
+  if (after.length !== before.length) {
+    if (after.length === 0) {
+      try {
+        if (typeof window !== "undefined") localStorage.removeItem(WORKER_JOBS_STORAGE_KEY);
+      } catch { /* best-effort */ }
+    } else {
+      writeStorage(WORKER_JOBS_STORAGE_KEY, JSON.stringify(after));
+    }
+  }
+  return before.length - after.length;
+}
+
+/** Remove every stored job copy and the key itself (clear all). */
+export function clearStoredJobs(): void {
+  try {
+    if (typeof window !== "undefined" && typeof localStorage !== "undefined") {
+      localStorage.removeItem(WORKER_JOBS_STORAGE_KEY);
+    }
+  } catch { /* best-effort */ }
 }
 
 /* ------------------------------------------------------------------ */

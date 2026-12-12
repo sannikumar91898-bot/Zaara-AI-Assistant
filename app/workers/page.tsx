@@ -16,6 +16,9 @@ import {
   type WorkerJob,
 } from "@/lib/workers";
 import { SKILLS } from "@/lib/skills";
+import { deleteLearnedSkill, loadLearnedSkills, type LearnedSkill } from "@/lib/learned-skills";
+import { deleteDecisionLogEntry, loadDecisionLog, type DecisionLogEntry } from "@/lib/decision-engine";
+import { BACKGROUND_LOOP_NOTE } from "@/lib/super-brain";
 
 /**
  * Workers page — Zaara's background workers, schedules, and skills.
@@ -36,11 +39,16 @@ export default function WorkersPage() {
   const [time, setTime] = useState("08:00");
   const [action, setAction] = useState<ScheduleAction>("monitor");
   const [notice, setNotice] = useState("");
+  const [learnedSkills, setLearnedSkills] = useState<LearnedSkill[]>([]);
+  const [decisionLog, setDecisionLog] = useState<DecisionLogEntry[]>([]);
+  const [confirmDeleteSkill, setConfirmDeleteSkill] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const stored = loadStoredJobs();
     setJobs(stored);
     setSchedules(loadSchedules());
+    setLearnedSkills(loadLearnedSkills());
+    setDecisionLog(loadDecisionLog());
     try {
       const res = await fetch("/api/workers");
       if (!res.ok) return;
@@ -170,6 +178,10 @@ export default function WorkersPage() {
 {"Workers have no total limit — make as many as you need. At most 5 run at the same instant (so the free server doesn't crash and the quota doesn't burn); the rest wait in line for their turn. No worker spends money or sends messages, emails, or posts — they only make drafts and summaries."}
         </p>
 
+        <p className="rounded-2xl border border-violet-400/25 bg-violet-500/[0.07] px-4 py-3 text-sm leading-relaxed text-[#c9b8e8]">
+          {BACKGROUND_LOOP_NOTE}
+        </p>
+
         {notice && (
           <p role="status" className="px-2 text-sm text-[#b4b4b4]">
             {notice}
@@ -271,6 +283,82 @@ export default function WorkersPage() {
                 ))}
               </ul>
             )}
+          </div>
+        </section>
+
+        {/* Learned skills — self-writing, viewable + truly deletable */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-2 text-sm text-[#9a9a9a]">{`Learned skills — Zaara taught herself (${learnedSkills.length})`}</h2>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            {learnedSkills.length === 0 && (
+              <p className="px-4 py-4 text-sm text-[#9a9a9a]">
+                {"No learned skills yet. When the deep-think swarm solves a new kind of task, Zaara saves how she did it here and tells you."}
+              </p>
+            )}
+            {learnedSkills.map((skill) => (
+              <div key={skill.id} className="px-4 py-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 flex-1 text-[15px] font-medium">{skill.name}</p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmDeleteSkill !== skill.id) {
+                        setConfirmDeleteSkill(skill.id);
+                        return;
+                      }
+                      deleteLearnedSkill(skill.id);
+                      setConfirmDeleteSkill(null);
+                      setLearnedSkills(loadLearnedSkills());
+                      setNotice("Skill deleted — gone from this device completely.");
+                    }}
+                    className="flex min-h-[44px] shrink-0 items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                  >
+                    {confirmDeleteSkill === skill.id ? "Tap again to delete" : "Delete skill"}
+                  </button>
+                </div>
+                <p className="mt-0.5 text-sm text-[#9a9a9a]">{skill.description}</p>
+                <ol className="mt-1.5 list-decimal space-y-0.5 pl-5 text-[13px] text-[#8a8a8a]">
+                  {skill.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+                <p className="mt-1 text-xs text-[#8a8a8a]">{`Reused ${skill.uses} time${skill.uses === 1 ? "" : "s"} · data + safe snippets only, never arbitrary code`}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Decision log — what she decided and why, auditable */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-2 text-sm text-[#9a9a9a]">Decision log — what Zaara decided and why</h2>
+          <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
+            {decisionLog.length === 0 && (
+              <p className="px-4 py-4 text-sm text-[#9a9a9a]">
+                {"No decisions logged yet. Tier 1 daily work runs itself when Autonomous mode is on; big decisions always ask you first."}
+              </p>
+            )}
+            {decisionLog.map((entry) => (
+              <div key={entry.id} className="flex items-start justify-between gap-2 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium">{entry.what}</p>
+                  <p className="mt-0.5 text-sm text-[#9a9a9a]">{entry.why}</p>
+                  <p className="mt-0.5 text-xs text-[#8a8a8a]">
+                    {`Tier ${entry.tier} · ${entry.outcome} · ${new Date(entry.at).toLocaleString()}`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Delete log entry"
+                  onClick={() => {
+                    deleteDecisionLogEntry(entry.id);
+                    setDecisionLog(loadDecisionLog());
+                  }}
+                  className="flex min-h-[44px] shrink-0 items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                >
+                  Delete
+                </button>
+              </div>
+            ))}
           </div>
         </section>
 

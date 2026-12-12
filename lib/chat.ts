@@ -114,6 +114,8 @@ export interface SendChatOptions {
    * an essay). Text chat never sets this — full replies stay full.
    */
   callMode?: boolean;
+  /** Skills Zaara learned on this device — the swarm may reuse one. */
+  learnedSkills?: { id: string; name: string; description: string; steps: string[]; keywords: string[] }[];
   /**
    * Stream Zaara's reply token-by-token: called with each text chunk
    * and the full text so far, as the server streams it. Only simple
@@ -140,11 +142,13 @@ export interface SendChatResult {
   /** A send draft awaiting the user's explicit confirmation, if any. */
   pendingAction?: GmailPendingSend;
   /** "orchestrator" when the server used the tool loop, "deep-research" / "digest" for Steps 2/4, "content-pack" / "analytics" / "publish" for the Full Advanced plan, "code" for the code assistant, "browse" for an opened link, "workers" for a multi-worker fan-out, "schedule" for a saved daily schedule, "simple" otherwise (when present). */
-  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code" | "browse" | "workers" | "schedule";
+  mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code" | "browse" | "workers" | "schedule" | "superbrain";
   /** A daily schedule the server detected — the caller saves it on the device. */
   schedule?: Schedule;
   /** Worker jobs from a fan-out reply. */
   jobs?: { id: string; type: string; title: string; status: string; progress: number }[];
+  /** A Super-Brain background task the fast layer just handed off. */
+  superBrain?: { jobId: string; title: string; steps: string[] };
   /** Real page preview from open_page — the chat UI renders it as a preview card. */
   pagePreview?: PagePreview;
   /** True when the reply was cut off mid-sentence — UI shows "Aage likho". */
@@ -173,7 +177,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode, learnedSkills }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -200,6 +204,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(continueFrom ? { continueFrom } : {}),
         ...(attachedImage ? { attachedImage } : {}),
         ...(callMode ? { callMode: true } : {}),
+        ...(learnedSkills?.length ? { learnedSkills } : {}),
         ...(onToken ? { stream: true } : {}),
       }),
       signal,
@@ -289,7 +294,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     image?: string;
     fal?: { kind?: string; requestId?: string };
     pendingAction?: GmailPendingSend;
-    mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code" | "browse" | "workers" | "schedule";
+    mode?: "simple" | "orchestrator" | "deep-research" | "digest" | "content-pack" | "analytics" | "publish" | "code" | "browse" | "workers" | "schedule" | "superbrain";
     pagePreview?: PagePreview;
     turns?: number;
     toolsUsed?: string[];
@@ -301,6 +306,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     continued?: boolean;
     schedule?: Schedule;
     jobs?: { id: string; type: string; title: string; status: string; progress: number }[];
+    superBrain?: { jobId: string; title: string; steps: string[] };
   };
   try {
     data = (await res.json()) as typeof data;
@@ -330,6 +336,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     ...(data.continued ? { continued: true } : {}),
     ...(data.schedule ? { schedule: data.schedule } : {}),
     ...(data.jobs ? { jobs: data.jobs } : {}),
+    ...(data.superBrain ? { superBrain: data.superBrain } : {}),
   };
 }
 

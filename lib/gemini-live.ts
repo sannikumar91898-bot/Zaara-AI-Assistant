@@ -33,6 +33,7 @@ import {
   buildLiveAudioFrame,
   buildLiveCameraStateTurn,
   buildLiveGreetingTurn,
+  buildLiveSuperBrainDoneTurn,
   buildLiveSetup,
   buildLiveSystemInstruction,
   buildLiveVideoFrame,
@@ -211,6 +212,17 @@ export class GeminiLiveCall {
     if (this.closed || !this.connected) return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(JSON.stringify(buildLiveCameraStateTurn(on)));
+  }
+
+  /**
+   * A Super-Brain task finished mid-call: tell the model as hidden
+   * context so she mentions it at the next natural pause. Never
+   * interrupts her current sentence; audio always wins.
+   */
+  notifySuperBrainDone(summary: string): void {
+    if (this.closed || !this.connected) return;
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.ws.send(JSON.stringify(buildLiveSuperBrainDoneTurn(summary)));
   }
 
   async start(): Promise<void> {

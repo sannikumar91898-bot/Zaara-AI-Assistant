@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import Loading from "@/components/Loading";
 import { deleteAllSessions } from "@/lib/db/chat";
-import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
+import { loadProfile, saveProfile } from "@/lib/memory";
+import { clearAllMemoryEverywhere } from "@/lib/deletion";
 import { clearGmailConnection, GMAIL_SCOPES, hasGoogleScope, loadGmailConnection, type GmailConnection } from "@/lib/gmail";
 import { loadGithubConnection } from "@/lib/github";
 import { loadWebhooks } from "@/lib/webhooks";
@@ -161,6 +162,7 @@ export default function SettingsPage() {
   const [mounted, setMounted] = useState(false);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [notice, setNotice] = useState("");
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
   // Gmail: the user's own connected account (tokens live on this device
   // only — the site owner never sees them). Loaded from localStorage.
   const [gmail, setGmail] = useState<GmailConnection | null>(null);
@@ -273,9 +275,16 @@ export default function SettingsPage() {
   };
 
   const clearChats = () => {
+    if (!confirmClearAll) {
+      setConfirmClearAll(true);
+      return;
+    }
+    // True deletion everywhere: chats, facts, worker copies,
+    // pending background work, learned skills, decision log.
     deleteAllSessions();
-    clearAllMemory();
-    setNotice(st("settings.cleared"));
+    clearAllMemoryEverywhere();
+    setConfirmClearAll(false);
+    setNotice("Deleted — all memory is gone from this device, background work and learned skills included.");
   };
 
   const disconnectGmail = () => {
@@ -678,9 +687,9 @@ export default function SettingsPage() {
                 <button
                   type="button"
                   onClick={clearChats}
-                  className="shrink-0 rounded-2xl bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_18px_rgba(229,72,77,0.4)] transition hover:bg-[#d93a3f] active:scale-[0.98]"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-2xl bg-[#e5484d] px-4 py-2.5 text-sm font-bold text-white shadow-[0_6px_18px_rgba(229,72,77,0.4)] transition hover:bg-[#d93a3f] active:scale-[0.98]"
                 >
-                  ⚠️ {st("settings.clearChat")}
+                  {confirmClearAll ? "Tap again to delete everything" : "Clear all memory"}
                 </button>
               </div>
             </div>

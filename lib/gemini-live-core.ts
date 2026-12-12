@@ -174,6 +174,30 @@ export function buildLiveCameraStateTurn(cameraOn: boolean): Record<string, unkn
 }
 
 /**
+ * Hidden context note: a Super-Brain background task finished
+ * during the call. turnComplete:false — she mentions it naturally
+ * at the next pause in her next reply, never interrupting
+ * mid-sentence.
+ */
+export function buildLiveSuperBrainDoneTurn(summary: string): Record<string, unknown> {
+  return {
+    clientContent: {
+      turns: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `[System note: the deeper background work you were doing for the user just finished. Summary: ${summary.slice(0, 400)} Mention it naturally at the next natural pause in your next reply, warmly, in one short sentence like "Suno, wo kaam ho gaya..." — do not interrupt, do not read the whole result aloud; the full answer is already in the chat.]`,
+            },
+          ],
+        },
+      ],
+      turnComplete: false,
+    },
+  };
+}
+
+/**
  * A hidden text turn that makes Zaara greet first when the call
  * opens — like the classic call greeting, but spoken by the Live
  * model itself in her own words.

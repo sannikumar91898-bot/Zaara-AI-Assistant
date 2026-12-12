@@ -16,7 +16,7 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-const WORKER_TYPES: WorkerType[] = ["research", "content", "monitor", "posting", "digest", "analytics"];
+const WORKER_TYPES: WorkerType[] = ["research", "content", "monitor", "posting", "digest", "analytics", "superbrain"];
 
 /**
  * GET /api/workers — list jobs in this server session's registry.
@@ -41,6 +41,11 @@ interface CreateWorkerBody {
   autonomous?: boolean;
   autonomousPostingEnabled?: boolean;
   prevSummary?: string;
+  /** Super-Brain resume: shared memory + learned skills from device. */
+  memories?: { key: string; value: string }[];
+  learnedSkills?: { id: string; name: string; description: string; steps: string[]; keywords: string[] }[];
+  audienceMode?: string;
+  name?: string;
 }
 
 /**
@@ -70,7 +75,7 @@ export async function POST(req: NextRequest) {
   }
   const locale = body.locale === "en" ? "en" : "hi";
   const job: WorkerJob = createJob(type, workerTitle(type, input || type), input);
-  const callModel = type === "research" ? buildResearchCallModel() : undefined;
+  const callModel = type === "research" || type === "superbrain" ? buildResearchCallModel() : undefined;
   // Fire-and-forget: the job runs in the background of this server
   // session; the client polls GET /api/workers?id=… for the result.
   void pumpQueue({
@@ -79,18 +84,22 @@ export async function POST(req: NextRequest) {
     autonomousPostingEnabled: body.autonomousPostingEnabled === true,
     ...(body.prevSummary ? { prevSummary: body.prevSummary } : {}),
     ...(callModel ? { callModel } : {}),
+    ...(body.memories ? { memories: body.memories.slice(0, 15) } : {}),
+    ...(body.learnedSkills ? { learnedSkills: body.learnedSkills.slice(0, 30) } : {}),
+    ...(body.audienceMode ? { audienceMode: body.audienceMode } : {}),
+    ...(body.name ? { userName: body.name } : {}),
   });
   return NextResponse.json({ job: jobSummary(job) }, { status: 202 });
 }
 
-/** DELETE /api/workers?id=… — cancel a queued job. */
+/** DELETE /api/workers?id=… — cancel a queued job, or a running Super-Brain (cooperative). */
 export async function DELETE(req: NextRequest) {
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "Pass ?id=…." }, { status: 400 });
   if (!cancelJob(id)) {
     const job = getJob(id);
     if (!job) return NextResponse.json({ error: "Job not found." }, { status: 404 });
-    return NextResponse.json({ error: `Job is ${job.status} — only a queued job can be cancelled.` }, { status: 409 });
+    return NextResponse.json({ error: `Job is ${job.status} — it can no longer be cancelled.` }, { status: 409 });
   }
   return NextResponse.json({ ok: true, id });
 }

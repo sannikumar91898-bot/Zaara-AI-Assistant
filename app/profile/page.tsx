@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import Loading from "@/components/Loading";
 import { getSessions } from "@/lib/db/chat";
-import { clearAllMemory, loadProfile, saveProfile } from "@/lib/memory";
-import { memorySummary } from "@/lib/db/memory";
+import { loadMemoryEntries, loadProfile, saveProfile } from "@/lib/memory";
+import { clearAllMemoryEverywhere, deleteMemoryEverywhere } from "@/lib/deletion";
 import { useLanguage } from "@/lib/i18n";
 import type { ChatSession, UserProfile } from "@/lib/types";
 
@@ -15,6 +15,9 @@ export default function ProfilePage() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [sessions, setSessions] = useState<ChatSession[]>([]);
   const [notice, setNotice] = useState("");
+  const [factsVersion, setFactsVersion] = useState(0);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+  const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
 
   useEffect(() => {
     setMounted(true);
@@ -24,7 +27,8 @@ export default function ProfilePage() {
 
   if (!mounted || !profile) return <Loading />;
 
-  const facts = memorySummary();
+  void factsVersion;
+  const facts = loadMemoryEntries();
 
   const updateName = (name: string) => {
     const next = { ...profile, name };
@@ -33,9 +37,26 @@ export default function ProfilePage() {
   };
 
   const clearMemory = () => {
-    clearAllMemory();
+    if (!confirmClearAll) {
+      setConfirmClearAll(true);
+      return;
+    }
+    clearAllMemoryEverywhere();
     setSessions([]);
-    setNotice(t("profile.memoryCleared"));
+    setFactsVersion((v) => v + 1);
+    setConfirmClearAll(false);
+    setNotice("Deleted — all memory is gone from this device, background work and learned skills included. Zaara will honestly not recall it.");
+  };
+
+  const deleteOneMemory = (key: string) => {
+    if (confirmDeleteKey !== key) {
+      setConfirmDeleteKey(key);
+      return;
+    }
+    deleteMemoryEverywhere(key);
+    setConfirmDeleteKey(null);
+    setFactsVersion((v) => v + 1);
+    setNotice("Memory deleted — gone from this device and background work. Zaara will honestly not recall it.");
   };
 
   return (
@@ -80,18 +101,29 @@ export default function ProfilePage() {
         <h2 className="text-lg font-semibold text-zaara-900">{t("profile.memoryTitle")}</h2>
         <p className="mt-1 text-sm text-zaara-700">{t("profile.memoryText")}</p>
         {facts.length > 0 ? (
-          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-zaara-700">
+          <ul className="mt-3 space-y-2 text-sm text-zaara-700">
             {facts.map((fact) => (
-              <li key={fact}>{fact}</li>
+              <li key={fact.key} className="flex items-center justify-between gap-3 rounded-2xl bg-zaara-50 px-4 py-2">
+                <span className="min-w-0">
+                  <span className="font-medium text-ink">{fact.key}</span>: {fact.value}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => deleteOneMemory(fact.key)}
+                  className="flex min-h-[44px] shrink-0 items-center rounded-2xl border border-red-500/50 bg-red-500/10 px-3 text-sm font-semibold text-red-600 hover:bg-red-500/20"
+                >
+                  {confirmDeleteKey === fact.key ? "Tap again to delete" : "Delete memory"}
+                </button>
+              </li>
             ))}
           </ul>
         ) : null}
         <button
           type="button"
           onClick={clearMemory}
-          className="mt-4 rounded-2xl border border-red-500/50 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-500/20"
+          className="mt-4 flex min-h-[44px] items-center rounded-2xl border border-red-500/50 bg-red-500/10 px-4 py-2 text-sm font-semibold text-red-600 hover:bg-red-500/20"
         >
-          ⚠️ {t("profile.clearMemory")}
+          {confirmClearAll ? "Tap again to delete everything" : "Clear all memory"}
         </button>
         {notice && <p className="mt-2 text-sm text-zaara-700">{notice}</p>}
       </section>

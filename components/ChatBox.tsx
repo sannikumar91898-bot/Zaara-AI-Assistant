@@ -26,6 +26,21 @@ import { getSession, startSession, upsertSession } from "@/lib/db/chat";
 import { loadActiveSession, loadLastPhoto, loadLastPhotoAny, loadProfile, saveActiveSessionId, saveProfile } from "@/lib/memory";
 import { loadGmailConnection } from "@/lib/gmail";
 import { addSchedule, dueSchedules, loadSchedules, markScheduleRun, mirrorScheduleToServer, saveSchedules, saveStoredJobs, type WorkerJob } from "@/lib/workers";
+import {
+  BACKGROUND_LOOP_NOTE,
+  SUPER_BRAIN_PHASE_LABELS,
+  SUPER_BRAIN_PHASE_SPECIALIST,
+  addPendingSuperBrainTask,
+  loadPendingSuperBrainTasks,
+  morningSummaryText,
+  removePendingSuperBrainTask,
+  updatePendingSuperBrainTask,
+  type PendingSuperBrainTask,
+  type SuperBrainPhase,
+} from "@/lib/super-brain";
+import { learnedSkillAnnouncement, loadLearnedSkills, markLearnedSkillUsed, saveLearnedSkill } from "@/lib/learned-skills";
+import { deleteChatEverywhere } from "@/lib/deletion";
+import { logDecision } from "@/lib/decision-engine";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
@@ -517,6 +532,15 @@ export default function ChatBox() {
   // comes from a child. It only SUGGESTS; it never switches the mode
   // by itself.
   const [kidsSuggestion, setKidsSuggestion] = useState(false);
+  // Dual-Brain: Super-Brain background tasks in flight — calm
+  // status cards under the messages while the swarm works behind
+  // the conversation. The fast layer never blocks on these.
+  const [superBrainCards, setSuperBrainCards] = useState<
+    { jobId: string; title: string; phase: SuperBrainPhase; steps: string[]; status: string }[]
+  >([]);
+  const superBrainPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  // Two-step confirm for deleting this chat (destructive = red).
+  const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
   // Due-schedules check runs once per mount (StrictMode double-mount
   // safe: the ref + markScheduleRun-before-trigger guard it).
   const schedulesCheckedRef = useRef(false);
@@ -863,6 +887,194 @@ export default function ChatBox() {
     saveActiveSessionId(next.id);
   }, []);
 
+  /* ---- Dual-Brain: Super-Brain status cards + result delivery ---- */
+
+  /** Append a finished Super-Brain result as her own warm message. */
+  const deliverSuperBrainResult = useCallback(
+    (pending: PendingSuperBrainTask, job: WorkerJob, onOpen: boolean) => {
+      removePendingSuperBrainTask(pending.jobId);
+      setSuperBrainCards((cards) => cards.filter((c) => c.jobId !== pending.jobId));
+      saveStoredJobs([job]);
+      const hi = locale !== "en";
+      logDecision({
+        action: "background-planning",
+        what: `Deep think finished: ${pending.task.slice(0, 80)}`,
+        why: "Hard task handed to the Super-Brain swarm; result delivered in her voice.",
+        outcome: "acted",
+      });
+      // Shared memory write-back: both brains, one memory.
+      for (const fact of job.facts ?? []) saveFact(fact.key, fact.value);
+      if (job.reusedSkillId) markLearnedSkillUsed(job.reusedSkillId);
+      let text = job.result ?? "";
+      // Self-writing skill: she announces it honestly when learned.
+      if (job.learnedSkill) {
+        const saved = saveLearnedSkill(job.learnedSkill);
+        if (saved) {
+          text += `\n\n${learnedSkillAnnouncement(saved.name, hi ? "hi" : "en")}`;
+          logDecision({
+            action: "skill-save",
+            what: `Learned a new skill: ${saved.name}`,
+            why: "New kind of task solved by the swarm; saved for reuse, deletable in Workers.",
+            outcome: "acted",
+          });
+        }
+      }
+      // Honest background loop: work that finished while the app
+      // was closed greets as a morning summary on next open.
+      if (onOpen && job.summary) {
+        text = `${morningSummaryText([job.summary], hi ? "hi" : "en")}\n\n${text}`;
+      }
+      setSession((prev) => {
+        if (!prev) return prev;
+        const target =
+          prev.id === pending.sessionId ? prev : (getSession(pending.sessionId) ?? prev);
+        const next = { ...target, messages: [...target.messages, makeAssistantMessage(text)] };
+        upsertSession(next);
+        return prev.id === pending.sessionId ? next : prev;
+      });
+      // On a Live call she mentions it at the next natural pause —
+      // hidden context, never an interruption. Audio always wins.
+      if (liveActiveRef.current && job.summary) {
+        liveCallRef.current?.notifySuperBrainDone(job.summary);
+      }
+    },
+    [locale],
+  );
+
+  /** Poll one pending Super-Brain job; resume once if server lost it. */
+  const pollSuperBrainTask = useCallback(
+    async (pending: PendingSuperBrainTask, onOpen: boolean): Promise<boolean> => {
+      try {
+        const res = await fetch(`/api/workers?id=${encodeURIComponent(pending.jobId)}`);
+        if (res.status === 404) {
+          // Server registry is per-session (redeploy/restart). The
+          // task itself survived on the device — re-send it ONCE so
+          // queued night work still runs on next open.
+          if (pending.resumed) {
+            removePendingSuperBrainTask(pending.jobId);
+            setSuperBrainCards((cards) => cards.filter((c) => c.jobId !== pending.jobId));
+            return false;
+          }
+          const retry = await fetch("/api/workers", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              type: "superbrain",
+              input: pending.task,
+              locale,
+              memories: recallFactsForPrompt(),
+              learnedSkills: loadLearnedSkills(),
+              audienceMode: normalizeAudienceMode(profile?.audienceMode),
+              name: profile?.name || undefined,
+            }),
+          });
+          if (!retry.ok) return true;
+          const data = (await retry.json()) as { job?: { id: string } };
+          if (!data.job?.id) return true;
+          updatePendingSuperBrainTask(pending.jobId, { jobId: data.job.id, resumed: true });
+          setSuperBrainCards((cards) =>
+            cards.map((c) => (c.jobId === pending.jobId ? { ...c, jobId: data.job!.id } : c)),
+          );
+          return true;
+        }
+        if (!res.ok) return true;
+        const data = (await res.json()) as { job?: WorkerJob };
+        const job = data.job;
+        if (!job) return true;
+        setSuperBrainCards((cards) =>
+          cards.map((c) =>
+            c.jobId === pending.jobId
+              ? {
+                  ...c,
+                  phase: (job.phase as SuperBrainPhase) ?? c.phase,
+                  steps: job.steps?.length ? job.steps : c.steps,
+                  status: job.status,
+                }
+              : c,
+          ),
+        );
+        if (job.status === "done" && job.result) {
+          deliverSuperBrainResult(pending, job, onOpen);
+          return false;
+        }
+        if (job.status === "failed" || job.status === "cancelled") {
+          removePendingSuperBrainTask(pending.jobId);
+          setSuperBrainCards((cards) => cards.filter((c) => c.jobId !== pending.jobId));
+          if (job.status === "failed" && job.error) {
+            setSession((prev) => {
+              if (!prev || prev.id !== pending.sessionId) return prev;
+              const next = { ...prev, messages: [...prev.messages, makeAssistantMessage(job.error!)] };
+              upsertSession(next);
+              return next;
+            });
+          }
+          return false;
+        }
+        return true;
+      } catch {
+        return true; // Slow network — keep waiting, audio first.
+      }
+    },
+    [deliverSuperBrainResult, locale, profile?.audienceMode, profile?.name],
+  );
+
+  /** Register a just-handed-off Super-Brain task + start its card. */
+  const registerSuperBrain = useCallback(
+    (info: { jobId: string; title: string; steps: string[] }, taskText: string, sessionId: string) => {
+      addPendingSuperBrainTask({ jobId: info.jobId, task: taskText, sessionId, createdAt: Date.now() });
+      setSuperBrainCards((cards) => [
+        ...cards.filter((c) => c.jobId !== info.jobId),
+        { jobId: info.jobId, title: info.title, phase: "queued" as SuperBrainPhase, steps: info.steps, status: "queued" },
+      ]);
+    },
+    [],
+  );
+
+  /** Cancel a Super-Brain task from its status card (44px target). */
+  const cancelSuperBrain = useCallback(async (jobId: string) => {
+    try {
+      await fetch(`/api/workers?id=${encodeURIComponent(jobId)}`, { method: "DELETE" });
+    } catch {
+      // The poll below still reflects the honest server state.
+    }
+    removePendingSuperBrainTask(jobId);
+    setSuperBrainCards((cards) => cards.filter((c) => c.jobId !== jobId));
+  }, []);
+
+  // Poll pending Super-Brain tasks (incl. ones queued before the
+  // app closed — honest background loop: they run/resume on open).
+  // 4s cadence, skipped while the tab is hidden so voice and slow
+  // data are never starved.
+  useEffect(() => {
+    if (!mounted) return;
+    const pending = loadPendingSuperBrainTasks();
+    if (pending.length && session) {
+      setSuperBrainCards((cards) => {
+        const known = new Set(cards.map((c) => c.jobId));
+        const restored = pending
+          .filter((p) => !known.has(p.jobId))
+          .map((p) => ({
+            jobId: p.jobId,
+            title: p.task.slice(0, 60),
+            phase: "queued" as SuperBrainPhase,
+            steps: [] as string[],
+            status: "queued",
+          }));
+        return [...cards, ...restored];
+      });
+      for (const p of pending) void pollSuperBrainTask(p, Date.now() - p.createdAt > 60_000);
+    }
+    if (superBrainPollRef.current) clearInterval(superBrainPollRef.current);
+    superBrainPollRef.current = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      for (const p of loadPendingSuperBrainTasks()) void pollSuperBrainTask(p, false);
+    }, 4000);
+    return () => {
+      if (superBrainPollRef.current) clearInterval(superBrainPollRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mounted]);
+
   /** Clear the visual speaking window (new message, Stop, new chat…). */
   const clearSpeakVisual = useCallback(() => {
     if (speakVisualTimerRef.current) {
@@ -1061,6 +1273,7 @@ export default function ChatBox() {
         continued?: boolean;
         schedule?: SendChatResult["schedule"];
         jobs?: SendChatResult["jobs"];
+        superBrain?: SendChatResult["superBrain"];
         delta?: string;
         text?: string;
         content?: string;
@@ -1087,6 +1300,7 @@ export default function ChatBox() {
         ...(data.continued ? { continued: true } : {}),
         ...(data.schedule ? { schedule: data.schedule } : {}),
         ...(data.jobs ? { jobs: data.jobs } : {}),
+        ...(data.superBrain ? { superBrain: data.superBrain } : {}),
       });
       const lastUser = [...baseMessages].reverse().find((m) => m.role === "user");
       const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
@@ -1112,6 +1326,7 @@ export default function ChatBox() {
             ...(opts?.attachedImage ? { attachedImage: opts.attachedImage } : {}),
             ...(loadAutonomousSetting() ? { autonomous: true } : {}),
             ...(profile?.audienceMode ? { audienceMode: normalizeAudienceMode(profile.audienceMode) } : {}),
+            ...(loadLearnedSkills().length ? { learnedSkills: loadLearnedSkills() } : {}),
             // CALL MODE (2026-12-11): the server answers in 1–2 short
             // conversational sentences for this turn only — text chat
             // never sends this flag, so full replies stay full.
@@ -1489,6 +1704,10 @@ export default function ChatBox() {
           if (streamed.jobs?.length) {
             saveStoredJobs(streamed.jobs as WorkerJob[]);
           }
+          if (streamed.superBrain) {
+            const taskText = [...baseMessages].reverse().find((m) => m.role === "user")?.text ?? "";
+            registerSuperBrain(streamed.superBrain, taskText, session.id);
+          }
           const nextMessages = [...baseMessages, finalMessage];
           persist({ ...session, messages: nextMessages, title: sessionTitle(nextMessages) });
           setPendingGmailSend(streamed.pendingAction ?? null);
@@ -1525,6 +1744,7 @@ export default function ChatBox() {
           // senior. Kids mode swaps the whole server persona to the
           // kids-safe one and drops memories from the prompt.
           audienceMode: normalizeAudienceMode(profile?.audienceMode),
+          learnedSkills: loadLearnedSkills(),
           // fal.ai server guard — the photo travels ONLY when the last
           // user message asks to make an image/video from it.
           ...(attachedImage ? { attachedImage } : {}),
@@ -1558,6 +1778,10 @@ export default function ChatBox() {
         // status on this device so the Workers page shows them.
         if (result.jobs?.length) {
           saveStoredJobs(result.jobs as WorkerJob[]);
+        }
+        if (result.superBrain) {
+          const taskText = [...baseMessages].reverse().find((m) => m.role === "user")?.text ?? "";
+          registerSuperBrain(result.superBrain, taskText, session.id);
         }
         const assistantMessage = makeAssistantMessage(result.reply, result.image, result.truncated === true, result.pagePreview);
         const nextMessages = [...baseMessages, assistantMessage];
@@ -1598,7 +1822,7 @@ export default function ChatBox() {
         setThinking(false);
       }
     },
-    [attemptStreamReply, captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, pollFalJob, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, session, showSpeakingFor],
+    [attemptStreamReply, captureVisionFrame, clearSpeakVisual, describeVisionFrame, locale, persist, pollFalJob, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, registerSuperBrain, session, showSpeakingFor],
   );
 
   /**
@@ -2114,8 +2338,17 @@ export default function ChatBox() {
     stopSpeaking();
     clearSpeakVisual();
     setStreamingId(null);
-    setNotice(null);
-    persist({ ...session, messages: [], title: "Chat" });
+    // True deletion (SANNI rule): this chat is removed everywhere —
+    // session, last photo, pending Super-Brain tasks, worker copies.
+    deleteChatEverywhere(session.id);
+    setSuperBrainCards((cards) =>
+      cards.filter((c) => loadPendingSuperBrainTasks().some((p) => p.jobId === c.jobId)),
+    );
+    setConfirmDeleteChat(false);
+    const fresh = startSession();
+    persist(fresh);
+    setNoticeText("Chat deleted — gone from this device, memory and background work.");
+    setNotice("info");
   }, [clearSpeakVisual, persist, session]);
 
   /** Plain-text transcript of the current chat, for share/export. */
@@ -3256,10 +3489,15 @@ export default function ChatBox() {
                     }}
                   />
                   <TopMenuItem
-                    icon="🧹"
-                    title={t("chat.menuClear")}
+                    icon="🗑️"
+                    title={confirmDeleteChat ? "Tap again to delete this chat" : "Delete this chat"}
+                    subtitle={confirmDeleteChat ? "Gone everywhere — chat, memory copies, background work" : undefined}
                     disabled={session.messages.length === 0 || inCall}
                     onClick={() => {
+                      if (!confirmDeleteChat) {
+                        setConfirmDeleteChat(true);
+                        return;
+                      }
                       setTopMenuOpen(false);
                       clearChat();
                     }}
@@ -3695,6 +3933,40 @@ export default function ChatBox() {
               </span>
             </div>
           )}
+          {superBrainCards.map((card) => (
+            <div
+              key={card.jobId}
+              role="status"
+              aria-label="Deep think in progress"
+              className="rounded-3xl border border-violet-400/25 bg-violet-500/[0.07] px-4 py-3.5"
+            >
+              <div className="flex items-center gap-3">
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-xl">🧠</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[15px] font-medium text-[#ececec]">Deep think — {card.title}</span>
+                  <span className="mt-0.5 block text-sm text-[#b4b4b4]">
+                    {SUPER_BRAIN_PHASE_SPECIALIST[card.phase] ? `${SUPER_BRAIN_PHASE_SPECIALIST[card.phase]} · ` : ""}
+                    {SUPER_BRAIN_PHASE_LABELS[card.phase]}…
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void cancelSuperBrain(card.jobId)}
+                  className="flex min-h-[44px] shrink-0 items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-4 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                >
+                  Cancel
+                </button>
+              </div>
+              {card.steps.length > 0 && (
+                <ol className="mt-2.5 list-decimal space-y-0.5 pl-6 text-[13px] text-[#9a9a9a]">
+                  {card.steps.map((step) => (
+                    <li key={step}>{step}</li>
+                  ))}
+                </ol>
+              )}
+              <p className="mt-2 text-xs leading-snug text-[#8a8a8a]">{BACKGROUND_LOOP_NOTE}</p>
+            </div>
+          ))}
           <div ref={bottomRef} />
         </div>
       )}
