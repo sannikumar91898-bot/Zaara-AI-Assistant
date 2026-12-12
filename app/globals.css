@@ -195,11 +195,39 @@ html[data-mood-bg="on"] body {
   inherits: true;
   initial-value: rgba(167, 139, 250, 0.28);
 }
+/* Multi-colour palette (SANNI 2026-12-12: "ek hee colour nhi
+   multiple colours", "Animation jaysa") — 4 colours per mood flow
+   together in the halo; each melts over ~2s on a mood change while
+   the rotation keeps going, so the light never stops to change. */
+@property --mood-c1 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(229, 106, 142, 0.5);
+}
+@property --mood-c2 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(244, 114, 182, 0.42);
+}
+@property --mood-c3 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(45, 212, 191, 0.3);
+}
+@property --mood-c4 {
+  syntax: "<color>";
+  inherits: true;
+  initial-value: rgba(251, 211, 141, 0.32);
+}
 .mood-glow {
   transition:
     --mood-color 2s ease,
     --mood-glow 2s ease,
-    --mood-core 2s ease;
+    --mood-core 2s ease,
+    --mood-c1 2s ease,
+    --mood-c2 2s ease,
+    --mood-c3 2s ease,
+    --mood-c4 2s ease;
 }
 @keyframes mood-glow-breathe {
   0%,
@@ -214,6 +242,82 @@ html[data-mood-bg="on"] body {
 }
 .animate-mood-glow-breathe {
   animation: mood-glow-breathe 3.8s ease-in-out infinite;
+}
+
+/* Multi-colour animated halo (components/MoodGlow.tsx MoodHalo).
+   Performance contract for a slow phone: transform/opacity only.
+   The rotating layer is a conic gradient of the 4 palette colours
+   with a STATIC radial mask fading its edge — no blur filter, so
+   rotation is a pure compositor transform and chat scrolling stays
+   smooth. will-change lives only on this one layer. */
+.mood-halo {
+  /* Caller supplies position/inset; layers fill the wrapper. */
+}
+.mood-halo-spin {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: conic-gradient(
+    from 0deg,
+    var(--mood-c1) 0deg,
+    var(--mood-c2) 90deg,
+    var(--mood-c3) 180deg,
+    var(--mood-c4) 270deg,
+    var(--mood-c1) 360deg
+  );
+  -webkit-mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.55) 48%, transparent 72%);
+  mask-image: radial-gradient(circle, #000 0%, rgba(0, 0, 0, 0.55) 48%, transparent 72%);
+  will-change: transform;
+}
+.mood-halo-spin-run {
+  animation: mood-halo-spin 16s linear infinite;
+}
+@keyframes mood-halo-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* Radial centre — brightens with her real voice (--mouth-open is
+   written by the amplitude rAF loop; 0 when no analyser path is
+   playing, so listening/idle stays calm). Scale rides the same
+   variable: the light swells a little as she speaks. */
+.mood-halo-core {
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: radial-gradient(circle, var(--mood-glow) 0%, var(--mood-core) 45%, transparent 72%);
+  opacity: calc(0.78 + var(--mouth-open, 0) * 0.22);
+  transform: scale(calc(1 + var(--mouth-open, 0) * 0.05));
+}
+/* Organic drift + breathing on the wrapper — uneven stops and an
+   alternate direction, never a metronome. */
+.mood-halo-drift {
+  animation: mood-halo-drift 11s ease-in-out infinite alternate;
+}
+@keyframes mood-halo-drift {
+  0% {
+    opacity: 0.82;
+    transform: translate(0, 0) scale(1);
+  }
+  32% {
+    opacity: 1;
+    transform: translate(1.5%, -1%) scale(1.06);
+  }
+  57% {
+    opacity: 0.9;
+    transform: translate(-1%, 1.2%) scale(1.03);
+  }
+  81% {
+    opacity: 1;
+    transform: translate(0.8%, 0.6%) scale(1.08);
+  }
+  100% {
+    opacity: 0.86;
+    transform: translate(-0.6%, -0.8%) scale(1.02);
+  }
 }
 
 /* Mood scenes — CSS-only backgrounds that follow Zaara's mood
@@ -313,6 +417,8 @@ html[data-mood-bg="on"] body {
   .animate-pulse-ring,
   .animate-mic-wave,
   .animate-mood-glow-breathe,
+  .mood-halo-spin-run,
+  .mood-halo-drift,
   .animate-fade-up {
     animation: none !important;
   }

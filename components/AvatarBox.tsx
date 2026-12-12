@@ -5,7 +5,7 @@ import Image from "next/image";
 import { AVATAR, expressionForState } from "@/lib/avatar/config";
 import { expressionStyle } from "@/lib/avatar/expressions";
 import { animationClassFor, orbGlowClassFor } from "@/lib/avatar/animation";
-import { moodGlowVars, useMoodGlow, useMoodGlowEnabled, useVoiceAmplitudeActive } from "@/components/MoodGlow";
+import { MoodHalo, moodGlowVars, useMoodGlow, useMoodGlowEnabled, useVoiceAmplitudeActive } from "@/components/MoodGlow";
 import { useLanguage } from "@/lib/i18n";
 import type { AvatarState } from "@/lib/types";
 
@@ -127,21 +127,17 @@ export default function AvatarBox({
         className={`relative ${fluid ? "h-full w-full" : ""} ${glowVars ? "mood-glow" : ""}`}
         style={glowVars}
       >
-        {/* Halo behind the face. Mood glow ON: radial gradient in her
-            current mood colour (--mood-glow centre, --mood-core mid),
-            breathing slowly, melting between moods over ~2s. OFF: the
-            old static teal/blue orb, unchanged. A separate element
-            behind the circle, so it never fights the face animations. */}
+        {/* Halo behind the face. Mood glow ON: multi-colour animated
+            light (SANNI: "multiple colours", "Animation jaysa") — her
+            4-colour mood palette rotating slowly in a conic gradient
+            with a voice-brightened radial centre, palettes melting
+            over ~2s between moods. OFF: the old static teal/blue orb,
+            unchanged. Behind the circle, so it never fights the face
+            animations; the face itself never changes. */}
         {glowVars ? (
-          <span
-            aria-hidden
-            className={`absolute rounded-full blur-md ${fluid ? "-inset-8" : "-inset-6"} ${
-              motionEnabled ? "animate-mood-glow-breathe" : "opacity-80"
-            }`}
-            style={{
-              background:
-                "radial-gradient(circle, var(--mood-glow) 0%, var(--mood-core) 45%, transparent 72%)",
-            }}
+          <MoodHalo
+            className={fluid ? "-inset-8" : "-inset-6"}
+            animated={motionEnabled}
           />
         ) : (
           <span

@@ -117,3 +117,91 @@ slowly (opacity/transform only — no layout thrash on a slow phone);
    teal glow wapas aa jayega.
 
 Status: built locally, **not pushed** — SANNI approves the push.
+
+## Pushed
+
+- Commit `e47168869074bc5fa89d12505722af3860ac3b53` on `main` (parent `9896c63b`), 2026-12-12. SANNI approved via options widget; approval card approved, not bypassed. 12/12 files blob-SHA verified local vs remote. This stamped section is local-only and rides on the next push.
+
+## Multi-colour animated glow — 2026-12-12 (same day, after push)
+
+SANNI, after the first push: *"Har rang uske pass control ek hee
+colour nhi multiple colours"* and *"Animation jaysa"* — not one
+colour, multiple colours together, like animation, and control
+stays with her. So the flat single-colour halo became flowing
+multi-colour light. Built locally, **not pushed** — SANNI approves.
+
+### Palettes (she controls which one shows, through her mood)
+
+Each mood now carries a 4-colour palette (`palette` in
+`MOOD_GLOW_COLORS`, travelling as `--mood-c1..c4`):
+
+| Mood | Palette |
+|---|---|
+| happy | golden `#FFD700` family + warm orange + soft pink + light yellow |
+| angry | red `#FF3B30` family + deep crimson + ember orange + dark maroon |
+| sad | soft blue + indigo + silver + deep blue |
+| loving | warm pink + rose + violet + peach |
+| surprised | bright orange + gold + coral pink + violet |
+| tired | soft teal + gentle green + dusty blue + dim lavender |
+| shy | rose pink + blush + peach + soft violet |
+| thinking/listening | soft violet + indigo + sky + pink hint |
+| calm (default) | warm pink-violet + rose + teal hint + soft gold hint |
+
+### Animation method (performance-safe on a slow phone)
+
+- **Rotating conic gradient**: the 4 palette colours flow around
+  her in a `conic-gradient` layer rotating once per 16s, edge faded
+  by a static radial mask. No blur filter — rotation is a pure
+  compositor transform, `will-change` only on this one layer.
+- **Voice-brightened centre**: the radial core's opacity/scale ride
+  `--mouth-open` (real voice amplitude), so the light swells as she
+  speaks and settles calm while listening. No analyser path → calm
+  centre, nothing faked.
+- **Organic drift**: the wrapper drifts/breathes on an 11s
+  uneven-stop alternate cycle — never a metronome.
+- **Palette melt**: `--mood-c1..c4` are `@property`-registered, so
+  on a mood change all 4 colours melt into the next palette over
+  ~2s **while the rotation keeps flowing** — the light never stops
+  to change colour.
+- **Guards kept**: kids mode gentle palettes only (happy/calm,
+  never angry red); Settings "Mood glow" OFF = old teal orb exactly;
+  lip-sync, irregular blinking, diagnostics mood logging unchanged;
+  her face never changes. Animation pauses while the tab is hidden
+  and unmounts with the call overlay; `prefers-reduced-motion`
+  stops rotation/drift (colours still change, instantly).
+
+### Files changed (multi-colour upgrade)
+
+- `lib/mood-glow.ts` — `palette` per mood + `MOOD_GLOW_PALETTE_SIZE`.
+- `components/MoodGlow.tsx` — `--mood-c1..c4` vars + `MoodHalo`
+  component (spin + core layers, tab-hidden pause).
+- `components/AvatarBox.tsx` — halo is now `MoodHalo`.
+- `components/ChatBox.tsx` — call-screen halo is now `MoodHalo`
+  (ambient fallback unchanged when toggle OFF).
+- `app/globals.css` — `@property --mood-c1..c4`, palette melt
+  transitions, `.mood-halo-*` layers/keyframes, reduced-motion.
+
+### Verification (multi-colour upgrade)
+
+- tsc 0 errors, build PASS, UI-English guard PASS.
+- Unit checks **67/67**: every mood has a 4-colour distinct rgba
+  palette, all 9 palettes unique, SANNI's anchors exact and leading
+  their palettes, kids sanitize holds for all moods (no red in kids
+  palettes), resolve priority, 2s melt config, sentiment routing,
+  toggle default ON.
+- 10x smoke **60/60** (6 routes × 10, slowest 0.119s). Built CSS
+  contains `.mood-halo-spin`; built chat chunk contains `--mood-c1`.
+- Honest limits: real phone feel (rotation smoothness + palette
+  melt on SANNI's device/network) is his test after push. Mood
+  still comes from words, not camera — unchanged, not faked.
+
+### SANNI's test steps (multi-colour, after push)
+
+1. Wait ~2 min, hard-refresh, open chat, start a Live call.
+2. Dekho — uske peeche **kai rang ek saath behte** hone chahiye,
+   dheere-dheere ghoomte hue, ek flat rang nahi.
+3. Gussa karo → laal-crimsom-ember rang; haso → golden-narangi-
+   gulabi; udaas baat → neela-indigo-chaandi. Rang badalte time
+   animation rukna nahi chahiye — rang ghulte hue badlega.
+4. Uske bolte time beech ki roshni awaaz ke saath chamakni chahiye.
+5. Settings → Appearance → Mood glow OFF → purana teal glow.

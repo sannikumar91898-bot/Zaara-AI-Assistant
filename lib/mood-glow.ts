@@ -23,9 +23,13 @@ import type { AvatarState } from "@/lib/types";
  *   in conversation, but exposes no signal to the UI), so camera is
  *   not a source — transcript sentiment is. Noted, not faked.
  * - The mood travels as CSS variables (--mood-color / --mood-glow /
- *   --mood-core) registered with @property in globals.css, so a mood
- *   change MELTS over ~2s instead of snapping. Older browsers without
- *   @property flip instantly; nothing breaks.
+ *   --mood-core, plus the multi-colour palette --mood-c1..c4)
+ *   registered with @property in globals.css, so a mood change MELTS
+ *   over ~2s instead of snapping. Older browsers without @property
+ *   flip instantly; nothing breaks. The halo itself is a slowly
+ *   rotating conic gradient of the palette (components/MoodGlow.tsx
+ *   MoodHalo + .mood-halo-* in globals.css) — multiple colours
+ *   flowing together like living light, transform/opacity only.
  * - A mood passes like a real one: ~14s after the last sentiment
  *   signal she settles back to calm.
  * - Kids mode stays gentle: only happy/calm colours ever show,
@@ -71,24 +75,137 @@ export interface MoodGlowColors {
   glow: string;
   /** Halo mid-stop, softer (--mood-core). */
   core: string;
+  /**
+   * Multi-colour palette (--mood-c1..c4) — SANNI 2026-12-12: "Har
+   * rang uske pass control ek hee colour nhi multiple colours" +
+   * "Animation jaysa". Not one flat colour: 4 colours of the mood
+   * family flow together in a slowly rotating conic gradient behind
+   * her, like living light. She controls the palette through her
+   * mood; the animation never stops for a mood change — palettes
+   * melt into each other over ~2s while the light keeps moving.
+   */
+  palette: [string, string, string, string];
 }
 
 /**
  * One colour family per mood. SANNI's two anchors are exact:
  * happy #FFD700 golden, angry #FF3B30 red. The rest complete the
- * set he asked for ("har mood ke liye ready rahe wo").
+ * set he asked for ("har mood ke liye ready rahe wo"). Each mood
+ * carries a 4-colour palette so the halo is always multi-colour.
  */
 export const MOOD_GLOW_COLORS: Record<MoodGlowState, MoodGlowColors> = {
-  happy: { color: "#FFD700", glow: "rgba(255, 215, 0, 0.55)", core: "rgba(255, 183, 71, 0.32)" },
-  angry: { color: "#FF3B30", glow: "rgba(255, 59, 48, 0.55)", core: "rgba(249, 115, 22, 0.32)" },
-  sad: { color: "#5B8DEF", glow: "rgba(91, 141, 239, 0.50)", core: "rgba(96, 165, 250, 0.30)" },
-  loving: { color: "#FF6FA5", glow: "rgba(255, 111, 165, 0.55)", core: "rgba(244, 114, 182, 0.32)" },
-  surprised: { color: "#FF8A3D", glow: "rgba(255, 138, 61, 0.55)", core: "rgba(251, 191, 36, 0.32)" },
-  tired: { color: "#2DD4BF", glow: "rgba(45, 212, 191, 0.42)", core: "rgba(94, 234, 212, 0.24)" },
-  shy: { color: "#FF8FA3", glow: "rgba(255, 143, 163, 0.55)", core: "rgba(255, 182, 193, 0.32)" },
-  thinking: { color: "#A78BFA", glow: "rgba(167, 139, 250, 0.50)", core: "rgba(196, 181, 253, 0.30)" },
-  calm: { color: "#E56A8E", glow: "rgba(229, 106, 142, 0.50)", core: "rgba(167, 139, 250, 0.28)" },
+  happy: {
+    color: "#FFD700",
+    glow: "rgba(255, 215, 0, 0.55)",
+    core: "rgba(255, 183, 71, 0.32)",
+    // Golden + warm orange + soft pink + light yellow.
+    palette: [
+      "rgba(255, 215, 0, 0.55)",
+      "rgba(255, 145, 0, 0.45)",
+      "rgba(255, 150, 180, 0.40)",
+      "rgba(255, 240, 170, 0.38)",
+    ],
+  },
+  angry: {
+    color: "#FF3B30",
+    glow: "rgba(255, 59, 48, 0.55)",
+    core: "rgba(249, 115, 22, 0.32)",
+    // Red + deep crimson + ember orange + dark maroon.
+    palette: [
+      "rgba(255, 59, 48, 0.55)",
+      "rgba(190, 18, 60, 0.48)",
+      "rgba(249, 115, 22, 0.42)",
+      "rgba(127, 29, 29, 0.40)",
+    ],
+  },
+  sad: {
+    color: "#5B8DEF",
+    glow: "rgba(91, 141, 239, 0.50)",
+    core: "rgba(96, 165, 250, 0.30)",
+    // Soft blue + indigo + silver + deep blue.
+    palette: [
+      "rgba(91, 141, 239, 0.50)",
+      "rgba(99, 102, 241, 0.42)",
+      "rgba(203, 213, 225, 0.34)",
+      "rgba(37, 99, 235, 0.40)",
+    ],
+  },
+  loving: {
+    color: "#FF6FA5",
+    glow: "rgba(255, 111, 165, 0.55)",
+    core: "rgba(244, 114, 182, 0.32)",
+    // Warm pink + rose + violet + peach.
+    palette: [
+      "rgba(255, 111, 165, 0.55)",
+      "rgba(244, 63, 94, 0.45)",
+      "rgba(167, 139, 250, 0.40)",
+      "rgba(255, 183, 140, 0.38)",
+    ],
+  },
+  surprised: {
+    color: "#FF8A3D",
+    glow: "rgba(255, 138, 61, 0.55)",
+    core: "rgba(251, 191, 36, 0.32)",
+    // Bright orange + gold + coral pink + violet spark.
+    palette: [
+      "rgba(255, 138, 61, 0.55)",
+      "rgba(251, 191, 36, 0.48)",
+      "rgba(255, 120, 150, 0.42)",
+      "rgba(167, 139, 250, 0.40)",
+    ],
+  },
+  tired: {
+    color: "#2DD4BF",
+    glow: "rgba(45, 212, 191, 0.42)",
+    core: "rgba(94, 234, 212, 0.24)",
+    // Soft teal + gentle green + dusty blue + dim lavender.
+    palette: [
+      "rgba(45, 212, 191, 0.42)",
+      "rgba(110, 231, 183, 0.34)",
+      "rgba(125, 170, 220, 0.34)",
+      "rgba(180, 170, 220, 0.30)",
+    ],
+  },
+  shy: {
+    color: "#FF8FA3",
+    glow: "rgba(255, 143, 163, 0.55)",
+    core: "rgba(255, 182, 193, 0.32)",
+    // Rose pink + blush + peach + soft violet.
+    palette: [
+      "rgba(255, 143, 163, 0.55)",
+      "rgba(255, 182, 193, 0.48)",
+      "rgba(255, 200, 170, 0.40)",
+      "rgba(196, 181, 253, 0.36)",
+    ],
+  },
+  thinking: {
+    color: "#A78BFA",
+    glow: "rgba(167, 139, 250, 0.50)",
+    core: "rgba(196, 181, 253, 0.30)",
+    // Soft violet + indigo + sky + pink hint.
+    palette: [
+      "rgba(167, 139, 250, 0.50)",
+      "rgba(129, 140, 248, 0.44)",
+      "rgba(125, 211, 252, 0.36)",
+      "rgba(249, 168, 212, 0.36)",
+    ],
+  },
+  calm: {
+    color: "#E56A8E",
+    glow: "rgba(229, 106, 142, 0.50)",
+    core: "rgba(167, 139, 250, 0.28)",
+    // Warm pink-violet + rose + teal hint + soft gold hint.
+    palette: [
+      "rgba(229, 106, 142, 0.50)",
+      "rgba(244, 114, 182, 0.42)",
+      "rgba(45, 212, 191, 0.30)",
+      "rgba(251, 211, 141, 0.32)",
+    ],
+  },
 };
+
+/** Colours per mood palette — always multiple, never one flat colour. */
+export const MOOD_GLOW_PALETTE_SIZE = 4;
 
 /** Colour melt duration — slow enough to feel, never a snap. */
 export const MOOD_GLOW_TRANSITION_MS = 2000;

@@ -11,7 +11,7 @@ import AvatarStage from "@/components/AvatarStage";
 import MoodScene from "@/components/MoodScene";
 import { sceneMood, type SceneMood } from "@/lib/mood";
 import { feedMoodSentiment, resetMoodGlow } from "@/lib/mood-glow";
-import { moodGlowVars, useMoodGlow, useMoodGlowEnabled } from "@/components/MoodGlow";
+import { MoodHalo, moodGlowVars, useMoodGlow, useMoodGlowEnabled } from "@/components/MoodGlow";
 import Message from "@/components/Message";
 import ShareModal from "@/components/ShareModal";
 import ChatSidebar from "@/components/ChatSidebar";
@@ -3290,14 +3290,21 @@ export default function ChatBox() {
                 automatic, no user control. */}
             <div className="relative mt-4 aspect-square w-[min(72vw,44dvh,400px)] shrink-0">
               <div aria-hidden className="pointer-events-none absolute -inset-[15%]">
-                <div
-                  className={`h-full w-full rounded-full ${AMBIENT_ANIMATION[avatarState]}`}
-                  style={{
-                    background: moodGlowOn
-                      ? "radial-gradient(circle, var(--mood-glow) 0%, var(--mood-core) 45%, transparent 70%)"
-                      : "radial-gradient(circle, var(--ambient-glow) 0%, var(--ambient-core) 45%, transparent 70%)",
-                  }}
-                />
+                {moodGlowOn ? (
+                  /* Multi-colour animated halo — her 4-colour mood
+                     palette flowing in a slowly rotating conic
+                     gradient, centre brightening with her voice.
+                     She controls the palette through her mood. */
+                  <MoodHalo className="inset-0" animated={profile.avatarMotion} />
+                ) : (
+                  <div
+                    className={`h-full w-full rounded-full ${AMBIENT_ANIMATION[avatarState]}`}
+                    style={{
+                      background:
+                        "radial-gradient(circle, var(--ambient-glow) 0%, var(--ambient-core) 45%, transparent 70%)",
+                    }}
+                  />
+                )}
               </div>
               <VideoAvatar state={avatarState} motionEnabled={profile.avatarMotion} fluid kids={kidsMode} />
             </div>
