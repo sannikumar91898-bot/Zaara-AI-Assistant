@@ -190,3 +190,10 @@ Stage B–D ka koi jhootha daava nahi — aaj Stage A hai, imaandaari se.
 8. Browser page kholo → history dikhegi, delete karne par sach me gayab.
 
 Push SANNI ki alag approval se hoga — ye build abhi sirf local hai.
+
+## Push stamp (local-only, rides next push)
+- Commit: `152b9d40d971a7f4a8889fe14440fbd9543b8b6b` (parent `61817703`), pushed 2026-12-12 after SANNI's approval ("Haan, fix push karo"); GitHub approval card approved, not bypassed.
+- Files: 14 changed (`lib/browse.ts`, `lib/connect-guides.ts`, `lib/gmail-intents.ts`, `lib/content.ts`, `lib/code.ts`, `lib/workers.ts`, `lib/super-brain-run.ts`, `app/api/chat/route.ts`, `app/api/workers/route.ts`, `components/ChatBox.tsx`, `app/browser/page.tsx`, `lib/persona.ts`, `lib/audience.ts`, `lib/gemini-live-core.ts`), `CHAT_CONNECTION_FIX.md` (new), plus `RAKSHA_BUILD.md` SHA stamp riding along. `tsconfig.tsbuildinfo` excluded.
+- Verified before push: remote HEAD `61817703` matched sync record (75 entries); exactly these files modified since; secret scan clean; all UTF-8 text, no binaries; tsc 0 errors, build PASS, UI-English PASS, 10x smoke 60/60 (slowest 0.183s).
+- Verified after push: GitHub HEAD `152b9d40`; remote blob SHA 3/3 match local (`app/api/chat/route.ts` `2c0ef7fc`, `lib/code.ts` `9fdb15c8`, `lib/browse.ts` `0ad82a1e`).
+- This stamp section is local-only and rides on the next push.

@@ -38,6 +38,8 @@
 import { needsWebSearch } from "./search";
 import { needsDeepResearch } from "./research";
 import { isScientificResearchAsk } from "./papers";
+import { detectMedicalIntent } from "./medical";
+import { detectDomain, isCrossDomainSynthesisAsk, type DomainId } from "./domain-router";
 import {
   isSimulationAsk,
   isWeaponDesignRequest,
@@ -64,6 +66,13 @@ export interface SuperBrainDetection {
   simulation?: boolean;
   /** Calculation must be verified by the Coder running maths, never guessed. */
   calculation?: boolean;
+  /** Medical & health knowledge ask — PubMed sources, safety rules, disclaimer. */
+  medical?: boolean;
+  /** Co-Pilot domain routing: primary field + all fields joined. */
+  domain?: DomainId;
+  domains?: DomainId[];
+  /** Cross-domain synthesis ask — Strategist joins the fields. */
+  crossDomain?: boolean;
 }
 
 /**
@@ -142,12 +151,19 @@ export function detectSuperBrainTask(
       scientific: false,
       simulation: false,
       calculation: false,
+      medical: false,
     };
   }
+  const medicalIntent = detectMedicalIntent(text);
+  const medical = medicalIntent.isMedical;
+  const domainDetection = detectDomain(text);
+  const domain = domainDetection.primary;
+  const domains = domainDetection.domains;
+  const crossDomain = isCrossDomainSynthesisAsk(text);
   const scientific = isScientificResearchAsk(text);
   const simulation = isSimulationAsk(text);
   const calculation = needsCalculationVerification(text);
-  const searchAllowed = needsWebSearch(text) || needsDeepResearch(text) || scientific;
+  const searchAllowed = needsWebSearch(text) || needsDeepResearch(text) || scientific || medicalIntent.needsResearch;
   const codeAllowed =
     calculation ||
     (/code|program|script|function|python|javascript/.test(lower) &&
@@ -155,7 +171,7 @@ export function detectSuperBrainTask(
     // Data analysis ask with real numbers to crunch (Coder stats).
     (/analyse|analyze|analysis|vishleshan|average|mean|median|statistics/.test(lower) &&
       /\d/.test(lower));
-  if (!lower) return { kind: "none", reason: "empty", searchAllowed, codeAllowed, scientific, simulation, calculation };
+  if (!lower) return { kind: "none", reason: "empty", searchAllowed, codeAllowed, scientific, simulation, calculation, medical, domain, domains, crossDomain };
 
   const emotional = EMOTIONAL_SIGNALS.some((s) => lower.includes(s));
   const explicit = EXPLICIT_TASK_SIGNALS.some((s) => lower.includes(s));
@@ -166,11 +182,29 @@ export function detectSuperBrainTask(
   // explicitly asked for the work, do the work AND stay warm in the
   // acknowledgement. Pure emotional talk never spawns a job.
   if (emotional && !explicit && !scientific) {
-    return { kind: "none", reason: "emotional-talk", searchAllowed: false, codeAllowed: false, scientific: false, simulation: false, calculation: false };
+    return { kind: "none", reason: "emotional-talk", searchAllowed: false, codeAllowed: false, scientific: false, simulation: false, calculation: false, medical, domain, domains, crossDomain };
   }
 
   if (explicit) {
-    return { kind: "task", reason: "explicit-deep-work", searchAllowed, codeAllowed, scientific, simulation, calculation };
+    return { kind: "task", reason: "explicit-deep-work", searchAllowed, codeAllowed, scientific, simulation, calculation, medical, domain, domains, crossDomain };
+  }
+
+  // Cross-domain synthesis (Co-Pilot Engine 3): fields explicitly
+  // joined ("Law aur Finance jod kar plan banao") go to the swarm
+  // so Strategist joins them, Critic hunts hidden risks at the
+  // joins, and the result ends in an action plan.
+  if (crossDomain) {
+    return { kind: "task", reason: "cross-domain-synthesis", searchAllowed, codeAllowed, scientific, simulation, calculation, medical, domain, domains, crossDomain };
+  }
+
+  // Medical research ask (Medical Mode 2026-12-12): Researcher
+  // reads real PubMed studies alongside papers, Critic checks
+  // diagnosis/dosage language, disclaimer ends the answer.
+  // Emergency/prescription never reach here — the chat route
+  // answers those deterministically before any job is created;
+  // a plain symptom/report stays with the fast layer + persona.
+  if (medicalIntent.needsResearch) {
+    return { kind: "task", reason: "medical-research", searchAllowed: true, codeAllowed: false, scientific, simulation: false, calculation: false, medical: true, domain, domains, crossDomain };
   }
 
   // Scientific research ask (Research System 2026-12-12): Planner
@@ -179,7 +213,7 @@ export function detectSuperBrainTask(
   // claims against sources. Simple/emotional talk never lands here
   // — isScientificResearchAsk is phrase-bound.
   if (scientific) {
-    return { kind: "task", reason: "scientific-research", searchAllowed: true, codeAllowed, scientific: true, simulation, calculation };
+    return { kind: "task", reason: "scientific-research", searchAllowed: true, codeAllowed, scientific: true, simulation, calculation, medical, domain, domains, crossDomain };
   }
 
   // Advanced simulation ask (2026-12-12): first-principles
@@ -189,18 +223,18 @@ export function detectSuperBrainTask(
   // maths, Critic checks fallacies + safety compliance +
   // accuracy. Weapon design never reaches here (refused above).
   if (simulation) {
-    return { kind: "task", reason: "simulation", searchAllowed, codeAllowed, scientific, simulation: true, calculation };
+    return { kind: "task", reason: "simulation", searchAllowed, codeAllowed, scientific, simulation: true, calculation, medical, domain, domains, crossDomain };
   }
 
   // Kids: a school project / essay / homework plan is real work for
   // the Super-Brain; a single homework question is answered fast.
   if (opts.kids && /project banao|essay likho|nibandh|homework plan|study plan|padhai ka plan/.test(lower)) {
-    return { kind: "task", reason: "kids-study-task", searchAllowed, codeAllowed: false, scientific, simulation: false, calculation: false };
+    return { kind: "task", reason: "kids-study-task", searchAllowed, codeAllowed: false, scientific, simulation: false, calculation: false, medical, domain, domains, crossDomain };
   }
 
   // Clearly multi-step hard task: chained asks in a long message.
   if (lower.length >= 180 && looksMultiStep(lower)) {
-    return { kind: "task", reason: "multi-step", searchAllowed, codeAllowed, scientific, simulation, calculation };
+    return { kind: "task", reason: "multi-step", searchAllowed, codeAllowed, scientific, simulation, calculation, medical, domain, domains, crossDomain };
   }
 
   // Medium-hard: detailed comparison / long how-to. She answers
@@ -209,10 +243,10 @@ export function detectSuperBrainTask(
     /compare|tulna|kaun sa behtar|konsa behtar|which is better|pros and cons|fayde aur nuksan/.test(lower) ||
     (lower.length >= 220 && /\b(kaise|how|kyun|why)\b/.test(lower));
   if (mediumHard) {
-    return { kind: "offer", reason: "medium-hard", searchAllowed, codeAllowed, scientific, simulation, calculation };
+    return { kind: "offer", reason: "medium-hard", searchAllowed, codeAllowed, scientific, simulation, calculation, medical, domain, domains, crossDomain };
   }
 
-  return { kind: "none", reason: "fast-layer", searchAllowed, codeAllowed, scientific, simulation, calculation };
+  return { kind: "none", reason: "fast-layer", searchAllowed, codeAllowed, scientific, simulation, calculation, medical, domain, domains, crossDomain };
 }
 
 /* ------------------------------------------------------------------ */
@@ -289,7 +323,8 @@ export const SUPER_BRAIN_PHASE_SPECIALIST: Partial<Record<SuperBrainPhase, strin
  */
 export function initialPlanSteps(detection: SuperBrainDetection): string[] {
   const steps = ["Planning the steps", "Checking what I remember"];
-  if (detection.scientific) steps.push("Reading research papers");
+  if (detection.medical) steps.push("Reading medical research (PubMed)");
+  else if (detection.scientific) steps.push("Reading research papers");
   else if (detection.searchAllowed) steps.push("Searching real sources");
   if (detection.calculation) steps.push("Verifying the calculation");
   else if (detection.codeAllowed) steps.push("Running a safe code check");

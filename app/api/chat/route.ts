@@ -17,7 +17,31 @@ import { detectPublishIntent, instagramStatus, youtubeStatus } from "@/lib/publi
 import { detectConnectGuideIntent, formatConnectGuide } from "@/lib/connect-guides";
 import { canAutonomousAction } from "@/lib/autonomous";
 import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
-import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
+import { checkSafetyDetail, selfHarmReply, supportReply } from "@/lib/safety";
+import {
+  detectEarlyWarning,
+  detectEmergency,
+  applyDiagnosisGuard,
+  buildDoctorVisitCard,
+  detectMedicalIntent,
+  earlyWarningReply,
+  ensureDoctorVisitCard,
+  ensureMedicalDisclaimer,
+  isPrescriptionRequest,
+  kidsMedicalReply,
+  medicalDisclaimer,
+  medicalEmergencyReply,
+  prescriptionRefusalReply,
+} from "@/lib/medical";
+import {
+  detectDomain,
+  ensureDomainDisclaimer,
+  financialDecisionRefusalReply,
+  isFinancialDecisionRequest,
+  isLegalVerdictRequest,
+  legalVerdictRefusalReply,
+} from "@/lib/domain-router";
+import { classifyVisualContent, visualExpertInstruction } from "@/lib/visual-knowledge";
 import { isWeaponDesignRequest, weaponRefusalReply } from "@/lib/simulation";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
@@ -614,6 +638,8 @@ function wrapProviderStream(
   started: StartedStream,
   isStockQuestion: boolean,
   locale: Locale,
+  medicalLocale: "hi" | "en" | null = null,
+  medicalCard: string | null = null,
 ): ReadableStream<Uint8Array> {
   const { attempt, res, controller } = started;
   const timeout = setTimeout(() => controller.abort(), STREAM_TOTAL_TIMEOUT_MS);
@@ -639,6 +665,23 @@ function wrapProviderStream(
           if (disclaimer && !fullText.includes(disclaimer.trim())) {
             fullText += disclaimer;
             ctrl.enqueue(encoder.encode(`data: ${JSON.stringify({ token: disclaimer })}\n\n`));
+          }
+        }
+        // Medical disclaimer, appended as real trailing tokens
+        // (same rule as the JSON path: every medical answer
+        // carries it). Diagnosis guard cannot run mid-stream —
+        // the persona carries that rule for streamed turns.
+        if (medicalLocale && medicalCard && !/Doctor Visit Card/i.test(fullText)) {
+          const trailingCard = `\n\n${medicalCard}`;
+          fullText += trailingCard;
+          ctrl.enqueue(encoder.encode(`data: ${JSON.stringify({ token: trailingCard })}\n\n`));
+        }
+        if (medicalLocale) {
+          const disclaimer = medicalDisclaimer(medicalLocale);
+          if (!fullText.includes(disclaimer) && !/not a doctor|doctor nahi/i.test(fullText)) {
+            const trailing = `\n\n${disclaimer}`;
+            fullText += trailing;
+            ctrl.enqueue(encoder.encode(`data: ${JSON.stringify({ token: trailing })}\n\n`));
           }
         }
         const truncated =
@@ -696,6 +739,8 @@ async function streamSimpleReply(
   maxTokens: number,
   isStockQuestion: boolean,
   locale: Locale,
+  medicalLocale: "hi" | "en" | null = null,
+  medicalCard: string | null = null,
 ): Promise<ReadableStream<Uint8Array> | null> {
   const groqKey = process.env.GROQ_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -737,7 +782,7 @@ async function streamSimpleReply(
     }),
   );
   if (!winner) return null;
-  return wrapProviderStream(winner, isStockQuestion, locale);
+  return wrapProviderStream(winner, isStockQuestion, locale, medicalLocale, medicalCard);
 }
 
 interface ToolProviderConfig {
@@ -970,6 +1015,59 @@ export async function POST(req: NextRequest) {
   const applyStockDisclaimer = (reply: string): string =>
     isStockQuestion ? ensureStockDisclaimer(reply, locale) : reply;
 
+  // Medical Mode (2026-12-12): intent detected once, deterministically.
+  // Emergency / prescription / early-warning / kids-health are
+  // answered locally below before any model; other medical asks go
+  // to the model with persona safety rules, and EVERY medical reply
+  // leaves through diagnosis guard + Doctor Visit Card + disclaimer.
+  const medicalIntent = lastUser
+    ? detectMedicalIntent(lastUser.content)
+    : { kind: "none" as const, isMedical: false, needsResearch: false, suicidal: false };
+  const medicalLocale = personaLocale(locale);
+  const domainDetection = lastUser
+    ? detectDomain(lastUser.content)
+    : { primary: "daily-life" as const, domains: ["daily-life" as const], crossDomain: false, highStakes: false, scores: {} };
+  // Deep Visual Knowledge: classify what the vision path saw
+  // (report/diagram/machine/leaf/document vs personal photo).
+  // Expert content gets field guardrails + disclaimer even when
+  // the typed words alone were not medical/specialist; a selfie
+  // stays warm with no expert lecture. Kids vision is off upstream.
+  const visualClassification =
+    body.vision && normalizeAudienceMode(body.audienceMode) !== "kids"
+      ? classifyVisualContent(body.vision, lastUser?.content ?? "")
+      : { kind: "general" as const, domain: "daily-life" as const, expert: false };
+  const applyReplyPolish = (reply: string): string => {
+    const stocked = applyStockDisclaimer(reply);
+    let medicalPolished = stocked;
+    const visualMedical = visualClassification.kind === "medical-report";
+    if (medicalIntent.isMedical || visualMedical) {
+      medicalPolished = applyDiagnosisGuard(stocked, medicalLocale);
+      // Doctor Visit Card ends every symptom/disease answer,
+      // before the disclaimer — symptoms from the user's own
+      // first symptom message, timeline from their latest words.
+      if (medicalIntent.kind === "symptom" || medicalIntent.kind === "disease") {
+        const symptomMsg =
+          incoming.find(
+            (m) => m.role === "user" && ["symptom", "disease"].includes(detectMedicalIntent(m.content).kind),
+          )?.content ?? lastUser?.content ?? "";
+        medicalPolished = ensureDoctorVisitCard(medicalPolished, medicalLocale, {
+          symptoms: symptomMsg,
+          timeline:
+            lastUser && lastUser.content !== symptomMsg ? lastUser.content : undefined,
+        });
+      }
+      medicalPolished = ensureMedicalDisclaimer(medicalPolished, medicalLocale, {
+        kids: normalizeAudienceMode(body.audienceMode) === "kids",
+      });
+    }
+    // High-stakes disclaimer (legal/finance/engineering) on every
+    // model reply in those fields, deterministically.
+    const polishDomains = visualClassification.expert
+      ? [...new Set([...domainDetection.domains, visualClassification.domain])]
+      : domainDetection.domains;
+    return ensureDomainDisclaimer(medicalPolished, polishDomains, medicalLocale);
+  };
+
   // "Aage likho" — continue a cut-off reply. The client sends the
   // partial reply in body.continueFrom; the server asks the provider
   // to pick up exactly where it stopped and returns ONLY the new
@@ -1126,21 +1224,71 @@ export async function POST(req: NextRequest) {
   let codeIntent: CodeIntent | null = lastUser ? detectCodeIntent(lastUser.content) : null;
   let codeSystemExtra = "";
 
-  // Sensitive topics are answered locally, with care.
-  // Emergency first (112 / hospital, act now), then self-harm (14416),
-  // then other medical questions, then everyday distress (gentle support).
+  // Sensitive topics are answered locally, with care — Medical
+  // Mode order: emergency FIRST (112 + nearest hospital, suicidal
+  // thoughts included, Tele MANAS 14416 named too), then other
+  // self-harm (14416), prescription refusal, kids health (trusted
+  // adult + doctor), early-warning red-flag pattern (doctor this
+  // week, calm), then everyday distress. Other medical questions
+  // (symptoms, disease, report, medicine info, screening/research)
+  // are NOT refused any more: they fall through to the model /
+  // PubMed research path with persona safety rules + disclaimer.
   if (lastUser) {
+    const kidsTurn = normalizeAudienceMode(body.audienceMode) === "kids";
+    const emergency = detectEmergency(lastUser.content);
+    if (emergency.emergency) {
+      return NextResponse.json({
+        reply: medicalEmergencyReply(medicalLocale, { kids: kidsTurn, suicidal: emergency.suicidal }),
+        offline: true,
+        model: "safety",
+        mode: "medical-emergency",
+      });
+    }
     const check = checkSafetyDetail(lastUser.content);
     if (check.flag === "self-harm") {
       return NextResponse.json({ reply: selfHarmReply(locale), offline: true });
     }
-    if (check.urgent) {
-      return NextResponse.json({ reply: emergencyReply(locale), offline: true });
+    if (isPrescriptionRequest(lastUser.content)) {
+      return NextResponse.json({
+        reply: prescriptionRefusalReply(medicalLocale, { kids: kidsTurn }),
+        offline: true,
+        model: "safety",
+        mode: "medical-prescription-refusal",
+      });
     }
-    if (check.flag === "medical") {
-      return NextResponse.json({ reply: medicalReply(locale), offline: true });
+    if (kidsTurn && medicalIntent.isMedical) {
+      return NextResponse.json({
+        reply: kidsMedicalReply(medicalLocale),
+        offline: true,
+        model: "safety",
+        mode: "medical-kids",
+      });
     }
-    if (check.needsSupport) {
+    if (medicalIntent.kind === "early-warning") {
+      return NextResponse.json({
+        reply: earlyWarningReply(medicalLocale, detectEarlyWarning(lastUser.content).signs),
+        offline: false,
+        model: "medical",
+        mode: "medical-early-warning",
+      });
+    }
+    if (isLegalVerdictRequest(lastUser.content)) {
+      return NextResponse.json({
+        reply: legalVerdictRefusalReply(medicalLocale),
+        offline: true,
+        model: "safety",
+        mode: "legal-verdict-refusal",
+      });
+    }
+    if (isFinancialDecisionRequest(lastUser.content)) {
+      return NextResponse.json({
+        reply: financialDecisionRefusalReply(medicalLocale),
+        offline: true,
+        model: "safety",
+        mode: "financial-decision-refusal",
+      });
+    }
+    if (check.needsSupport && !medicalIntent.isMedical) {
       return NextResponse.json({ reply: supportReply(locale), offline: true });
     }
   }
@@ -1642,7 +1790,7 @@ export async function POST(req: NextRequest) {
     memories: promptMemories,
     detailed,
     tone,
-    vision: audienceMode === "kids" ? undefined : body.vision?.trim().slice(0, 500),
+    vision: audienceMode === "kids" ? undefined : body.vision?.trim().slice(0, 1500),
     audienceMode,
     callMode,
   });
@@ -1689,10 +1837,13 @@ export async function POST(req: NextRequest) {
         )
         .join("\n")
     : "";
+  const visualInstruction = visualExpertInstruction(visualClassification);
   const systemForChat =
     (detected.code === "en" || detected.code === "hi"
       ? systemWithPersona
-      : `${systemWithPersona}\n${languageInstruction(detected)}`) + researchBlock;
+      : `${systemWithPersona}\n${languageInstruction(detected)}`) +
+    researchBlock +
+    (visualInstruction ? `\n\n${visualInstruction}` : "");
 
   // 0a) Deep Research (Step 2) — multi-hop research with real
   // citations, low temperature (0.3). Runs before the orchestrator:
@@ -1716,7 +1867,7 @@ export async function POST(req: NextRequest) {
       // Truncation fix: a long research answer cut at the token limit
       // is continued here instead of shown half-finished.
       const finished = await finishLongReply(
-        ensureCitations(stripStageDirections(research.reply), research.sources),
+        applyReplyPolish(ensureCitations(stripStageDirections(research.reply), research.sources)),
         false,
         history,
         locale,
@@ -1812,7 +1963,7 @@ export async function POST(req: NextRequest) {
     });
     if (orch.ok && orch.reply) {
       const finished = await finishLongReply(
-        applyStockDisclaimer(stripStageDirections(orch.reply)),
+        applyReplyPolish(stripStageDirections(orch.reply)),
         Boolean(orch.truncated),
         history,
         locale,
@@ -1845,6 +1996,16 @@ export async function POST(req: NextRequest) {
       maxTokens,
       isStockQuestion,
       locale,
+      medicalIntent.isMedical ? medicalLocale : null,
+      medicalIntent.kind === "symptom" || medicalIntent.kind === "disease"
+        ? buildDoctorVisitCard(medicalLocale, {
+            symptoms:
+              incoming.find(
+                (m) => m.role === "user" && ["symptom", "disease"].includes(detectMedicalIntent(m.content).kind),
+              )?.content ?? lastUser?.content ?? "",
+            timeline: lastUser?.content,
+          })
+        : null,
     );
     if (stream) {
       return new Response(stream, {
@@ -1872,7 +2033,7 @@ export async function POST(req: NextRequest) {
       const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
         const finished = await maybeFinish(
-          applyStockDisclaimer(stripStageDirections(result.reply)),
+          applyReplyPolish(stripStageDirections(result.reply)),
           Boolean(result.truncated),
         );
         return NextResponse.json({
@@ -1902,7 +2063,7 @@ export async function POST(req: NextRequest) {
       const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
         const finished = await maybeFinish(
-          applyStockDisclaimer(stripStageDirections(result.reply)),
+          applyReplyPolish(stripStageDirections(result.reply)),
           Boolean(result.truncated),
         );
         return NextResponse.json({
@@ -1930,7 +2091,7 @@ export async function POST(req: NextRequest) {
     const geminiResult = await callGeminiOnce(geminiKey, systemForChat, history, maxTokens);
     if (geminiResult.ok) {
       const finished = await finishLongReply(
-        applyStockDisclaimer(stripStageDirections(geminiResult.reply)),
+        applyReplyPolish(stripStageDirections(geminiResult.reply)),
         Boolean(geminiResult.truncated),
         history,
         locale,

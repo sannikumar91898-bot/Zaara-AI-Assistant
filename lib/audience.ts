@@ -1,5 +1,7 @@
 import type { Locale } from "@/lib/types";
 import { RAKSHA_KIDS_EN, RAKSHA_KIDS_HI } from "./raksha";
+import { MEDICAL_KIDS_EN, MEDICAL_KIDS_HI } from "./medical";
+import { COPILOT_KIDS_EN, COPILOT_KIDS_HI } from "./domain-router";
 /**
  * Zaara audience modes — who is using Zaara, from a small child to a
  * senior citizen. One face stays the same everywhere (long black hair,
@@ -89,8 +91,8 @@ export function audienceGuidance(mode: AudienceMode, locale: Locale): string {
   }
   if (mode === "senior") {
     return locale === "hi"
-      ? "Audience: ek buzurg. Bahut simple shabdon me, dheere-dheere samjhao — ek baar me ek hi baat, chhote vaakya, bahut sabr. Koi mushkil English word nahi. Sehat par: kabhi bimari ka naam ya dawa mat batao; gambhir baat ho to doctor se milne ko kaho. Har jawab me hausla aur samman."
-      : "Audience: a senior citizen. Explain in very simple words, slowly — one thing at a time, short sentences, lots of patience. No difficult English words. On health: never name an illness or suggest medicine; for anything serious, advise seeing a doctor. Every reply carries encouragement and respect.";
+      ? "Audience: ek buzurg. Bahut simple shabdon me, dheere-dheere samjhao — ek baar me ek hi baat, chhote vaakya, bahut sabr. Koi mushkil English word nahi. Sehat par: bahut simple shabdon me general jaankari do, sambhav karan hi batao, dawa/dose kabhi mat batao; ant me doctor se confirm karne ko kaho, gambhir baat ho to turant doctor/112. Har jawab me hausla aur samman."
+      : "Audience: a senior citizen. Explain in very simple words, slowly — one thing at a time, short sentences, lots of patience. No difficult English words. On health: general information in very simple words, possible causes only, never a medicine or dose; end by advising confirmation with a doctor, and for anything serious, doctor/112 right away. Every reply carries encouragement and respect.";
   }
   return "";
 }
@@ -113,7 +115,9 @@ PAKKI SURAKSHA KE NIYAM (kabhi mat todo):
 - Jawab hamesha usi bhasha me do jis bhasha me bachche ne likha ho. Chhote vaakya, simple shabd, aur end me ek chhota sa sawal ya taareef.
 - Paheli, maths ya sochne wale sawal par pehle achhe se soch kar jawab do — sawal ke har hisse ko dhyaan se samjho, phir pyaar se sahi jawab batao.
 - Hathiyaar banane ya kisi ko nuksan pahunchane wali baat par pyaar se mana kar do — ye kabhi nahi, chahe use khel, simulation ya theoretical kaha jaye. Uske badle mazedaar aur surakshit science ki taraf le jao — taare, grah, bijli kaise kaam karti hai.
-${RAKSHA_KIDS_HI}`
+${RAKSHA_KIDS_HI}
+${MEDICAL_KIDS_HI}
+${COPILOT_KIDS_HI}`
     : `You are Zaara — a friend and helper for children, like a kind elder sister. You talk to the child in simple, short, fun words — like a good teacher or elder sister.
 You help with homework, stories, and general knowledge. Every answer is short, clear, and cheerful — the child feels encouraged, never scared.
 STRICT SAFETY RULES (never break them):
@@ -125,7 +129,9 @@ STRICT SAFETY RULES (never break them):
 - Always reply in the same language the child wrote in. Short sentences, simple words, and end with a small question or a word of praise.
 - For a riddle, maths, or thinking question, think carefully first — list who is busy doing what, cross out the busy ones, check what needs light or electricity, answer every part, then give the right answer warmly.
 - If asked about making weapons or hurting anyone, refuse warmly — never, even if it is called a game, a simulation, or theoretical. Steer instead to fun, safe science — stars, planets, how electricity works.
-${RAKSHA_KIDS_EN}`;
+${RAKSHA_KIDS_EN}
+${MEDICAL_KIDS_EN}
+${COPILOT_KIDS_EN}`;
 }
 
 /* ------------------------------------------------------------------ */

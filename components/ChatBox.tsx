@@ -45,7 +45,28 @@ import { logDecision } from "@/lib/decision-engine";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
-import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
+import { checkSafetyDetail, selfHarmReply, supportReply } from "@/lib/safety";
+import {
+  detectEarlyWarning,
+  detectEmergency,
+  detectMedicalIntent,
+  earlyWarningReply,
+  isPrescriptionRequest,
+  kidsMedicalReply,
+  loadTriageState,
+  medicalEmergencyReply,
+  needsTriageQuestions,
+  prescriptionRefusalReply,
+  saveTriageState,
+  clearTriageState,
+  triageQuestionsReply,
+} from "@/lib/medical";
+import {
+  financialDecisionRefusalReply,
+  isFinancialDecisionRequest,
+  isLegalVerdictRequest,
+  legalVerdictRefusalReply,
+} from "@/lib/domain-router";
 import { CALL_SILENCE_MS, SentenceSpeaker, browserVoiceInfo, checkMicrophone, createSilenceTrigger, isServerVoiceBusy, isServerVoiceDown, lastMeasuredDownloadBytesPerSecond, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
 import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
 import { startGeminiLiveCall, type GeminiLiveCall } from "@/lib/gemini-live";
@@ -2120,33 +2141,68 @@ export default function ChatBox() {
       // Haptics (native shell only, no-op on web): the send buzz.
       void hapticSend();
 
-      // Sensitive topics are answered locally, with care — never sent on.
-      // Emergency first (112 / hospital), then self-harm (14416),
-      // then other medical questions, then everyday distress.
+      // Sensitive topics are answered locally, with care — Medical
+      // Mode order, same as the server: emergency FIRST (112 +
+      // nearest hospital), self-harm (14416), prescription refusal,
+      // kids health (trusted adult + doctor), early-warning pattern
+      // (doctor this week). Other medical questions fall through to
+      // the server (persona safety rules + PubMed research +
+      // disclaimer) — they are no longer blanket-refused.
+      const medicalLocale = locale === "hi" ? "hi" : "en";
+      const kidsTurn = normalizeAudienceMode(profile?.audienceMode) === "kids";
+      const medicalIntent = detectMedicalIntent(text);
+      const emergency = detectEmergency(text);
       const check = checkSafetyDetail(text);
-      if (check.flag === "self-harm") {
-        const reply = selfHarmReply(locale);
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
-        showSpeakingFor(reply);
+      const localSafetyReply = emergency.emergency
+        ? medicalEmergencyReply(medicalLocale, { kids: kidsTurn, suicidal: emergency.suicidal })
+        : check.flag === "self-harm"
+          ? selfHarmReply(locale)
+          : isPrescriptionRequest(text)
+            ? prescriptionRefusalReply(medicalLocale, { kids: kidsTurn })
+            : kidsTurn && medicalIntent.isMedical
+              ? kidsMedicalReply(medicalLocale)
+              : medicalIntent.kind === "early-warning"
+                ? earlyWarningReply(medicalLocale, detectEarlyWarning(text).signs)
+                : isLegalVerdictRequest(text)
+                  ? legalVerdictRefusalReply(medicalLocale)
+                  : isFinancialDecisionRequest(text)
+                    ? financialDecisionRefusalReply(medicalLocale)
+                    : check.needsSupport && !medicalIntent.isMedical
+                  ? supportReply(locale)
+                  : null;
+      if (localSafetyReply) {
+        // Red flag stops triage Q&A immediately (112 first above).
+        if (emergency.emergency) clearTriageState(session.id);
+        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(localSafetyReply)] });
+        showSpeakingFor(localSafetyReply);
         return;
       }
-      if (check.urgent) {
-        const reply = emergencyReply(locale);
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
-        showSpeakingFor(reply);
-        return;
-      }
-      if (check.flag === "medical") {
-        const reply = medicalReply(locale);
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
-        showSpeakingFor(reply);
-        return;
-      }
-      if (check.needsSupport) {
-        const reply = supportReply(locale);
-        persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
-        showSpeakingFor(reply);
-        return;
+
+      // Smart Clinical Triage: a symptom message first gets 2-3
+      // short essential questions (never a lecture, never 10
+      // questions). State lives on this device per chat session
+      // (true deletion wired); the user's answer then falls
+      // through to the server, whose persona gives differential
+      // possibilities, tests to ask the doctor about, care plan
+      // and a Doctor Visit Card. Kids health already returned
+      // above; report/medicine/research have their own paths.
+      if (!kidsTurn) {
+        const triage = loadTriageState(session.id);
+        if (triage?.stage === "asked" && text.trim()) {
+          saveTriageState({ ...triage, stage: "answered", answers: text.trim().slice(0, 500), updatedAt: Date.now() });
+        } else if (!triage && needsTriageQuestions(text)) {
+          saveTriageState({
+            sessionId: session.id,
+            symptomText: text.trim().slice(0, 500),
+            stage: "asked",
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          });
+          const reply = triageQuestionsReply(medicalLocale, text);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
       }
 
       // A Gmail send is awaiting confirmation ("Bhej dun?").

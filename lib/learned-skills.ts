@@ -25,6 +25,8 @@
  * skill the client sends with the task.
  */
 
+import { detectDomain, isDomainId, type DomainId } from "./domain-router";
+
 export const LEARNED_SKILLS_KEY = "zaara.learned-skills.v1";
 const MAX_LEARNED_SKILLS = 30;
 
@@ -40,6 +42,12 @@ export interface LearnedSkill {
   codeSnippet?: string;
   /** Task words that should match this skill again. */
   keywords: string[];
+  /**
+   * Skill Vault domain tag (Co-Pilot Engine 5). Optional for
+   * backward compatibility: skills stored before domain tagging
+   * have no domain and are inferred on read (skillDomain below).
+   */
+  domain?: DomainId;
   createdAt: number;
   /** How many times the swarm reused it. */
   uses: number;
@@ -73,6 +81,23 @@ export function loadLearnedSkills(): LearnedSkill[] {
 }
 
 /**
+ * Domain of a skill: its stored tag when valid, else inferred
+ * deterministically from name/description/keywords — old stored
+ * skills keep working without migration.
+ */
+export function skillDomain(
+  skill: Pick<LearnedSkill, "name" | "description" | "keywords" | "domain">,
+): DomainId {
+  if (isDomainId(skill.domain)) return skill.domain;
+  return detectDomain(`${skill.name} ${skill.description} ${(skill.keywords ?? []).join(" ")}`).primary;
+}
+
+/** Skills in one domain (Skill Vault view), tags inferred for old skills. */
+export function learnedSkillsByDomain(domain: DomainId): LearnedSkill[] {
+  return loadLearnedSkills().filter((s) => skillDomain(s) === domain);
+}
+
+/**
  * Save a newly learned skill. Returns the saved skill, or null when
  * a skill with the same name already exists (she reuses instead of
  * duplicating) or the input is unusable.
@@ -91,6 +116,9 @@ export function saveLearnedSkill(
     steps: input.steps.map((s) => String(s).slice(0, 200)).slice(0, 8),
     ...(input.codeSnippet ? { codeSnippet: input.codeSnippet.slice(0, 1000) } : {}),
     keywords: (input.keywords ?? []).map((k) => String(k).toLowerCase().slice(0, 40)).slice(0, 10),
+    domain: isDomainId(input.domain)
+      ? input.domain
+      : detectDomain(`${name} ${input.description} ${(input.keywords ?? []).join(" ")}`).primary,
     createdAt: Date.now(),
     uses: 0,
   };
@@ -142,14 +170,18 @@ export function scrubLearnedSkills(needle: string): number {
  */
 export function matchLearnedSkill(
   task: string,
-  skills: Pick<LearnedSkill, "id" | "name" | "description" | "steps" | "keywords">[],
+  skills: Pick<LearnedSkill, "id" | "name" | "description" | "steps" | "keywords" | "domain">[],
 ): (typeof skills)[number] | null {
   const lower = (task ?? "").toLowerCase();
   if (!lower || !skills?.length) return null;
+  const taskDomain = detectDomain(task).primary;
   let best: (typeof skills)[number] | null = null;
   let bestScore = 0;
   for (const skill of skills) {
     let score = 0;
+    // Same-domain skills win ties (Skill Vault); daily-life is the
+    // home field and earns no bonus.
+    if (taskDomain !== "daily-life" && skillDomain(skill) === taskDomain) score += 1;
     for (const kw of skill.keywords ?? []) {
       if (kw && lower.includes(kw.toLowerCase())) score += 2;
     }

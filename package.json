@@ -35,7 +35,9 @@
     "dev": "next dev",
     "lint": "next lint",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "check:medical": "node scripts/check-medical.mjs",
+    "check:copilot": "node scripts/check-copilot.mjs"
   },
   "version": "1.0.0"
 }

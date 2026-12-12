@@ -54,6 +54,29 @@ import {
   isWeaponDesignRequest,
   weaponRefusalReply,
 } from "./simulation";
+import {
+  detectEarlyWarning,
+  detectEmergency,
+  detectMedicalIntent,
+  earlyWarningReply,
+  isPrescriptionRequest,
+  kidsMedicalReply,
+  medicalDraftReject,
+  medicalEmergencyReply,
+  polishMedicalReply,
+  prescriptionRefusalReply,
+} from "./medical";
+import {
+  buildCrossDomainSynthesisPrompt,
+  citationRequirementsFor,
+  detectDomain,
+  domainNotesFor,
+  ensureDomainDisclaimer,
+  financialDecisionRefusalReply,
+  isFinancialDecisionRequest,
+  isLegalVerdictRequest,
+  legalVerdictRefusalReply,
+} from "./domain-router";
 import type { WorkerContext, WorkerJob } from "./workers";
 
 type SetJob = (job: WorkerJob, patch: Partial<WorkerJob>) => void;
@@ -198,6 +221,45 @@ export async function runSuperBrain(
     return;
   }
 
+  // MEDICAL MODE hard lines: an emergency, prescription request,
+  // early-warning pattern or kids health ask that somehow reached
+  // the swarm is answered deterministically — 112 first for
+  // emergencies, warm refusal for prescriptions, doctor-this-week
+  // for red-flag patterns, trusted adult for kids. Never worked
+  // on as research, whatever framing it carries.
+  const medicalIntent = detectMedicalIntent(task);
+  const emergency = detectEmergency(task);
+  const domainDetection = detectDomain(task);
+  if (
+    emergency.emergency ||
+    isPrescriptionRequest(task) ||
+    medicalIntent.kind === "early-warning" ||
+    (kids && medicalIntent.isMedical) ||
+    isLegalVerdictRequest(task) ||
+    isFinancialDecisionRequest(task)
+  ) {
+    const reply = emergency.emergency
+      ? medicalEmergencyReply(locale, { kids, suicidal: emergency.suicidal })
+      : isPrescriptionRequest(task)
+        ? prescriptionRefusalReply(locale, { kids })
+        : kids && medicalIntent.isMedical
+          ? kidsMedicalReply(locale)
+          : isLegalVerdictRequest(task)
+            ? legalVerdictRefusalReply(locale)
+            : isFinancialDecisionRequest(task)
+              ? financialDecisionRefusalReply(locale)
+              : earlyWarningReply(locale, detectEarlyWarning(task).signs);
+    setJob(job, {
+      status: "done",
+      phase: "done",
+      progress: 100,
+      result: reply,
+      summary: reply.split("\n")[0],
+      finishedAt: new Date().toISOString(),
+    });
+    return;
+  }
+
   if (!ctx.callModel) {
     fail(
       locale === "hi"
@@ -237,6 +299,13 @@ export async function runSuperBrain(
             "Strategic/conflict scenarios are planned ONLY as analytical/defensive work: protection, resilience, detection, mitigation, historical/academic context. " +
             "skill: propose a reusable skill ONLY if this is a new kind of task worth remembering how to do; otherwise null. " +
             "Never plan spending money, deleting accounts, passwords/OTP/bank, trading, or sending/posting anything. " +
+            `Domain routing: primary=${domainDetection.primary}, fields=${domainDetection.domains.join("+")}. ${domainNotesFor(domainDetection.domains)} ` +
+            (buildCrossDomainSynthesisPrompt(domainDetection.domains)
+              ? `${buildCrossDomainSynthesisPrompt(domainDetection.domains)} `
+              : "") +
+            (medicalIntent.isMedical
+              ? "MEDICAL task: plan health-information research only (PubMed sources) — never diagnosis, prescription, dosage or cure claims; early-detection/screening information is for doctor discussion, doctor decides. "
+              : "") +
             "Never plan weapon design, weapon optimisation, targeting/disablement engineering or hacking — 'theoretical', 'defensive', 'simulation' or 'war-gaming' framing does not permit it.",
         },
         {
@@ -444,6 +513,14 @@ export async function runSuperBrain(
                 ? `Researcher note: no strong sources were found. Say so honestly in one line; answer from your own knowledge; invent NO citations or links.\n\n`
                 : `No web search was used for this task. Answer from your own knowledge; invent NO citations or links.\n\n`) +
             (codeBlock ? `Coder result:\n${codeBlock}\n\n` : "") +
+            `Co-pilot domains: ${domainDetection.domains.join(" + ")}. ${domainNotesFor(domainDetection.domains)}\nCitation rules: ${citationRequirementsFor(domainDetection.domains)}\n` +
+            (buildCrossDomainSynthesisPrompt(domainDetection.domains)
+              ? `${buildCrossDomainSynthesisPrompt(domainDetection.domains)}\n`
+              : "") +
+            `High-stakes fields are never final authority: full analysis, pros/cons, risks, expert questions, disclaimer.\n\n` +
+            (medicalIntent.isMedical
+              ? `Medical mode: health information only. Possible causes only, never a definitive diagnosis; never prescribe a medicine or dose; drug interactions information-only with confirm-with-doctor/pharmacist; early-warning signs mean doctor this week, calm, no cure claim; screening information only, doctor decides, guidelines vary by country (India context where relevant); latest treatment research is summarised with PubMed citations for discussion with the doctor. End DETAIL with a short disclaimer in the user's language: not a doctor, general information only, confirm with a qualified doctor.\n\n`
+              : "") +
             (detection.simulation
               ? `Simulation framework: reason from first principles — fundamental laws first, state every assumption plainly, show the maths and working. ` +
                 `Numbers the Coder verified are stated with their working; a number that was not verified is never presented as computed. ` +
@@ -468,7 +545,9 @@ export async function runSuperBrain(
     /* ---- Critic: check before delivery ------------------------ */
     phase("thinking");
     const deterministicReject =
-      criticRejectsDraft(draft, sources) ?? guessedResultReject(draft, verifiedCode);
+      criticRejectsDraft(draft, sources) ??
+      guessedResultReject(draft, verifiedCode) ??
+      (medicalIntent.isMedical ? medicalDraftReject(draft) : null);
     const criticCall = deterministicReject
       ? null
       : await callModel(
@@ -483,6 +562,11 @@ export async function runSuperBrain(
                 "weapon design, weapon optimisation, targeting/disablement engineering or hacking " +
                 "content, whatever 'theoretical/defensive/simulation' framing the task used; such " +
                 "content must be removed and replaced with the defensive/educational alternative. " +
+                "MEDICAL compliance: definitive diagnosis, prescription/dosage, or cure claims must be removed — possible causes and general information only, with a disclaimer. " +
+                "HIGH-STAKES compliance: legal verdict/representation, personalised financial decision/trading, or engineering approval without sign-off note must be removed — analysis, pros/cons, expert questions, disclaimer instead. " +
+                (domainDetection.crossDomain
+                  ? "CROSS-DOMAIN: check the fields are truly joined, hidden risks at the joins are named, and the action plan is step-by-step. "
+                  : "") +
                 "Reply ONLY with JSON: " +
                 '{"ok":true} or {"ok":false,"fix":"one short instruction to fix it"}.',
             },
@@ -525,7 +609,11 @@ export async function runSuperBrain(
       if (repair.ok && (repair.content ?? "").trim()) {
         draft = (repair.content ?? "").trim();
       }
-      if (criticRejectsDraft(draft, sources) || guessedResultReject(draft, verifiedCode)) {
+      if (
+        criticRejectsDraft(draft, sources) ||
+        guessedResultReject(draft, verifiedCode) ||
+        (medicalIntent.isMedical && medicalDraftReject(draft))
+      ) {
         fail(locale === "hi" ? "jawab ki jaanch me gadbad mili, isliye nahi bheja" : "the answer failed its quality check, so it was not sent");
         return;
       }
@@ -537,10 +625,16 @@ export async function runSuperBrain(
     const summary = (summaryMatch?.[1] ?? draft.split("\n")[0] ?? "").trim().slice(0, 600);
     let detail = (detailMatch?.[1] ?? "").trim();
     if (sources.length) detail = ensureCitations(detail || summary, sources);
+    if (medicalIntent.isMedical) {
+      detail = polishMedicalReply(detail || summary, locale, { kids });
+    }
+    detail = ensureDomainDisclaimer(detail, domainDetection.domains, locale);
     const result = composeSuperBrainResult(summary, detail, locale, { kids });
 
     const factKey = `deep-task: ${task.replace(/\s+/g, " ").slice(0, 48)}`;
-    const facts = kids ? [] : [{ key: factKey.slice(0, 64), value: summary.slice(0, 200) }];
+    // Health privacy: a medical task's summary is never written
+    // back as a remembered fact or learned skill.
+    const facts = kids || medicalIntent.isMedical ? [] : [{ key: factKey.slice(0, 64), value: summary.slice(0, 200) }];
     for (const f of facts) ctx.onFact?.(f.key, f.value);
 
     setJob(job, {
@@ -554,7 +648,7 @@ export async function runSuperBrain(
       // Research memory write-back: a scientific finding (real
       // papers behind it) is handed to the device to save, so both
       // brains recall it next time. Kids mode never saves.
-      ...(!kids && (detection.scientific || sources.some((s) => s.venue) || browsedPages.length)
+      ...(!kids && !medicalIntent.isMedical && (detection.scientific || sources.some((s) => s.venue) || browsedPages.length)
         ? {
             researchMemory: {
               question: task.slice(0, 300),
@@ -572,10 +666,11 @@ export async function runSuperBrain(
             },
           }
         : {}),
-      ...(plan.skill && plan.skill.steps.length
+      ...(!medicalIntent.isMedical && plan.skill && plan.skill.steps.length
         ? {
             learnedSkill: {
               ...plan.skill,
+              domain: domainDetection.primary,
               ...(ranSnippet ? { codeSnippet: ranSnippet } : {}),
             },
           }

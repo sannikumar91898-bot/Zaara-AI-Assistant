@@ -24,6 +24,15 @@ import type { WebSearchResult } from "./tools";
 import { searchWithRealSources, searchStatus, extractKeywords } from "./search";
 import { formatPaperCitation, isScientificResearchAsk, papersToNotes, searchPapers } from "./papers";
 import type { Paper } from "./papers";
+import {
+  detectMedicalIntent,
+  formatMedicalCitation,
+  isMedicalResearchAsk,
+  medicalSourcesToNotes,
+  polishMedicalReply,
+  searchPubMed,
+} from "./medical";
+import type { MedicalSource } from "./medical";
 import type { DetectedLanguage, ModelCallResult, ModelMessage } from "./orchestrator";
 
 export interface ResearchSource {
@@ -36,6 +45,23 @@ export interface ResearchSource {
   authors?: string[];
   year?: number | null;
   venue?: string;
+  /** PubMed journal + PMID (Medical Mode) — from the NCBI response only. */
+  journal?: string;
+  pmid?: string;
+}
+
+/** PubMed article → research source, real fields only. */
+export function medicalSourceToResearchSource(source: MedicalSource): ResearchSource {
+  return {
+    title: source.title.slice(0, 260),
+    url: source.url,
+    snippet: source.abstract.slice(0, 300),
+    authors: source.authors,
+    year: source.year,
+    venue: source.venue,
+    journal: source.journal,
+    pmid: source.pmid,
+  };
 }
 
 /** Paper → research source, real fields only. */
@@ -142,6 +168,11 @@ export function needsDeepResearch(text: string): boolean {
   // a science topic) is deep research by definition — phrase-bound
   // detection in lib/papers.ts, ordinary talk never matches.
   if (isScientificResearchAsk(text)) return true;
+  // Medical research ask (Medical Mode 2026-12-12): PubMed-backed
+  // deep research. A plain symptom/report/medicine question is
+  // NOT deep research — the fast layer answers it with persona
+  // safety rules; only research-shaped medical asks land here.
+  if (isMedicalResearchAsk(text)) return true;
   const explicit = RESEARCH_SIGNALS.some((w) => lower.includes(w));
   if (!explicit) return false;
   // An explicit "research/latest" ask wins even inside a personal
@@ -275,16 +306,27 @@ export function ensureCitations(reply: string, sources: ResearchSource[]): strin
   if (sources.length === 0) return clean;
   const list = sources
     .map((s, i) =>
-      s.venue
-        ? `[${i + 1}] ${formatPaperCitation({
+      s.pmid
+        ? `[${i + 1}] ${formatMedicalCitation({
+            pmid: s.pmid,
+            title: s.title,
+            authors: s.authors ?? [],
+            journal: s.journal ?? "",
+            year: s.year ?? null,
+            url: s.url,
+            abstract: s.snippet,
+            venue: "PubMed",
+          })}`
+        : s.venue
+          ? `[${i + 1}] ${formatPaperCitation({
             title: s.title,
             authors: s.authors ?? [],
             year: s.year ?? null,
             url: s.url,
             summary: s.snippet,
-            venue: s.venue as Paper["venue"],
-          })}`
-        : `[${i + 1}] ${s.title} — ${s.url}`,
+              venue: s.venue as Paper["venue"],
+            })}`
+          : `[${i + 1}] ${s.title} — ${s.url}`,
     )
     .join("\n");
   const hasInline = /\[\d+\]/.test(clean);
@@ -358,11 +400,23 @@ function finalPrompt(
 ): string {
   const numbered = sources
     .map((s, i) =>
-      s.venue
-        ? `[${i + 1}] ${s.title} — ${(s.authors ?? []).slice(0, 2).join(", ")}${s.year ? ` (${s.year})` : ""}, ${s.venue} — ${s.url}`
-        : `[${i + 1}] ${s.title} — ${s.url}`,
+      s.pmid
+        ? `[${i + 1}] ${formatMedicalCitation({
+            pmid: s.pmid,
+            title: s.title,
+            authors: s.authors ?? [],
+            journal: s.journal ?? "",
+            year: s.year ?? null,
+            url: s.url,
+            abstract: s.snippet,
+            venue: "PubMed",
+          })}`
+        : s.venue
+          ? `[${i + 1}] ${s.title} — ${(s.authors ?? []).slice(0, 2).join(", ")}${s.year ? ` (${s.year})` : ""}, ${s.venue} — ${s.url}`
+          : `[${i + 1}] ${s.title} — ${s.url}`,
     )
     .join("\n");
+  const medical = detectMedicalIntent(question).isMedical;
   return (
     `Answer this question with citations, using ONLY the notes and sources below. ` +
     `Reply in the user's language: ${detected.name} (${detected.code}). ` +
@@ -375,7 +429,10 @@ function finalPrompt(
     `- End with a "Sources:" list containing ONLY the URLs above, in the same order.\n` +
     `- If the notes do not answer the question, say so honestly in one line and do NOT invent facts, links, or citations.\n` +
     `- Never cite a source that is not in the list above. Never invent a URL.\n` +
-    `- Keep the answer structured and short: one-line summary first, then short points, then the Sources list.`
+    `- Keep the answer structured and short: one-line summary first, then short points, then the Sources list.` +
+    (medical
+      ? `\n- MEDICAL MODE: health information only. Never diagnose definitively (possible causes only), never prescribe a medicine or dose, drug-interaction information only with confirm-with-doctor/pharmacist. Differential: 2-3 possible conditions as possibilities only, tests/scans to ask the doctor about, standard treatment CATEGORIES with citations, home care diet/rest/precautions. End with a Doctor Visit Card (symptoms + timeline + questions), then a short disclaimer in the user's language: not a doctor, general information only, confirm with a qualified doctor.`
+      : ``)
   );
 }
 
@@ -405,6 +462,32 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
   // free, no key. Papers join the same source list with real
   // title/authors/year citations. If both APIs fail, nothing is
   // added and the web chain + honest fallback carry on as before.
+  // Medical research ask (Medical Mode 2026-12-12): the Researcher
+  // reads real PubMed studies (NCBI E-utilities, free, no key)
+  // alongside arXiv/Semantic Scholar. Citations carry title,
+  // authors, journal, year and PMID from the API response itself.
+  // If PubMed fails, nothing is added and the note says so —
+  // no medical citation may be invented.
+  const medicalIntent = detectMedicalIntent(question);
+  if (medicalIntent.needsResearch) {
+    const pubmed = await searchPubMed(question);
+    if (pubmed.sources.length) {
+      notes.push(`PubMed studies found:\n${medicalSourcesToNotes(pubmed.sources)}`.slice(0, 2500));
+      for (const src of pubmed.sources) {
+        const rs = medicalSourceToResearchSource(src);
+        if (!sources.has(rs.url)) sources.set(rs.url, rs);
+      }
+    } else if (pubmed.failed.length) {
+      notes.push(
+        "PubMed note: PubMed did not answer just now — no medical citation may be invented; answer from general knowledge labelled as such.",
+      );
+    } else {
+      notes.push(
+        "PubMed note: PubMed answered but found no matching study — no medical citation may be invented.",
+      );
+    }
+  }
+
   if (isScientificResearchAsk(question)) {
     const paperResult = await searchPapers(question);
     if (paperResult.papers.length) {
@@ -496,9 +579,14 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
   // Enforce citations server-side: even if the model dropped the
   // [1]/[2] markers or the Sources list, the reply leaves here with
   // the real Sources list attached.
+  const cited = ensureCitations(finalCall.content!.trim(), sourceList);
   return {
     ok: true,
-    reply: ensureCitations(finalCall.content!.trim(), sourceList),
+    // Medical answers leave with diagnosis guard + disclaimer,
+    // deterministically, whatever the model wrote.
+    reply: medicalIntent.isMedical
+      ? polishMedicalReply(cited, opts.detected.code === "hi" ? "hi" : "en")
+      : cited,
     sources: sourceList,
     hops,
     queries,

@@ -68,6 +68,10 @@ const WEB_SEARCH_TRIGGERS: RegExp[] = [
   // paper asks only, phrase-bound — "exam paper" / "paper par
   // likho" stay OFF, a science topic alone stays OFF.
   /research papers?|scientific papers?|arxiv|semantic scholar|papers? (dikhao|batao|dhoondho|khojo|laao|lao)|shodh patra|research kya kehti|research kya kehta|vigyan kya kehta|science kya kehti/,
+  // Medical research / screening asks (Medical Mode 2026-12-12):
+  // PubMed-backed cited information. A plain symptom/report stays
+  // OFF here — the fast layer + persona handle it, no web search.
+  /pubmed|medical research|screening|mammography|pap smear|hpv test/,
 ];
 
 /**

@@ -49,12 +49,17 @@ export async function POST(req: NextRequest) {
             parts: [
               { inlineData: { mimeType: "image/jpeg", data: base64 } },
               {
-                text: "In one or two short sentences in English, note only what is visible: the person's expression and mood (happy, tired, sad, excited, calm), where they seem to be, and what they seem to be doing. Plain facts only, no guessing beyond what is visible. Never identify the person — do not guess a name, age, or identity.",
+                // Deep Visual Inspection (2026-12-12): person →
+                // expression/mood/activity (never identity);
+                // report/diagram/machine/crop/document → visible
+                // text, numbers, colours, shapes, abnormalities
+                // transcribed faithfully, unclear parts said so.
+                text: "Inspect this image deeply and report only what is actually visible, in English. If it mainly shows a person: their expression and mood (happy, tired, sad, excited, calm), where they seem to be, and what they seem to be doing — never identify the person, never guess name, age or identity. If it shows a document, medical report, X-ray/scan, science diagram, machine/electrical equipment, crop leaf/plant, or any object with text: transcribe the visible text and numbers faithfully, note colours, shapes and any abnormalities or damage, and say plainly which parts are unclear or unreadable. Plain facts only, no guessing beyond what is visible, no diagnosis.",
               },
             ],
           },
         ],
-        generationConfig: { temperature: 0.4, maxOutputTokens: 200 },
+        generationConfig: { temperature: 0.4, maxOutputTokens: 600 },
       }),
       signal: controller.signal,
     });
@@ -71,7 +76,7 @@ export async function POST(req: NextRequest) {
     if (!description) {
       return NextResponse.json({ error: "vision-failed" }, { status: 502 });
     }
-    return NextResponse.json({ description: description.slice(0, 500) });
+    return NextResponse.json({ description: description.slice(0, 1500) });
   } catch {
     return NextResponse.json({ error: "vision-failed" }, { status: 502 });
   } finally {

@@ -15,10 +15,13 @@ import type { Locale } from "@/lib/types";
  *   (verified via PIB / Ministry of Health and Family Welfare).
  *
  * Compatibility: `checkSafety`, `selfHarmReply` and `medicalReply`
- * keep the exact signatures used elsewhere. `checkSafetyDetail`,
- * `isEmergency`, `emergencyReply`, `checkSupport` and `supportReply`
- * are now wired into both `app/api/chat/route.ts` and
- * `components/ChatBox.tsx`.
+ * keep the exact signatures used elsewhere. Medical Mode
+ * (2026-12-12, lib/medical.ts) superseded the blanket medical
+ * refusal: the chat route and ChatBox now use its deterministic
+ * emergency / prescription / early-warning / kids replies, and
+ * other medical questions get information with safety rules +
+ * disclaimer instead of `medicalReply`. `checkSafetyDetail`
+ * (self-harm / support) is still wired into both.
  */
 
 const SELF_HARM_WORDS = [

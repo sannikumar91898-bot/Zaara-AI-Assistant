@@ -46,6 +46,7 @@ import { instagramStatus, youtubeStatus } from "./publish";
 import { ensureCitations, needsDeepResearch, runDeepResearch } from "./research";
 import { searchWithRealSources } from "./search";
 import { buildMorningDigest } from "./ultron";
+import type { DomainId } from "./domain-router";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -89,6 +90,8 @@ export interface WorkerJob {
     steps: string[];
     codeSnippet?: string;
     keywords: string[];
+    /** Skill Vault domain tag (Co-Pilot Engine 5). */
+    domain?: DomainId;
   };
   /** Super-Brain only: id of a saved skill the swarm reused. */
   reusedSkillId?: string;
@@ -219,6 +222,7 @@ export interface WorkerContext {
     description: string;
     steps: string[];
     keywords: string[];
+    domain?: DomainId;
   }[];
   /** Research System: past findings recalled on this device (RAG-lite). */
   researchMemories?: {
