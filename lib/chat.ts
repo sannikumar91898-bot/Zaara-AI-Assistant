@@ -207,11 +207,11 @@ export async function sendChat({ messages, locale, name, assistantName, memories
   } catch (error) {
     // Stopped by the user — let the caller tell a stop apart from a failure.
     if ((error as { name?: string } | null)?.name === "AbortError") throw error;
-    return { reply: networkErrorReply(locale), offline: true };
+    return { reply: networkErrorReply(locale, lastUser?.text), offline: true };
   }
 
   if (!res.ok) {
-    return { reply: networkErrorReply(locale), offline: true };
+    return { reply: networkErrorReply(locale, lastUser?.text), offline: true };
   }
 
   // Streamed reply (only when onToken was passed and the server chose
@@ -272,11 +272,11 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     } catch (error) {
       // Stream broke (or the user stopped it): keep what arrived.
       if ((error as { name?: string } | null)?.name === "AbortError") throw error;
-      if (!fullText) return { reply: networkErrorReply(locale), offline: true };
+      if (!fullText) return { reply: networkErrorReply(locale, lastUser?.text), offline: true };
       doneMeta = { ...doneMeta, streamError: true, truncated: true, canContinue: true };
     }
     return {
-      reply: fullText.trim() || networkErrorReply(locale),
+      reply: fullText.trim() || networkErrorReply(locale, lastUser?.text),
       offline: false,
       mode: "simple",
       ...doneMeta,
@@ -305,11 +305,11 @@ export async function sendChat({ messages, locale, name, assistantName, memories
   try {
     data = (await res.json()) as typeof data;
   } catch {
-    return { reply: networkErrorReply(locale), offline: true };
+    return { reply: networkErrorReply(locale, lastUser?.text), offline: true };
   }
 
   return {
-    reply: data.reply ?? networkErrorReply(locale),
+    reply: data.reply ?? networkErrorReply(locale, lastUser?.text),
     offline: Boolean(data.offline),
     ...(data.image ? { image: data.image } : {}),
     ...(data.fal?.kind === "image" || data.fal?.kind === "video"
@@ -360,10 +360,25 @@ export function handleRememberCommand(text: string): RememberCommandResult | nul
   return { key: found.key, value: found.value, reply: rememberReply(found, text) };
 }
 
-/** Calm, honest message when the reply could not be fetched at all. */
-export function networkErrorReply(locale: Locale): string {
-  return locale === "hi"
-    ? "Kuch gadbad hui, isliye jawab nahi aa paya. Thodi der me phir koshish karein — aapka message surakshit hai, kuch khoya nahi hai."
+/** Roman-Hinglish markers for error replies (UI chrome stays English). */
+const ROMAN_HINDI_ERROR_WORDS = new Set([
+  "mera", "meri", "mere", "mujhe", "tum", "aap", "kya", "kaise", "hai", "hain",
+  "nahi", "batao", "karo", "chahiye", "paas", "sakta", "sakti", "bina", "aur",
+]);
+
+/**
+ * Calm, honest message when the reply could not be fetched at all.
+ * Language follows the USER's last message, not the English UI chrome
+ * (live failure 2026-12-12: Hinglish question, English error reply).
+ */
+export function networkErrorReply(locale: Locale, userText?: string): string {
+  const words = (userText ?? "").toLowerCase().replace(/[^a-z\s]/g, " ").split(/\s+/).filter(Boolean);
+  const hinglish =
+    locale === "hi" ||
+    looksLikeHindi(userText ?? "") ||
+    words.filter((w) => ROMAN_HINDI_ERROR_WORDS.has(w)).length >= 2;
+  return hinglish
+    ? "Kuch gadbad hui, isliye jawab nahi aa paya. Thodi der me phir koshish karo — tumhara message surakshit hai, kuch khoya nahi hai. Dobara bhejne par main seedha jawab dungi."
     : "Something went wrong, so no reply came through. Please try again in a moment — your message is safe, nothing was lost.";
 }
 

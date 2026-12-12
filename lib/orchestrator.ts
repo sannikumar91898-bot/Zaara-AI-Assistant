@@ -16,6 +16,9 @@
  */
 
 import { calculate, openPage, searchMemory, stockInfo, think, webSearch, youtubeSearch } from "./tools";
+import { needsWebSearch } from "./search";
+
+export { needsWebSearch };
 import type { MemoryFact, OpenPageResult } from "./tools";
 import { detectOpenPageIntent, type PagePreview } from "./browse";
 import { runSkill } from "./skills";
@@ -267,10 +270,17 @@ const MEMORY_WORDS = [
   "yaad hai", "yaad hain", "remember", "what did i tell", "maine kya bataya",
   "tumne kaha tha", "pichli baar", "last time", "bhool gayi", "yaad dila",
 ];
+/**
+ * Explicit search/current-facts words ONLY (routing fix 2026-12-12).
+ * Removed: "compare", "tulna", "step by step", "plan banao",
+ * "roadmap", "in detail", "detail me", "vistaar se", "gehrai se",
+ * "current", bare "khabar" — advice/planning/how-to questions are
+ * answered directly, never sent to web search.
+ */
 const RESEARCH_WORDS = [
-  "research", "search", "dhundo", "dhoondo", "latest", "aaj ki khabar", "current",
-  "news", "khabar", "compare", "tulna", "step by step", "plan banao", "roadmap",
-  "explain in detail", "vistaar se", "gehrai se", "in detail", "detail me",
+  "research", "search karo", "search karke", "dhundo", "dhoondo", "latest",
+  "aaj ki khabar", "aaj ki khabrein", "news batao", "khabar batao",
+  "price kya hai", "daam kya hai",
 ];
 const STOCK_WORDS = [
   "stock", "share", "sensex", "nifty", "bazaar", "bse", "nse",
@@ -289,12 +299,19 @@ function hasMathExpression(text: string): boolean {
  * talk — stays on the cheap 1-turn simple path.
  */
 export function needsOrchestrator(text: string, detailed: boolean): boolean {
-  if (detailed) return true;
+  // A detailed/structured answer does NOT need tools (routing fix
+  // 2026-12-12): "step by step plan do" gets the detailed token budget
+  // on the direct path, not a tool loop that may wander into search.
+  void detailed;
   const lower = (text ?? "").toLowerCase();
   if (hasMathExpression(text)) return true;
   if (MATH_WORDS.some((w) => lower.includes(w))) return true;
   if (MEMORY_WORDS.some((w) => lower.includes(w))) return true;
   if (RESEARCH_WORDS.some((w) => lower.includes(w))) return true;
+  // Deterministic smart-search gate: real-time keywords (news, mausam,
+  // price, score, latest...) reach the tool loop; advice/emotional/
+  // creative questions never do.
+  if (needsWebSearch(text)) return true;
   // Stocks must reach the tool loop (stock_info carries the disclaimer)
   // — previously "Reliance ka share kaisa hai?" fell to the simple
   // 1-turn path with no tool and no disclaimer (live failure 2026-12-10).
@@ -302,8 +319,9 @@ export function needsOrchestrator(text: string, detailed: boolean): boolean {
   // Open a link the user pasted or asked to open ("ye link kholo",
   // "YouTube kholo") — the openPage tool reads the real page.
   if (detectOpenPageIntent(text)) return true;
-  // A long question (over ~280 chars) usually needs reasoning, not a quip.
-  if (text.trim().length > 280 && lower.includes("?")) return true;
+  // NOTE: no length rule (removed 2026-12-12) — a long advice/planning
+  // question is answered directly, not pushed into the tool loop where
+  // the model may wander into web search.
   return false;
 }
 
@@ -375,7 +393,7 @@ export const ORCHESTRATOR_TOOLS: ToolDefinition[] = [
     function: {
       name: "web_search",
       description:
-        "Look up a short public summary on the web (DuckDuckGo, no key). Use it only for current/external facts the user asks about. If it returns no result, say honestly that you could not find it — never invent an answer, a link, or a citation.",
+        "Look up a short public summary on the web (DuckDuckGo, no key). Use it ONLY for real-time facts the user explicitly asks about (news, weather, price, score, latest). NEVER for advice, planning, emotional talk, creative plans, or how-to-build questions — answer those directly from your own knowledge. If it returns no result, say honestly that you could not find it — never invent an answer, a link, or a citation.",
       parameters: {
         type: "object",
         properties: {
@@ -524,8 +542,18 @@ export async function runOrchestrator(opts: RunOrchestratorOptions): Promise<Run
     ...opts.history.map((m) => ({ role: m.role, content: m.content }) as ModelMessage),
   ];
 
+  // Smart search filter (SANNI spec 2026-12-12): when the last user
+  // message needs no web search, search tools are NOT passed to the
+  // model at all — it cannot search even if it wants to. Advice,
+  // emotional and creative-plan questions answer from her own mind.
+  const lastUserText = [...opts.history].reverse().find((m) => m.role === "user")?.content ?? "";
+  const searchAllowed = needsWebSearch(lastUserText);
+  const allowedTools = searchAllowed
+    ? ORCHESTRATOR_TOOLS
+    : ORCHESTRATOR_TOOLS.filter((t) => t.function.name !== "web_search" && t.function.name !== "youtube_search");
+
   for (let turn = 1; turn <= maxTurns; turn++) {
-    const result = await opts.callModel(messages, ORCHESTRATOR_TOOLS);
+    const result = await opts.callModel(messages, allowedTools);
     if (!result.ok) {
       return { ok: false, turns: turn - 1, toolsUsed, retryable: result.retryable ?? true, detail: result.detail };
     }
@@ -565,7 +593,7 @@ export async function runOrchestrator(opts: RunOrchestratorOptions): Promise<Run
 
       let toolText: string;
       try {
-        const executed = await executeTool(call.name, call.args, opts.memories, opts.history, scratchpad, opts.browseBaseUrl, opts);
+        const executed = await executeTool(call.name, call.args, opts.memories, opts.history, scratchpad, opts.browseBaseUrl, opts, searchAllowed);
         toolText = executed.text;
         if (executed.preview) pagePreview = executed.preview;
       } catch {
@@ -607,7 +635,13 @@ async function executeTool(
   scratchpad: string[],
   browseBaseUrl?: string,
   opts?: RunOrchestratorOptions,
+  searchAllowed = false,
 ): Promise<{ text: string; preview?: PagePreview }> {
+  // Deterministic gate, enforced again at execution: no real-time
+  // keyword in the user's message = no search, whatever the model asks.
+  if (!searchAllowed && (name === "web_search" || name === "youtube_search")) {
+    return { text: `${name}: web search is off for this question — answer directly from your own knowledge, warmly and personally. Do not mention search or Wikipedia.` };
+  }
   switch (name) {
     case "calculator": {
       const expr = typeof args.expression === "string" ? args.expression : "";
@@ -641,6 +675,9 @@ async function executeTool(
     }
     case "run_skill": {
       const skill = typeof args.skill === "string" ? args.skill : "";
+      if (!searchAllowed && skill === "research") {
+        return { text: "research: web search is off for this question — answer directly from your own knowledge, warmly and personally. Do not mention search or Wikipedia." };
+      }
       const query = typeof args.query === "string" ? args.query : "";
       const detected = opts?.detected ?? detectChatLanguage(query);
       const locale: "hi" | "en" = detected.code === "hi" || detected.code === "hi-roman" || detected.code === "mr" || detected.code === "ne" ? "hi" : "en";

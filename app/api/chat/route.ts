@@ -225,6 +225,10 @@ function looksCutOff(text: string): boolean {
   const t = (text ?? "").trim();
   if (t.length < 200) return false;
   if (t.endsWith("```")) return false;
+  // A reply ending in a URL / Sources list is finished, not cut off —
+  // the old check marked SANNI's source-list reply truncated and
+  // offered "Continue" on a list of links (2026-12-12).
+  if (/https?:\/\/\S+$/.test(t)) return false;
   return !/[.!?…।”"'`)\]}:;]$/.test(t);
 }
 
@@ -930,6 +934,10 @@ export async function POST(req: NextRequest) {
       : lastUser
         ? detectLocale(lastUser.content)
         : "en";
+  // Error/offline replies follow the USER's language, not the English
+  // UI chrome (live failure 2026-12-12: Hinglish question, English
+  // "Something went wrong while reaching the AI service" reply).
+  const errorLocale: Locale = lastUser ? detectLocale(lastUser.content) : locale;
 
   // Stocks — strong signals only, so "ye share karo" (send/share) does
   // NOT trigger the stock branch. Used by the stock branch below and
@@ -952,7 +960,7 @@ export async function POST(req: NextRequest) {
     const partial = body.continueFrom.trim();
     const cont = await continueTextOnce(partial, incoming, locale);
     if (!cont.ok || !cont.text) {
-      return NextResponse.json({ reply: busyReply(locale), offline: true });
+      return NextResponse.json({ reply: busyReply(errorLocale), offline: true });
     }
     return NextResponse.json({
       reply: cont.text,
@@ -1421,7 +1429,7 @@ export async function POST(req: NextRequest) {
           });
         }
       }
-      return NextResponse.json({ reply: offlineReply(locale), offline: true, mode: "code" });
+      return NextResponse.json({ reply: offlineReply(errorLocale), offline: true, mode: "code" });
     }
     // Provider key exists — the model writes / fixes / explains below.
     codeSystemExtra = codeSystemInstruction(codeIntent.language, codeIntent.kind, locale);
@@ -1431,7 +1439,7 @@ export async function POST(req: NextRequest) {
   const openRouterKey = process.env.OPENROUTER_API_KEY;
   const geminiKey = process.env.GEMINI_API_KEY;
   if (!groqKey && !openRouterKey && !geminiKey) {
-    return NextResponse.json({ reply: offlineReply(locale), offline: true });
+    return NextResponse.json({ reply: offlineReply(errorLocale), offline: true });
   }
 
   // Short by default; detailed (structured, research-style) when the user
@@ -1747,7 +1755,7 @@ export async function POST(req: NextRequest) {
   // All providers failed (or no usable key): honest, calm fallback.
   // The detail names the failing provider(s) so a failed reply can be diagnosed.
   return NextResponse.json({
-    reply: busyReply(locale),
+    reply: busyReply(errorLocale),
     offline: true,
     detail: providerDetails.join(" ") || "no-keys",
   });

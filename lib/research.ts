@@ -50,62 +50,104 @@ export const RESEARCH_MAX_HOPS = 8;
 /* Routing — is this a research question?                              */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Explicit research / current-facts signals ONLY. Advice, planning,
+ * personal and how-to-build questions must NEVER trigger research —
+ * she answers those directly from knowledge (live failure 2026-12-12:
+ * SANNI's 257-char Hinglish planning question matched the old
+ * "long + kaise" rule, Wikipedia keyword-matched "smartphone", and he
+ * got an irrelevant source list instead of a step-by-step plan).
+ * Weak signals removed for the same reason: "jaankari", "ke baare me",
+ * "tell me about", "compare", "step by step", "in detail", "kaise
+ * hota hai", "kab aata hai" — all answerable directly. When in doubt,
+ * answer directly first.
+ */
 const RESEARCH_SIGNALS = [
   "research",
-  "research karke",
-  "research karke batao",
-  "khoj",
   "khoj karke",
   "search karke",
+  "search karo",
   "shodh",
-  "jaanch",
-  "jaankari",
   "pata karo",
   "pata lagao",
-  "gehrai se",
-  "gehraai se",
-  "vistaar se",
-  "vistar se",
-  "in detail",
-  "compare",
-  "tulna",
-  "versus",
-  "vs ",
   "latest news",
+  "latest",
   "aaj ki khabar",
   "aaj ki khabrein",
+  "aaj ka score",
   "current affairs",
-  "tell me about",
-  "ke baare me batao",
-  "ke baare mein batao",
-  "ke baare me",
-  "ke baare mein",
   "what is the latest",
   "sach kya hai",
-  "poori jankari",
-  "puri jankari",
-  "step by step",
-  "kaise hota hai",
-  "kaise kaam karta",
-  "kab aata hai",
-  "kab hota hai",
-  "kab se shuru",
+  "news batao",
+  "khabar batao",
+  "price kya hai",
+  "daam kya hai",
+  "rate kya hai",
 ];
 
 /**
- * True for questions that deserve multi-hop research with citations:
- * explicit research words, "tell me about X", or a long "why/how"
- * question. Short chat, maths and memory questions stay out — the
- * orchestrator handles those.
+ * Personal / advice / planning markers: even a long question with
+ * these is a direct-answer question, unless the user ALSO explicitly
+ * asked for research/latest/current facts above.
+ */
+const ADVICE_SIGNALS = [
+  "mere paas",
+  "mujhe",
+  "main kaise",
+  "kaise kar sakta",
+  "kaise kar sakti",
+  "kaise banau",
+  "kaise banaun",
+  "banani hai",
+  "banana hai",
+  "plan do",
+  "plan banao",
+  "step-by-step",
+  "step by step",
+  "bina paise",
+  "bina ek rupaya",
+  "free me",
+  "free mein",
+  "salah do",
+  "advice",
+  "practical plan",
+];
+
+/**
+ * True ONLY for explicit research requests or clear current-facts
+ * needs. Everything else — advice, planning, personal, how-to-build,
+ * long "kaise/why/how" questions — is answered directly.
  */
 export function needsDeepResearch(text: string): boolean {
   const lower = (text ?? "").toLowerCase();
-  if (RESEARCH_SIGNALS.some((w) => lower.includes(w))) return true;
-  const trimmed = (text ?? "").trim();
-  if (trimmed.length > 220 && trimmed.includes("?") && /kaise|kyun|kyu|why|how/i.test(trimmed)) {
-    return true;
-  }
-  return false;
+  const explicit = RESEARCH_SIGNALS.some((w) => lower.includes(w));
+  if (!explicit) return false;
+  // An explicit "research/latest" ask wins even inside a personal
+  // question; a bare current-facts word inside an advice question
+  // ("latest phone free me kaise milega, plan do") still answers
+  // directly unless research itself was asked for.
+  const askedResearch = /research|khoj karke|search karke|search karo|shodh|pata karo|pata lagao/.test(lower);
+  if (!askedResearch && ADVICE_SIGNALS.some((w) => lower.includes(w))) return false;
+  return true;
+}
+
+/**
+ * True when a reply is (almost) only a source/URL list with no actual
+ * answer — such a reply must never reach the user. The route falls
+ * through to a direct answer instead.
+ */
+export function isSourcesOnlyReply(reply: string): boolean {
+  const clean = (reply ?? "").trim();
+  if (!clean) return true;
+  const withoutUrls = clean
+    .replace(/https?:\/\/[^\s)"\]]+/g, " ")
+    .replace(/^\s*[-•]?\s*\[\d+\]/gm, " ")
+    .replace(/sources:/gi, " ")
+    .replace(/[-•—:]/g, " ");
+  const words = withoutUrls.split(/\s+/).filter((w) => /[A-Za-z\u0900-\u097F]{2,}/.test(w));
+  const urlCount = (clean.match(/https?:\/\//g) ?? []).length;
+  // A real answer has sentences; a source list has URLs and titles.
+  return urlCount >= 1 && words.length < 40 && !/[.!?।]\s+[A-Z\u0900-\u097F]/.test(withoutUrls);
 }
 
 /* ------------------------------------------------------------------ */
@@ -366,20 +408,11 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
 
   const sourceList = [...sources.values()].slice(0, 6);
   if (sourceList.length === 0) {
-    // FIX (live failure 2026-12-10): previously this returned ok:false
-    // and the route silently fell through to an uncited simple answer.
-    // Now it returns ok:true with an HONEST no-source reply, so the
-    // user gets the research mode's honest answer — never a fake
-    // citation, never a silent uncited fallback.
-    const hi =
-      opts.detected.code === "hi" ||
-      opts.detected.code === "hi-roman" ||
-      opts.detected.code === "mr" ||
-      opts.detected.code === "ne";
-    const honest = hi
-      ? `Maine "${question}" par khoj ki, par iske liye koi bharosemand source nahi mila, isliye main iska jawab citation ke saath nahi de sakti. Koi link ya source man se nahi bana rahi hoon — sawal ko thoda alag tareeke se poochho, main phir se khoj karungi.`
-      : `I searched for "${question}", but I could not find a reliable source for it, so I cannot answer it with citations. I am not inventing any link or source — please ask it in a slightly different way and I will search again.`;
-    return { ok: true, reply: honest, sources: [], hops, queries, detail: "research:no-sources-honest" };
+    // No reliable source: fall through (ok:false) so the route answers
+    // directly from knowledge. Never a fake citation, and never a
+    // dead-end "no source" reply when she can simply answer
+    // (routing fix 2026-12-12).
+    return { ok: false, sources: [], hops, queries, detail: "research:no-sources" };
   }
 
   const finalCall = await opts.callModel(
@@ -390,17 +423,16 @@ export async function runDeepResearch(opts: RunResearchOptions): Promise<Researc
     [],
   );
   if (!finalCall.ok || !(finalCall.content ?? "").trim()) {
-    // Final model call failed, but real sources exist: build a
-    // deterministic cited reply from the notes instead of falling
-    // through to an uncited answer.
-    const firstNote = (notes[0] ?? "").replace(/^Summary:\s*/i, "").slice(0, 600);
-    const fallback = ensureCitations(
-      firstNote
-        ? firstNote
-        : "Maine is sawal par khoj ki aur ye sources mile — inhe dekh kar jawab dena chahiye tha, par aakhri jawab ban nahi paya.",
-      sourceList,
-    );
-    return { ok: true, reply: fallback, sources: sourceList, hops, queries, detail: "research:final-fallback" };
+    // Final model call failed (quota/provider down). NEVER send the
+    // raw search notes as the reply — that is exactly the sources-only
+    // Wikipedia list SANNI got on 2026-12-12. Fall through (ok:false)
+    // so the route answers directly from knowledge.
+    return { ok: false, sources: sourceList, hops, queries, detail: "research:final-failed" };
+  }
+  if (isSourcesOnlyReply(finalCall.content!)) {
+    // Model returned a source list with no actual answer — same rule:
+    // never send it; the route answers directly instead.
+    return { ok: false, sources: sourceList, hops, queries, detail: "research:sources-only" };
   }
   // Enforce citations server-side: even if the model dropped the
   // [1]/[2] markers or the Sources list, the reply leaves here with

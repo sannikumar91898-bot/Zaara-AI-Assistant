@@ -38,6 +38,46 @@ export interface SearchChainResult {
 const URL_RE = /(https?:\/\/[^\s)"\]]+)/g;
 
 /* ------------------------------------------------------------------ */
+/* Smart search filter — deterministic gate (SANNI spec 2026-12-12)    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Real-time / explicit-search triggers ONLY. Search and Wikipedia may
+ * fire only when one of these matches; everything else — general
+ * questions, advice, emotional talk, creative plans, how-to-build —
+ * goes straight to the LLM with no search context and no search tools.
+ * Ambiguous words are phrase-bound so ordinary talk stays OFF:
+ * "match" needs a score/winner context (kundli matching stays OFF),
+ * "date" needs today's-date phrasing, "samay" needs time-asking
+ * phrasing, "2026" needs a current-events companion word.
+ */
+const WEB_SEARCH_TRIGGERS: RegExp[] = [
+  /\bresearch\b/,
+  /khoj karke|search karke|search karo|shodh|pata karo|pata lagao/,
+  /\bnews\b|khabar batao|aaj ki khabar|taaza khabar|taza khabar/,
+  /aaj ka (mausam|score|match|rate|bhav|rashifal)|aaj ki (khabar|date|keemat|kimat)|aaj ke (score|rate|bhav)/,
+  /\bweather\b|mausam kaisa|mausam batao|aaj ka mausam|barish hogi kya/,
+  /\bprice\b|kimat|keemat|daam kya|rate kya/,
+  /\bscore\b|kaun jeeta|kaun jita|match ka|aaj ka match|cricket match|football match/,
+  /aaj ki date|date kya hai|today'?s date|samay kya|abhi samay|time kya hua/,
+  /\blatest\b|taaza|taza/,
+  /\bwiki\b|wikipedia/,
+  /\b2026\b.*\b(news|khabar|latest|taaza|taza|hua|hoga kya|me kya hua)\b/,
+  /\b(news|khabar|latest|taaza|taza)\b.*\b2026\b/,
+];
+
+/**
+ * True only for real-time facts or an explicit research/search ask.
+ * SANNI's failing planning question (purana smartphone + free internet
+ * + AI companion plan) must return false — unit-checked.
+ */
+export function needsWebSearch(userMessage: string): boolean {
+  const lower = (userMessage ?? "").toLowerCase();
+  if (!lower.trim()) return false;
+  return WEB_SEARCH_TRIGGERS.some((re) => re.test(lower));
+}
+
+/* ------------------------------------------------------------------ */
 /* Keyword extraction — full sentence → clean search words             */
 /* ------------------------------------------------------------------ */
 
