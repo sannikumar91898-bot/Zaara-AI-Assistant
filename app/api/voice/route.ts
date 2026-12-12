@@ -139,22 +139,25 @@ async function tryGeminiTts(text: string): Promise<VoiceAttempt> {
         }),
         signal: controller.signal,
       });
-      if (res.status === 404) {
-        // Model name not found — try the fallback model once.
-        last = { ok: false, kind: "failed", reason: "model-not-found" };
+      // ROUND-5 (measured live 2026-12-12): the primary TTS model
+      // failed 19 of 20 live requests fast (~0.4s, HTTP 502 from
+      // this route) while chat was healthy — and this loop only
+      // tried the fallback model on 404, so every 5xx/empty-audio
+      // failure silenced Sulafat and the call fell to the browser
+      // network voice (the ruk-ruk). Now ANY failure on one model
+      // tries the next model; only when every model fails is the
+      // voice unavailable, with the real reason attached.
+      if (res.status === 400 || res.status === 401 || res.status === 403) {
+        last = { ok: false, kind: "unavailable", reason: "bad-key" };
         continue;
       }
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
-        // Bad/expired key (Gemini answers 400 API_KEY_INVALID) — same
-        // honest answer as "no key". Never a 502 for this.
-        return { ok: false, kind: "unavailable", reason: "bad-key" };
-      }
       if (res.status === 429) {
-        // Free-tier quota exhausted — temporary, not broken.
-        return { ok: false, kind: "unavailable", reason: "quota" };
+        last = { ok: false, kind: "unavailable", reason: "quota" };
+        continue;
       }
       if (!res.ok) {
-        return { ok: false, kind: "failed" };
+        last = { ok: false, kind: "unavailable", reason: `upstream-${res.status}` };
+        continue;
       }
       const data = (await res.json()) as {
         candidates?: {
@@ -163,9 +166,15 @@ async function tryGeminiTts(text: string): Promise<VoiceAttempt> {
       };
       const part = data.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data);
       const base64 = part?.inlineData?.data;
-      if (!base64) return { ok: false, kind: "failed" };
+      if (!base64) {
+        last = { ok: false, kind: "unavailable", reason: "empty-audio" };
+        continue;
+      }
       const pcm = Buffer.from(base64, "base64");
-      if (!pcm.length) return { ok: false, kind: "failed" };
+      if (!pcm.length) {
+        last = { ok: false, kind: "unavailable", reason: "empty-audio" };
+        continue;
+      }
       const rateMatch = /rate=(\d+)/.exec(part?.inlineData?.mimeType ?? "");
       const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
       // ROUND-2 STUTTER FIX 2026-12-12: anti-aliased resample to
@@ -195,7 +204,8 @@ async function tryGeminiTts(text: string): Promise<VoiceAttempt> {
         engine: "gemini-wav-fallback",
       };
     } catch {
-      return { ok: false, kind: "failed" };
+      last = { ok: false, kind: "unavailable", reason: "upstream-network" };
+      continue;
     } finally {
       clearTimeout(timeout);
     }
@@ -301,11 +311,12 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  if (gemini.kind === "unavailable" && eleven.kind === "unavailable") {
-    return NextResponse.json(
-      { error: "voice-unavailable", reason: gemini.reason ?? eleven.reason },
-      { status: 503 },
-    );
-  }
-  return NextResponse.json({ error: "voice-failed" }, { status: 502 });
+  // ROUND-5: persistent upstream failure is "unavailable", not a
+  // transient 502 the client retries chunk after chunk. The reason
+  // travels so diagnostics can name it and the client can keep the
+  // WHOLE call on one consistent voice.
+  return NextResponse.json(
+    { error: "voice-unavailable", reason: gemini.reason ?? eleven.reason ?? "upstream" },
+    { status: 503 },
+  );
 }

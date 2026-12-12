@@ -11,6 +11,7 @@ import { loadWebhooks } from "@/lib/webhooks";
 import { translate, useLanguage } from "@/lib/i18n";
 import { zaaraVoiceName } from "@/lib/voice";
 import { setVoiceDiagnosticsEnabled, voiceDiagnosticsEnabled } from "@/lib/voice-diagnostics";
+import { liveCallEnabled, setLiveCallEnabled } from "@/lib/gemini-live-core";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
@@ -172,6 +173,9 @@ export default function SettingsPage() {
   const [expanded, setExpanded] = useState<ExpandedSection>(null);
   // Voice diagnostics (round-3 stutter investigation): OFF by default.
   const [voiceDiag, setVoiceDiag] = useState(false);
+  // Gemini Live call (speech-to-speech streaming): ON by default,
+  // automatic fallback to the standard call if Live cannot start.
+  const [liveCall, setLiveCall] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [noResults, setNoResults] = useState(false);
@@ -180,6 +184,7 @@ export default function SettingsPage() {
   useEffect(() => {
     setMounted(true);
     setVoiceDiag(voiceDiagnosticsEnabled());
+    setLiveCall(liveCallEnabled());
     setProfile(loadProfile());
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
@@ -461,6 +466,24 @@ export default function SettingsPage() {
                       className="mt-2 w-full accent-[#7448a6]"
                     />
                   </label>
+                  <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3.5">
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-medium text-[#ececec]">
+                        Live call
+                      </span>
+                      <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">
+                        Real-time speech-to-speech calling with Gemini Live — smooth like a phone call, with natural interruptions. If it cannot connect, the standard call takes over automatically.
+                      </span>
+                    </span>
+                    <Switch
+                      checked={liveCall}
+                      onChange={(v) => {
+                        setLiveCall(v);
+                        setLiveCallEnabled(v);
+                      }}
+                      label="Live call"
+                    />
+                  </div>
                   <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3.5">
                     <span className="min-w-0">
                       <span className="block text-[15px] font-medium text-[#ececec]">

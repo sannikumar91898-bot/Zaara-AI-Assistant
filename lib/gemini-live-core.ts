@@ -1,0 +1,350 @@
+/**
+ * Gemini Live — pure protocol helpers (no browser, no secrets).
+ *
+ * GEMINI LIVE CALL MODE 2026-12-12 (SANNI approved: "Haan, Gemini
+ * Live call mode banao"). Four rounds of chunked-TTS fixes could not
+ * cure the call-only ruk-ruk on his slow mobile data, because the
+ * architecture itself — download sentence chunks, join them, play
+ * them — breaks on a weak link. Stonic AI, whose calling SANNI
+ * admires, talks through Google's Gemini Live: one WebSocket,
+ * speech in / speech out, streamed like a real phone call. This
+ * module holds the wire shapes so they can be unit-tested without a
+ * socket, a mic, or SANNI's key.
+ *
+ * Wire facts (official docs, checked 2026-12-12):
+ * - Model: `gemini-4-live` (docs default since 2026-12-02);
+ *   `gemini-3.8-live` is the stable fallback.
+ * - Browser auth: ephemeral token minted server-side via
+ *   POST /v1beta/auth_tokens, then the Constrained WebSocket with
+ *   `?access_token=auth_tokens/<id>` (the slash is NOT encoded).
+ *   The real API key never reaches the browser.
+ * - Mic audio up: 16kHz 16-bit PCM, base64, mimeType
+ *   "audio/pcm;rate=16000". Model audio down: 24kHz 16-bit PCM in
+ *   serverContent.modelTurn.parts[].inlineData.
+ * - Barge-in: server sends serverContent.interrupted=true; the
+ *   client must hard-stop every queued playback source.
+ * - Transcripts: inputTranscription / outputTranscription in
+ *   serverContent when requested in setup.
+ * - Session: ~10 min per connection, 15 min audio-only without
+ *   compression; contextWindowCompression + sessionResumption
+ *   carry a call across reconnects (goAway warning first).
+ */
+
+export const LIVE_WS_BASE =
+  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
+
+export const LIVE_INPUT_SAMPLE_RATE = 16000;
+export const LIVE_OUTPUT_SAMPLE_RATE = 24000;
+
+/** Settings toggle storage key — Live call is ON unless set to "0". */
+export const LIVE_CALL_KEY = "zaara.liveCall.v1";
+
+export function liveCallEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(LIVE_CALL_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function setLiveCallEnabled(on: boolean): void {
+  try {
+    window.localStorage.setItem(LIVE_CALL_KEY, on ? "1" : "0");
+  } catch {
+    // Storage blocked — the toggle still applies to the next call
+    // only if the page stays loaded; nothing else to do honestly.
+  }
+}
+
+/**
+ * The constrained WebSocket URL for an ephemeral token. The token
+ * name looks like "auth_tokens/<id>" and the slash must stay raw —
+ * URL-encoding it breaks the gateway handshake.
+ */
+export function buildLiveWsUrl(tokenName: string): string {
+  return `${LIVE_WS_BASE}?access_token=${tokenName}`;
+}
+
+export interface LiveSetupOptions {
+  model: string;
+  voiceName: string;
+  systemInstruction: string;
+  /** Resumption handle from a previous connection, if reconnecting. */
+  resumptionHandle?: string | null;
+}
+
+/** The first client message on the socket. Server replies setupComplete. */
+export function buildLiveSetup(opts: LiveSetupOptions): Record<string, unknown> {
+  return {
+    setup: {
+      model: `models/${opts.model}`,
+      generationConfig: {
+        responseModalities: ["AUDIO"],
+        speechConfig: {
+          voiceConfig: {
+            prebuiltVoiceConfig: { voiceName: opts.voiceName },
+          },
+        },
+      },
+      systemInstruction: { parts: [{ text: opts.systemInstruction }] },
+      inputAudioTranscription: {},
+      outputAudioTranscription: {},
+      realtimeInputConfig: {
+        automaticActivityDetection: {
+          disabled: false,
+          startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",
+          endOfSpeechSensitivity: "END_SENSITIVITY_HIGH",
+          prefixPaddingMs: 120,
+          silenceDurationMs: 700,
+        },
+        activityHandling: "START_OF_ACTIVITY_INTERRUPTS",
+      },
+      contextWindowCompression: { slidingWindow: {} },
+      sessionResumption: opts.resumptionHandle
+        ? { handle: opts.resumptionHandle }
+        : {},
+    },
+  };
+}
+
+/** One mic audio frame. ~100ms of 16kHz PCM per frame. */
+export function buildLiveAudioFrame(pcmBase64: string): Record<string, unknown> {
+  return {
+    realtimeInput: {
+      audio: { data: pcmBase64, mimeType: "audio/pcm;rate=16000" },
+    },
+  };
+}
+
+/**
+ * A hidden text turn that makes Zaara greet first when the call
+ * opens — like the classic call greeting, but spoken by the Live
+ * model itself in her own words.
+ */
+export function buildLiveGreetingTurn(firstName: string): Record<string, unknown> {
+  const who = firstName ? ` The user's first name is ${firstName}.` : "";
+  return {
+    clientContent: {
+      turns: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `[Call connected.${who} Greet me first, warmly and briefly, like a close friend answering a phone call, in my language (Hindi/Hinglish unless I speak another). One or two short sentences, then listen.]`,
+            },
+          ],
+        },
+      ],
+      turnComplete: true,
+    },
+  };
+}
+
+/**
+ * Live-call system instruction: the existing Zaara persona (which
+ * already carries first-name-only-sparingly, warm loving tone,
+ * never-claims-human rules and the short call-mode line) plus the
+ * spoken-call rules a speech-to-speech model needs spelled out.
+ */
+export function buildLiveSystemInstruction(
+  basePersona: string,
+  firstName: string,
+): string {
+  const nameRule = firstName
+    ? `\nThe user's first name is ${firstName}. Address them by this first name only, sparingly and naturally — never the full name, never in every reply.`
+    : "";
+  return `${basePersona}
+${nameRule}
+You are speaking on a live voice call, speech to speech. Always reply in the language the user is speaking — Hindi/Hinglish by default, and switch naturally if they switch. Keep every reply short and conversational, like a real phone call: usually 1–2 sentences, warm and loving, never dry or robotic. Never read out lists, markdown, links or long paragraphs. If the user interrupts you, stop and listen. You are Zaara, an AI assistant and loving friend — never claim to be a real human, and never say you are the user's girlfriend or sister.`;
+}
+
+/** Float32 samples (-1..1) -> 16-bit little-endian PCM bytes. */
+export function floatToPcm16(samples: Float32Array): Uint8Array {
+  const out = new Uint8Array(samples.length * 2);
+  const view = new DataView(out.buffer);
+  for (let i = 0; i < samples.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    view.setInt16(i * 2, Math.round(clamped * 32767), true);
+  }
+  return out;
+}
+
+/** 16-bit little-endian PCM bytes -> Float32 samples (-1..1). */
+export function pcm16ToFloat(bytes: Uint8Array): Float32Array {
+  const count = Math.floor(bytes.length / 2);
+  const out = new Float32Array(count);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, count * 2);
+  for (let i = 0; i < count; i++) {
+    out[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return out;
+}
+
+/**
+ * Downsample mic audio (usually 44.1/48kHz) to 16kHz with a simple
+ * averaging filter — averaging is the anti-alias step; picking
+ * every Nth sample folds sibilance into khar-khar (round-2 lesson).
+ */
+export function downsampleTo16k(
+  samples: Float32Array,
+  inputRate: number,
+): Float32Array {
+  if (inputRate === LIVE_INPUT_SAMPLE_RATE) return samples;
+  const ratio = inputRate / LIVE_INPUT_SAMPLE_RATE;
+  const outLength = Math.floor(samples.length / ratio);
+  const out = new Float32Array(outLength);
+  for (let i = 0; i < outLength; i++) {
+    const start = Math.floor(i * ratio);
+    const end = Math.min(samples.length, Math.floor((i + 1) * ratio));
+    let sum = 0;
+    for (let j = start; j < end; j++) sum += samples[j];
+    out[i] = sum / Math.max(1, end - start);
+  }
+  return out;
+}
+
+export function bytesToBase64(bytes: Uint8Array): string {
+  let binary = "";
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+export function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+export type LiveServerEvent =
+  | { kind: "setupComplete" }
+  | { kind: "audio"; data: string }
+  | { kind: "interrupted" }
+  | { kind: "turnComplete" }
+  | { kind: "inputTranscript"; text: string; finished: boolean }
+  | { kind: "outputTranscript"; text: string; finished: boolean }
+  | { kind: "goAway"; timeLeftMs: number | null }
+  | { kind: "resumptionHandle"; handle: string; resumable: boolean }
+  | { kind: "other" };
+
+/**
+ * Classify one server message into events. A single message can
+ * carry audio + transcript + turnComplete together, so this returns
+ * a list. Defensive about casing: v1beta answers camelCase, older
+ * v1alpha shapes used snake_case — accept both, trust neither.
+ */
+export function parseLiveServerMessage(raw: unknown): LiveServerEvent[] {
+  if (!raw || typeof raw !== "object") return [{ kind: "other" }];
+  const msg = raw as Record<string, any>;
+  const events: LiveServerEvent[] = [];
+
+  if (msg.setupComplete || msg.setup_complete) {
+    events.push({ kind: "setupComplete" });
+  }
+
+  const goAway = msg.goAway ?? msg.go_away;
+  if (goAway) {
+    const timeLeft = goAway.timeLeft ?? goAway.time_left;
+    events.push({
+      kind: "goAway",
+      timeLeftMs: typeof timeLeft === "string" ? parseDurationMs(timeLeft) : null,
+    });
+  }
+
+  const resumption =
+    msg.sessionResumptionUpdate ?? msg.session_resumption_update;
+  if (resumption?.newHandle || resumption?.new_handle) {
+    events.push({
+      kind: "resumptionHandle",
+      handle: String(resumption.newHandle ?? resumption.new_handle),
+      resumable: Boolean(resumption.resumable),
+    });
+  }
+
+  const content = msg.serverContent ?? msg.server_content;
+  if (content) {
+    if (content.interrupted) events.push({ kind: "interrupted" });
+    const parts: any[] =
+      content.modelTurn?.parts ?? content.model_turn?.parts ?? [];
+    for (const part of parts) {
+      const inline = part?.inlineData ?? part?.inline_data;
+      if (inline?.data) events.push({ kind: "audio", data: String(inline.data) });
+    }
+    const inputT = content.inputTranscription ?? content.input_transcription;
+    if (inputT?.text) {
+      events.push({
+        kind: "inputTranscript",
+        text: String(inputT.text),
+        finished: Boolean(inputT.finished),
+      });
+    }
+    const outputT =
+      content.outputTranscription ?? content.output_transcription;
+    if (outputT?.text) {
+      events.push({
+        kind: "outputTranscript",
+        text: String(outputT.text),
+        finished: Boolean(outputT.finished),
+      });
+    }
+    if (content.turnComplete || content.turn_complete) {
+      events.push({ kind: "turnComplete" });
+    }
+  }
+
+  return events.length > 0 ? events : [{ kind: "other" }];
+}
+
+/** "12.5s" / "500ms" style protobuf durations -> milliseconds. */
+export function parseDurationMs(value: string): number | null {
+  const match = /^([\d.]+)(ms|s|m)$/.exec(value.trim());
+  if (!match) return null;
+  const n = Number(match[1]);
+  if (!Number.isFinite(n)) return null;
+  return match[2] === "ms" ? n : match[2] === "s" ? n * 1000 : n * 60000;
+}
+
+/**
+ * The body our server route sends to POST /v1beta/auth_tokens.
+ * Plain token, single use, short windows — the setup (model,
+ * voice, persona) is sent by the browser after connecting, because
+ * a pre-bound setup makes Google expect an Authorization header
+ * that browsers cannot set on a WebSocket upgrade.
+ */
+export function buildTokenMintBody(nowMs: number): Record<string, unknown> {
+  return {
+    uses: 1,
+    expireTime: new Date(nowMs + 30 * 60 * 1000).toISOString(),
+    newSessionExpireTime: new Date(nowMs + 2 * 60 * 1000).toISOString(),
+  };
+}
+
+export interface LiveTokenResponse {
+  token: string;
+  model: string;
+  fallbackModel: string;
+  voiceName: string;
+}
+
+/**
+ * Shape what the browser receives from our token route. Only the
+ * ephemeral token name and public config pass through — the API
+ * key is never in this object, by construction.
+ */
+export function shapeLiveTokenResponse(
+  googleJson: unknown,
+  model: string,
+  fallbackModel: string,
+  voiceName: string,
+): LiveTokenResponse | null {
+  if (!googleJson || typeof googleJson !== "object") return null;
+  const name = (googleJson as Record<string, unknown>).name;
+  if (typeof name !== "string" || !name.startsWith("auth_tokens/")) {
+    return null;
+  }
+  return { token: name, model, fallbackModel, voiceName };
+}

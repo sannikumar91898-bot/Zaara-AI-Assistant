@@ -76,6 +76,26 @@ export const GEMINI_TTS_CONFIG = {
 } as const;
 
 /**
+ * Gemini Live call mode — speech-to-speech streaming over one
+ * WebSocket (2026-12-12, SANNI approved). Same GEMINI_API_KEY as
+ * chat/vision/TTS, no new setup. The browser never sees the key:
+ * app/api/voice/live-token mints a single-use ephemeral token and
+ * the browser connects to Google directly with it. Model:
+ * `gemini-4-live` is the docs default since 2026-12-02;
+ * `gemini-3.8-live` is the stable fallback if the primary name is
+ * rejected. Voice: Sulafat — the same warm voice SANNI picked for
+ * chat, available in Live's 30 prebuilt voices. Free tier: free of
+ * charge within 65,000 tokens/minute; ~15 min audio-only session,
+ * ~10 min per connection, resumption carries longer calls.
+ */
+export const GEMINI_LIVE_CONFIG = {
+  model: process.env.GEMINI_LIVE_MODEL ?? "gemini-4-live",
+  fallbackModel: "gemini-3.8-live",
+  voiceName: "Sulafat",
+  tokenTimeoutMs: 15_000,
+} as const;
+
+/**
  * OpenRouter provider — SANNI's key, 2026-12-08. OpenAI-compatible chat
  * completions, so it shares Groq's call shape. Default model is a free
  * one (Llama 3.3 70B Instruct, `:free`); SANNI can pick another model by

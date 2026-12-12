@@ -27,8 +27,10 @@ import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAu
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
-import { CALL_SILENCE_MS, SentenceSpeaker, browserVoiceInfo, checkMicrophone, createSilenceTrigger, isServerVoiceBusy, lastMeasuredDownloadBytesPerSecond, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
+import { CALL_SILENCE_MS, SentenceSpeaker, browserVoiceInfo, checkMicrophone, createSilenceTrigger, isServerVoiceBusy, isServerVoiceDown, lastMeasuredDownloadBytesPerSecond, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
 import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
+import { startGeminiLiveCall, type GeminiLiveCall } from "@/lib/gemini-live";
+import { liveCallEnabled } from "@/lib/gemini-live-core";
 import VoiceDiagnosticsPanel from "@/components/VoiceDiagnosticsPanel";
 import type { SilenceTrigger } from "@/lib/voice";
 import { hapticError, hapticSend, hapticSuccess } from "@/lib/haptics";
@@ -565,6 +567,20 @@ export default function ChatBox() {
   // Live subtitle in a call: the text of what Zaara just said, like the
   // white subtitles in a video — readable even with the speaker off.
   const [callCaption, setCallCaption] = useState("");
+  // ROUND-5: honest note when the server voice (Sulafat) is down and
+  // the whole call stays on the browser voice — never silent switching.
+  const [callVoiceNote, setCallVoiceNote] = useState(false);
+  // GEMINI LIVE CALL MODE 2026-12-12: speech-to-speech streaming
+  // call (the Stonic-style architecture) with automatic fallback to
+  // the classic chunked-voice call. liveActive = Live session is
+  // running; liveFallbackNote = honest on-screen note when Live
+  // could not start/drop and classic took over; liveCameraNote =
+  // camera frames are OFF in Live v1 (audio wins on slow links).
+  const liveCallRef = useRef<GeminiLiveCall | null>(null);
+  const liveActiveRef = useRef(false);
+  const [liveActive, setLiveActive] = useState(false);
+  const [liveFallbackNote, setLiveFallbackNote] = useState(false);
+  const [liveCameraNote, setLiveCameraNote] = useState(false);
   // Avatar full screen in a call — the avatar stays at the top, like a
   // video-call screen, and expands to fill the whole screen on tap.
   const [avatarFullscreen, setAvatarFullscreen] = useState(false);
@@ -2128,6 +2144,14 @@ export default function ChatBox() {
     (errorCode?: VoiceErrorCode) => {
       if (document.fullscreenElement) void document.exitFullscreen();
       callActiveRef.current = false;
+      // GEMINI LIVE: close the Live session and clear its state so
+      // no socket, mic track or caption outlives the call.
+      liveCallRef.current?.close();
+      liveCallRef.current = null;
+      liveActiveRef.current = false;
+      setLiveActive(false);
+      setLiveFallbackNote(false);
+      setLiveCameraNote(false);
       if (callRetryRef.current) {
         clearTimeout(callRetryRef.current);
         callRetryRef.current = null;
@@ -2502,6 +2526,13 @@ export default function ChatBox() {
       tracks at once, so frame sending stops immediately; denial
       only shows a note. */
   const toggleCamera = useCallback(async () => {
+    // GEMINI LIVE v1: camera frames stay OFF so audio never
+    // competes with uploads on a slow link. Say so honestly
+    // instead of lighting a green dot that sees nothing.
+    if (liveActiveRef.current) {
+      setLiveCameraNote(true);
+      return;
+    }
     if (cameraStreamRef.current) {
       cameraStreamRef.current.getTracks().forEach((track) => track.stop());
       cameraStreamRef.current = null;
@@ -2537,6 +2568,75 @@ export default function ChatBox() {
     setInCall(true);
     callActiveRef.current = true;
     callArmedRef.current = false;
+    setLiveFallbackNote(false);
+    setLiveCameraNote(false);
+    setCallCaption("");
+    // GEMINI LIVE CALL MODE 2026-12-12: try the speech-to-speech
+    // Live session first (Settings toggle, default ON; kids mode
+    // stays on the classic call whose safety path is proven). Any
+    // Live failure — no key, quota, socket, mic — falls back to the
+    // classic call below with an honest note. Never a dead screen.
+    const audienceMode = normalizeAudienceMode(profile?.audienceMode);
+    if (liveCallEnabled() && audienceMode !== "kids") {
+      setCallCaption("Connecting live call…");
+      callPhaseRef.current = "waiting";
+      try {
+        const live = await startGeminiLiveCall({
+          locale,
+          name: profile?.name || undefined,
+          assistantName: profile?.assistantName || undefined,
+          tone: profile?.tone ?? "warm",
+          audienceMode,
+          callbacks: {
+            onCaption: (text) => {
+              if (callActiveRef.current) setCallCaption(text);
+            },
+            onInterim: (text) => {
+              if (callActiveRef.current) setCallInterim(text);
+            },
+            onSpeakingChange: (isSpeaking) => {
+              if (!callActiveRef.current) return;
+              setSpeaking(isSpeaking);
+              callPhaseRef.current = isSpeaking ? "speaking" : "listening";
+              setCallListening(!isSpeaking && !micMutedRef.current);
+            },
+            onListening: () => {
+              if (!callActiveRef.current) return;
+              callPhaseRef.current = "listening";
+              setCallListening(!micMutedRef.current);
+            },
+            onError: () => {
+              // Live dropped mid-call and resumption failed: hand
+              // over to the classic call instead of dying silently.
+              if (!callActiveRef.current || !liveActiveRef.current) return;
+              liveActiveRef.current = false;
+              setLiveActive(false);
+              liveCallRef.current?.close();
+              liveCallRef.current = null;
+              setLiveFallbackNote(true);
+              setSpeaking(false);
+              startClassicCallFlow();
+            },
+          },
+        });
+        if (!callActiveRef.current) {
+          live.close();
+          return;
+        }
+        liveCallRef.current = live;
+        liveActiveRef.current = true;
+        setLiveActive(true);
+        setCallListening(true);
+        return;
+      } catch {
+        if (!callActiveRef.current) return;
+        setLiveFallbackNote(true);
+        // fall through to the classic call
+      }
+    }
+    startClassicCallFlow();
+
+    function startClassicCallFlow() {
     // Mic check runs in the background while the greeting speaks. If the
     // user allows the mic after listening already failed, listening
     // restarts on its own; if they deny it, the call simply stays
@@ -2592,6 +2692,7 @@ export default function ChatBox() {
     speakStartedAtRef.current = Date.now();
     const started = speak(callGreeting, locale, rate, afterGreeting, () => {
       speakStartedAtRef.current = Date.now();
+      setCallVoiceNote(isServerVoiceDown());
       beginBargeWatch();
     }, "greeting");
     if (!started) {
@@ -2602,13 +2703,18 @@ export default function ChatBox() {
       setCallCaption(ce("chat.voiceUnavailable"));
       afterGreeting();
     }
-  }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, profile?.name, profile?.voiceRate, session?.messages.length, startCamera]);
+    }
+  }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, profile?.voiceRate, session?.messages.length, startCamera]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
   const toggleSpeaker = useCallback(() => {
     const next = !speakerOnRef.current;
     speakerOnRef.current = next;
     setSpeakerOn(next);
+    if (liveActiveRef.current) {
+      liveCallRef.current?.setSpeakerOn(next);
+      return;
+    }
     if (!next) {
       // Was a streamed reply being read by the sentence speaker?
       // Its cancel() is deliberately silent (no onEnd), so resume
@@ -2637,6 +2743,15 @@ export default function ChatBox() {
   /** Mic toggle: muting stops listening for real; unmuting resumes it.
       When the mic is unavailable, the same button retries it instead. */
   const toggleMicMuted = useCallback(() => {
+    if (liveActiveRef.current) {
+      const next = !micMutedRef.current;
+      micMutedRef.current = next;
+      setMicMuted(next);
+      liveCallRef.current?.setMuted(next);
+      setCallListening(!next);
+      if (next) setCallInterim("");
+      return;
+    }
     if (micUnavailableRef.current) {
       void (async () => {
         const result = speechRecognitionSupported() ? await checkMicrophone() : "not-supported";
@@ -2686,6 +2801,9 @@ export default function ChatBox() {
   // call loop and the per-reply speaker button speak.)
   useEffect(() => {
     if (!inCall || !session) return;
+    // GEMINI LIVE: the Live session speaks for itself — the
+    // classic read-aloud loop must never double-speak over it.
+    if (liveActiveRef.current) return;
     const last = session.messages[session.messages.length - 1];
     if (!last || last.role !== "assistant") return;
     if (!callArmedRef.current || spokenIdRef.current === last.id) return;
@@ -2730,6 +2848,7 @@ export default function ChatBox() {
     speakStartedAtRef.current = Date.now();
     const started = speak(last.text, locale, rate, afterSpeech, () => {
       speakStartedAtRef.current = Date.now();
+      setCallVoiceNote(isServerVoiceDown());
       beginBargeWatch();
     }, "call-speak");
     if (!started) {
@@ -3085,7 +3204,18 @@ export default function ChatBox() {
             )}
             <p className="mt-1 text-xs tabular-nums text-[#8a8a8a]" aria-label={ce("chat.callDuration")}>
               {callDuration}
+              {liveActive && <span className="ml-2 text-emerald-300">● Live call</span>}
             </p>
+            {liveFallbackNote && (
+              <p className="mt-2 max-w-md text-center text-xs text-amber-300" aria-live="polite">
+                Live call unavailable right now — using standard voice.
+              </p>
+            )}
+            {liveCameraNote && liveActive && (
+              <p className="mt-2 max-w-md text-center text-xs text-amber-300" aria-live="polite">
+                Camera is off in Live call so the voice stays smooth.
+              </p>
+            )}
             {/* Live subtitle — what Zaara just said, styled like real
                 movie subtitles: plain white text with a soft shadow, no
                 heavy black box, so it reads as her voice, not a chat bubble. */}
@@ -3094,6 +3224,11 @@ export default function ChatBox() {
                 <p className="chat-scroll max-h-44 overflow-y-auto text-center text-base leading-relaxed text-white [text-shadow:0_1px_10px_rgba(0,0,0,0.95),0_0_3px_rgba(0,0,0,0.9)]">
                   {callCaption}
                 </p>
+                {callVoiceNote && (
+                  <p className="mt-2 text-center text-xs text-amber-300">
+                    Sulafat voice is temporarily unavailable — speaking in browser voice.
+                  </p>
+                )}
                 {speaking && (
                   <div className="mt-2 flex items-center justify-center gap-1.5" aria-hidden>
                     {[0, 1, 2, 3].map((i) => (

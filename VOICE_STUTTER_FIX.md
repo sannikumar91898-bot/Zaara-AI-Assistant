@@ -524,3 +524,98 @@ stored; persona/tone/pricing/avatar face; English UI chrome.
 - Long read-aloud replies can still switch voice on a chunk
   failure beyond the pre-buffered set (rare; call replies are
   fully pre-buffered and covered by the one-voice rule).
+
+---
+
+**Round-4 push stamp (local-only, rides next push):** pushed 2026-12-12, commit `4ba3d8ee19c7019de6fc308fe94159469a44346a` (parent `c96373bf`), 7/7 files verified identical local vs remote. SANNI phone test + diagnostics Copy log pending — do NOT claim stutter fixed until he confirms on call.
+
+---
+
+# Round 5 — REPRODUCED AND MEASURED: server voice is down (2026-12-12 ~12:55 IST)
+
+**Status:** Built locally on top of `4ba3d8ee`. **NOT pushed** — SANNI
+approves the push separately. Sync record untouched.
+SANNI after round 4: "Firr bhi nhi hoa." Still no diagnostics log.
+Round 5 stopped guessing and measured the LIVE pipeline directly.
+
+## Live measurement (2026-12-12 ~13:00 IST, from this machine)
+
+POST `https://zaara-your-smart-personal-ai-assist.vercel.app/api/voice`
+`{text, locale:"hi"}` — exactly the client's request shape:
+
+| Batch | Requests | Result |
+|---|---|---|
+| 8 short Hindi replies back-to-back | #1–#7 **502 voice-failed** (~0.5s each), #8 200 MP3 12,816 bytes, 2.78s | 1/8 |
+| Same succeeded text ×3, same failed text ×3, "Haan." ×2 | all **502** (~0.4s) | 0/8 |
+| 4 more, 5s apart | all **502** (~0.4s) | 0/4 |
+| **Total** | **19 of 20 failed** | **5% success** |
+
+- The one success decoded cleanly: valid MP3, ~3.2s for 43 chars.
+- Chat API is healthy: call-mode stream first token 1.62s, full
+  reply 1.62s; JSON reply 3.71s. The brain works; the VOICE
+  upstream does not.
+- Fast ~0.4s failures = upstream rejecting immediately (Gemini
+  TTS quota/upstream error), not network slowness.
+
+**Proven cause:** Gemini TTS (free tier, same key as chat/vision)
+is effectively down/exhausted right now, and ElevenLabs quota was
+already gone. So nearly every call reply tried Sulafat, failed,
+and fell to the phone's browser NETWORK voice on 2.98–130KB/s —
+the ruk-ruk that survived rounds 1–4. The rare success flipped
+the voice reply to reply. Chat read-aloud felt fine because the
+finished reply speaks in one browser-voice pass; calls exposed
+every failure.
+
+**Code flaw that made it worse:** `tryGeminiTts` only tried the
+fallback model on 404. Every 5xx/empty-audio failure returned
+"failed" immediately → route answered transient 502 → client
+retried the dead server on every chunk of every reply.
+
+## What changed (round 5)
+
+- **`app/api/voice/route.ts`**
+  - Fallback model now tried on ANY failure (5xx, quota, empty
+    audio, network), not only 404 — per-model quota is separate.
+  - Persistent failure classified **503 voice-unavailable with
+    the real reason** (`quota` / `upstream-<status>` /
+    `empty-audio`), never a transient 502 the client retries
+    forever.
+- **`lib/voice.ts`**
+  - **One-voice call rule:** after 2 consecutive failed speak()
+    queues, server voice is marked down for 5 minutes — the
+    WHOLE call speaks in one consistent browser voice, no
+    per-reply retry, no voice flipping. Then one probe may
+    recover Sulafat.
+  - **Greeting/repeated-text audio cache** (exact text, max 4):
+    repeated phrases cost zero quota.
+  - Short call reply already = one TTS call (round 4).
+- **`components/ChatBox.tsx`** — honest on-screen note during
+  calls when Sulafat is down: "Sulafat voice is temporarily
+  unavailable — speaking in browser voice." (English UI chrome.)
+
+## Verification (round 5, local)
+
+- Live measurement table above (20 voice requests, chat latency).
+- `npx tsc --noEmit`: **0 errors**; `npm run build`: **PASS**;
+  `npm run check:ui-english`: **PASS**
+- **Unit check (compiled lib/voice.ts standalone, stubbed fetch
+  503/quota + browser voice):** after 1 failed speak down=false;
+  after 2 down=true; third speak made **0 server fetches** —
+  whole call one voice, proven.
+- **10x smoke: 60/60 HTTP 200**, slowest 0.161s. Local voice
+  route (no key here): 503 `voice-unavailable/no-key` — new
+  classification works. Test server stopped afterwards.
+
+## Honest limits (round 5)
+
+- **Code cannot create quota.** If Gemini free-tier TTS stays
+  exhausted, Zaara will speak in the browser voice (one
+  consistent voice + on-screen note) until quota resets or
+  SANNI adds a paid/alternate key himself in Vercel env. The
+  fallback-model retry may recover Sulafat sooner if per-model
+  quota differs — only live traffic after push proves it.
+- Browser voice on his phone may still be the network voice;
+  one consistent voice + no retry stalls is smoother, not
+  Sulafat. Real fix for quality = quota/key, SANNI-side.
+- Still no diagnostics screenshot; the live measurement made it
+  unnecessary this round.

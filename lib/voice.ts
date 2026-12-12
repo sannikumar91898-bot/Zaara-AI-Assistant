@@ -669,6 +669,39 @@ export function isServerVoiceBusy(): boolean {
 }
 
 /**
+ * ROUND-5 (measured live 2026-12-12): the live voice route failed
+ * 19 of 20 requests (fast 502s) while chat was healthy — Gemini
+ * TTS upstream/quota was effectively down. Every call reply then
+ * tried the server, failed, and fell to the browser NETWORK voice
+ * on SANNI's phone: the ruk-ruk that survived rounds 1-4. One
+ * success in 20 also means the voice flipped reply to reply.
+ * Rule now: after 2 consecutive failed speak() queues the server
+ * voice is marked down for 5 minutes — the WHOLE call speaks in
+ * one consistent browser voice with an honest on-screen note —
+ * then one probe may recover Sulafat. Successful audio for exact
+ * repeated text (the greeting) is cached, so it costs no quota.
+ */
+let serverVoiceFailStreak = 0;
+let serverVoiceDownUntil = 0;
+const serverAudioCache = new Map<string, Blob>();
+
+export function isServerVoiceDown(): boolean {
+  return serverVoiceKnown === false || Date.now() < serverVoiceDownUntil;
+}
+
+function noteServerVoiceQueueResult(handled: boolean): void {
+  if (handled) {
+    serverVoiceFailStreak = 0;
+    return;
+  }
+  serverVoiceFailStreak += 1;
+  if (serverVoiceFailStreak >= 2 && Date.now() >= serverVoiceDownUntil) {
+    serverVoiceDownUntil = Date.now() + 5 * 60_000;
+    voiceDiagLog("server voice down — whole call stays on browser voice for 5 min");
+  }
+}
+
+/**
  * Split reply text into server-TTS chunks — STUTTER FIX 2026-12-12.
  * The old path sent the WHOLE reply in one /api/voice call: Gemini
  * synthesised all of it, then the phone downloaded one big WAV
@@ -756,9 +789,15 @@ async function fetchServerAudio(
   locale: Locale,
   signal: AbortSignal,
 ): Promise<ServerAudioFetch | "unavailable" | null> {
-  if (serverVoiceKnown === false) {
-    voiceDiagLog("chunk fetch skipped: server voice marked unavailable earlier");
+  if (serverVoiceKnown === false || Date.now() < serverVoiceDownUntil) {
+    voiceDiagLog("chunk fetch skipped: server voice down (one-voice call rule)");
     return "unavailable";
+  }
+  const cacheKey = `${locale}:${text}`;
+  const cached = serverAudioCache.get(cacheKey);
+  if (cached) {
+    voiceDiagLog("chunk audio from cache (repeated text, no quota spent)");
+    return { blob: cached, engine: "cache", format: cached.type || "audio/mpeg" };
   }
   const fetchStartedAt = Date.now();
   let res: Response;
@@ -827,6 +866,8 @@ async function fetchServerAudio(
     if (!total) return null;
     const downloadSeconds = firstByteAt ? (Date.now() - firstByteAt) / 1000 : 0;
     const blob = new Blob(parts as BlobPart[], { type: contentType });
+    if (serverAudioCache.size >= 4) serverAudioCache.clear();
+    serverAudioCache.set(cacheKey, blob);
     // Only trust the measurement when the download actually took
     // measurable time; a tiny/fast download says nothing about speed.
     const base: ServerAudioFetch = {
@@ -1375,6 +1416,7 @@ export function speak(
     signal: abort.signal,
   }).then((handled) => {
     if (gen !== speakGen) return;
+    noteServerVoiceQueueResult(handled);
     if (activeSpeak?.finish === finishOnce) activeSpeak = null;
     if (handled) return;
     voiceDiagLog("server queue returned false — browser voice speaks whole reply");
