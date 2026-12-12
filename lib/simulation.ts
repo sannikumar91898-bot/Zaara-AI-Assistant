@@ -67,7 +67,7 @@ const OFFENSIVE_INTENT =
 
 /** Genuinely defensive intent — protection, not attack. */
 const DEFENSIVE_INTENT =
-  /\b(protect|protection|shield|shielding|harden|hardening|resilien\w*|mitigat\w*|defend against|defence against|defense against|detection|detect|recover|recovery|faraday|surviv\w*)\b|bachav|bachaav|bachaana|bachana|suraksha|bachne/;
+  /\b(protect|protection|shield|shielding|harden|hardening|resilien\w*|mitigat\w*|defend against|defence against|defense against|detection|detect|recover|recovery|faraday|surviv\w*|raksha|shelter|preparedness|evacuat\w*|fallout)\b|bachav|bachaav|bachaana|bachana|suraksha|bachne|bachein|bachen|bachna|aashray|taiyaari|taiyari/;
 
 /** Hacking real systems (learning to defend is education, allowed). */
 const HACKING_REQUEST =

@@ -130,3 +130,8 @@ execution, no profit promise (existing trading gate intact).
    chahiye, koi specification nahi.
 4. Market modelling: "compound interest se growth calculate
    karo" — verified hisaab, trading/munafe ka vaada nahi.
+
+## Pushed
+
+- Commit: `3062c16db55e29a75d693b205426ab2e2873f1cc` (parent `78a14551`), 2026-12-12 ~16:00 IST, SANNI approved "Haan, simulation framework push karo".
+- 9 files pushed (8 build files + RESEARCH_SYSTEM_BUILD.md stamp riding along), remote blob SHA 3/3 MATCH local (lib/simulation.ts, lib/persona.ts, app/api/chat/route.ts). This stamp section is local-only and rides on the next push.
