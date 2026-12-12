@@ -3,6 +3,7 @@
 import Link from "next/link";
 import AvatarBox from "@/components/AvatarBox";
 import { useLanguage } from "@/lib/i18n";
+import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
 
 const VALUES = [
   { titleKey: "about.value1Title", textKey: "about.value1Text" },
@@ -25,6 +26,9 @@ export default function AboutPage() {
       <div className="flex flex-col items-center gap-4 text-center">
         <AvatarBox state="idle" size={180} />
         <h1 className="text-3xl font-bold text-zaara-900">{t("about.title")}</h1>
+        <p className="text-sm font-medium text-zaara-700">
+          {ZAARA_ABOUT_LINE} {`© ${ZAARA_COPYRIGHT_YEAR}`}
+        </p>
       </div>
 
       <div className="space-y-4 rounded-3xl border border-zaara-200 bg-white p-6 text-[15px] leading-relaxed text-zaara-700 shadow-soft sm:p-8">

@@ -43,6 +43,7 @@ import { detectDomain, isDomainId, type DomainId } from "./domain-router";
 import { formatPaperCitation, paperQuery, searchPapers, type Paper } from "./papers";
 import { formatMedicalCitation, searchPubMed, type MedicalSource } from "./medical";
 import type { ResearchPaperRef } from "./research-memory";
+import { appendResearchCredit, researchCreditFooter } from "./credit";
 
 export const RESEARCH_TOPICS_KEY = "zaara.research-topics.v1";
 /**
@@ -354,19 +355,19 @@ export function formatTopicUpdateSummary(
       : `\n(${failed.join(", ")} did not answer — only what really came back is shown, no guessing.)`
     : "";
   if (newPapers.length === 0) {
-    return (
+    return appendResearchCredit(
       (hi
         ? `🔬 "${topicName}" par aaj kuch naya nahi mila — jo papers mile wo pehle wale hi the. Main roz jaanchti rahungi.`
         : `🔬 Nothing new on "${topicName}" today — the papers that came back were ones already seen. I will keep checking daily.`) +
-      failNote
+        failNote,
     );
   }
   const lines = citations.map((c, i) => `${i + 1}. ${c}`);
-  return (
+  return appendResearchCredit(
     (hi
       ? `🔬 "${topicName}" par ${newPapers.length} nayi research mili:\n${lines.join("\n")}\nYe maine yaad rakh liya hai — "kya naya mila?" poochhoge to bata dungi.`
       : `🔬 ${newPapers.length} new research found on "${topicName}":\n${lines.join("\n")}\nI have saved this — ask "what's new?" and I will tell you.`) +
-    failNote
+      failNote,
   );
 }
 
@@ -580,9 +581,9 @@ export function whatsNewReply(topics: ResearchTopic[], locale: "hi" | "en"): str
       : `No research update is saved yet. Say "update my research" — I will check right now and tell you what is new.`;
   }
   const lines = withSummary.map((t) => t.lastSummary as string);
-  return (
+  return appendResearchCredit(
     (hi ? `Suno... meri research me ye naya hai:\n\n` : `Suno... here is what is new in my research:\n\n`) +
-    lines.join("\n\n")
+      lines.join("\n\n"),
   );
 }
 
@@ -605,7 +606,18 @@ export function recentResearchDigestLines(
     locale === "hi"
       ? "🔬 Research update — jo naya mila:"
       : "🔬 Research update — what is new:";
-  return [head, ...fresh.map((t) => `• ${t.name}: ${(t.lastSummary as string).split("\n")[0]}`)];
+  return [
+    head,
+    ...fresh.map((t) => {
+      // Saved summaries now carry a credit header — the digest
+      // shows the first finding line, not the header.
+      const finding = (t.lastSummary as string)
+        .split("\n")
+        .find((line) => line.trim() && !line.startsWith("Researcher:"));
+      return `• ${t.name}: ${finding ?? ""}`;
+    }),
+    researchCreditFooter(new Date(now)),
+  ];
 }
 
 /* ------------------------------------------------------------------ */

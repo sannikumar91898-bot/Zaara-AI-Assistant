@@ -19,6 +19,7 @@ import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
+import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
 function Switch({
@@ -810,6 +811,18 @@ export default function SettingsPage() {
             <div data-search="about zaara">
               <Row icon="ℹ️" title={st("nav.about")} href="/about" />
             </div>
+          </div>
+        </div>
+
+        {/* About — creator credit, always present. */}
+        <div data-search-group className="flex flex-col gap-2.5">
+          <SectionLabel>About</SectionLabel>
+          <div
+            data-search="about zaara creator created by sanni thakur"
+            className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]"
+          >
+            <p className="text-[15px] font-medium">{ZAARA_ABOUT_LINE}</p>
+            <p className="mt-1 text-sm text-[#9a9a9a]">{`© ${ZAARA_COPYRIGHT_YEAR} Zaara`}</p>
           </div>
         </div>
       </div>

@@ -27,6 +27,7 @@
 
 import { detectDomain, isDomainId, type DomainId } from "./domain-router";
 import { EXOPLANET_SEED_SKILL } from "./exoplanet";
+import { CREATOR_NAME } from "./credit";
 
 export const LEARNED_SKILLS_KEY = "zaara.learned-skills.v1";
 /**
@@ -56,6 +57,9 @@ export interface LearnedSkill {
    * have no domain and are inferred on read (skillDomain below).
    */
   domain?: DomainId;
+  /** Skill Vault author metadata — credit stays with the creator. */
+  author?: string;
+  /** When the skill was learned (epoch ms) — shown in Workers. */
   createdAt: number;
   /** How many times the swarm reused it. */
   uses: number;
@@ -67,7 +71,12 @@ function readSkills(): LearnedSkill[] {
     const raw = localStorage.getItem(LEARNED_SKILLS_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as LearnedSkill[];
-    return Array.isArray(parsed) ? parsed.filter((s) => s && s.id && s.name) : [];
+    if (!Array.isArray(parsed)) return [];
+    // Backfill author metadata for skills saved before credit
+    // metadata existed — display and record both carry the author.
+    return parsed
+      .filter((s) => s && s.id && s.name)
+      .map((s) => ({ ...s, author: s.author || CREATOR_NAME }));
   } catch {
     return [];
   }
@@ -108,6 +117,7 @@ function ensureSeededSkills(): void {
           steps: [...seed.steps],
           keywords: [...seed.keywords],
           domain: seed.domain,
+          author: CREATOR_NAME,
           createdAt: now - i,
           uses: 0,
         })),
@@ -148,7 +158,7 @@ export function learnedSkillsByDomain(domain: DomainId): LearnedSkill[] {
  * duplicating) or the input is unusable.
  */
 export function saveLearnedSkill(
-  input: Omit<LearnedSkill, "id" | "createdAt" | "uses">,
+  input: Omit<LearnedSkill, "id" | "author" | "createdAt" | "uses">,
 ): LearnedSkill | null {
   const name = (input.name ?? "").trim().slice(0, 60);
   if (!name || !input.description?.trim() || !input.steps?.length) return null;
@@ -164,6 +174,7 @@ export function saveLearnedSkill(
     domain: isDomainId(input.domain)
       ? input.domain
       : detectDomain(`${name} ${input.description} ${(input.keywords ?? []).join(" ")}`).primary,
+    author: CREATOR_NAME,
     createdAt: Date.now(),
     uses: 0,
   };

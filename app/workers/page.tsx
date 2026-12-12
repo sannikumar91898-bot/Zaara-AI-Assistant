@@ -30,6 +30,12 @@ import {
 import { loadProfile } from "@/lib/memory";
 import { normalizeAudienceMode } from "@/lib/audience";
 import { BACKGROUND_LOOP_NOTE } from "@/lib/super-brain";
+import {
+  CREATOR_NAME,
+  researchCreditFooter,
+  ZAARA_ARCHITECT_LINE,
+  ZAARA_COPYRIGHT_YEAR,
+} from "@/lib/credit";
 
 /**
  * Workers page — Zaara's background workers, schedules, and skills.
@@ -405,6 +411,7 @@ export default function WorkersPage() {
         {/* Knowledge vault — research topics she updates herself */}
         <section className="flex flex-col gap-2">
           <h2 className="px-2 text-sm text-[#9a9a9a]">{`Knowledge vault — research topics Zaara keeps updated (${researchTopics.length})`}</h2>
+          <p className="px-2 text-xs text-[#8a8a8a]">{`Researcher: ${CREATOR_NAME} | Assisted by Zaara AI`}</p>
           <div className="rounded-3xl bg-[#262626] px-4 py-3">
             <p className="text-sm leading-relaxed text-[#b4b4b4]">{SELF_RESEARCH_BACKGROUND_NOTE}</p>
             <div className="mt-3 flex gap-2">
@@ -519,7 +526,9 @@ export default function WorkersPage() {
                     <li key={step}>{step}</li>
                   ))}
                 </ol>
-                <p className="mt-1 text-xs text-[#8a8a8a]">{`Reused ${skill.uses} time${skill.uses === 1 ? "" : "s"} · data + safe snippets only, never arbitrary code`}</p>
+                <p className="mt-1 text-xs text-[#8a8a8a]">
+                  {`Author: ${skill.author ?? CREATOR_NAME} · Created ${new Date(skill.createdAt).toISOString().slice(0, 10)} · Reused ${skill.uses} time${skill.uses === 1 ? "" : "s"} · data + safe snippets only, never arbitrary code`}
+                </p>
               </div>
             ))}
           </div>
@@ -556,6 +565,7 @@ export default function WorkersPage() {
                   </button>
                 </div>
                 <p className="mt-0.5 text-sm text-[#9a9a9a]">{memory.summary}</p>
+                <p className="mt-1 text-xs text-[#8a8a8a]">{researchCreditFooter(new Date(memory.createdAt))}</p>
                 {memory.papers.length > 0 && (
                   <ul className="mt-1.5 space-y-0.5 text-[13px] text-[#8a8a8a]">
                     {memory.papers.map((paper) => (
@@ -623,6 +633,10 @@ export default function WorkersPage() {
 {`No bulk import — only these ${SKILLS.length} skills, which Zaara can call by name.`}
           </p>
         </section>
+
+        <p className="px-2 pb-2 text-center text-xs text-[#8a8a8a]">
+          {`Zaara — Your smart personal AI assistant. ${ZAARA_ARCHITECT_LINE}. © ${ZAARA_COPYRIGHT_YEAR}`}
+        </p>
       </div>
     </div>
   );

@@ -23,11 +23,15 @@
  * No "@/" imports — type-checkable and smoke-testable alone.
  */
 
+import { ZAARA_CREDIT_LINE } from "./credit";
+
 /** Seed skill data; lib/learned-skills.ts stamps id/createdAt/uses. */
 export const EXOPLANET_SEED_SKILL = {
   name: "Exoplanet Candidate Vetting",
   description:
-    "How to check whether a transit signal is a real planet or a false positive — learned from TIC 365670764, where a planet-like Sector 15 signal turned out to be starspots.",
+    "How to check whether a transit signal is a real planet or a false positive — learned from TIC 365670764, where a planet-like Sector 15 signal turned out to be starspots. " +
+    ZAARA_CREDIT_LINE +
+    ".",
   steps: [
     "One sector's signal is not a planet: the same dip, at the same period and depth, must appear in every sector.",
     "Run a joint multi-sector check first — TIC 365670764 fell from 304 ppm (Sector 15) to ~66 ppm joint and was absent (-9±11 ppm) in the other 11 sectors.",

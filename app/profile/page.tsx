@@ -8,6 +8,7 @@ import { loadMemoryEntries, loadProfile, saveProfile } from "@/lib/memory";
 import { clearAllMemoryEverywhere, deleteMemoryEverywhere } from "@/lib/deletion";
 import { useLanguage } from "@/lib/i18n";
 import type { ChatSession, UserProfile } from "@/lib/types";
+import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
 
 export default function ProfilePage() {
   const { t } = useLanguage();
@@ -148,6 +149,10 @@ export default function ProfilePage() {
           </ul>
         )}
       </section>
+
+      <p className="pb-2 text-center text-xs text-zaara-700/70">
+        {ZAARA_ABOUT_LINE} {`© ${ZAARA_COPYRIGHT_YEAR}`}
+      </p>
     </div>
   );
 }

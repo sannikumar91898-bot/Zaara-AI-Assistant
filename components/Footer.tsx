@@ -3,11 +3,11 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLanguage } from "@/lib/i18n";
+import { ZAARA_ARCHITECT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
 
 export default function Footer() {
   const { t } = useLanguage();
   const pathname = usePathname();
-  const year = new Date().getFullYear();
 
   // No white footer strip on the app screens — they end cleanly.
   // It shows only on the login screen.
@@ -35,7 +35,7 @@ export default function Footer() {
             </Link>
           </nav>
           <p className="text-xs text-zaara-700">
-            © {year} Zaara. {t("footer.rights")}
+            © {ZAARA_COPYRIGHT_YEAR} Zaara. {ZAARA_ARCHITECT_LINE}. {t("footer.rights")}
           </p>
         </div>
         <p className="text-center text-xs text-zaara-700">{t("home.freeLine")}</p>

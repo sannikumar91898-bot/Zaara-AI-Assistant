@@ -2,6 +2,8 @@
 
 **Zaara — Your smart personal AI assistant**
 
+Created & Architected by Sanni Thakur. © 2026
+
 Zaara is a calm, helpful AI companion with a face and a voice. Chat with her,
 ask her to research a topic, or talk to her by voice — in Hindi or English.
 Like a smart assistant, but with an avatar in front of you.

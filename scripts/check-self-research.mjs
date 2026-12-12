@@ -18,7 +18,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 const dir = mkdtempSync(join(tmpdir(), "zaara-self-research-check-"));
 for (const name of [
   "medical", "ancient-wisdom", "domain-router", "papers",
-  "research-memory", "self-research", "decision-engine", "names", "ultron",
+  "research-memory", "self-research", "decision-engine", "names", "ultron", "credit",
 ]) {
   const source = readFileSync(join(ROOT, `lib/${name}.ts`), "utf-8");
   const { outputText } = ts.transpileModule(source, {
@@ -199,7 +199,7 @@ const freshTopics = [
   },
 ];
 const lines = S.recentResearchDigestLines(freshTopics, "hi");
-check("digest lines from fresh update", lines.length === 2 && lines[1].includes("Antariksh"));
+check("digest lines from fresh update", lines.length === 3 && lines[1].includes("Antariksh") && lines[2].startsWith("Researcher: Sanni Thakur | Assisted by Zaara AI |"));
 check("digest lines empty when stale", S.recentResearchDigestLines(
   [{ ...freshTopics[0], lastUpdatedAt: Date.now() - 5 * 86400000 }], "hi",
 ).length === 0);
