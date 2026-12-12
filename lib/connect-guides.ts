@@ -346,17 +346,52 @@ const CONNECT_VERBS = [
  * else (e.g. "youtube par upload karo" is a publish request, not a
  * guide question — it has no "connect/setup/kaise" in it).
  */
+/**
+ * Analytical/framework words — FIX (live failure 2026-12-12): a long
+ * Benford's Law forensic prompt got the YouTube connect guide instead
+ * of an answer. Substring tokens ("yt" inside "analytics", "mail"
+ * inside other words) plus generic phrases ("setup kaise", "jod do")
+ * hijacked a prompt that never asked to connect anything. A guide is
+ * only for an explicit, short connect/setup ask.
+ */
+const ANALYTICAL_VETO = [
+  "benford", "forensic", "framework", "simulation", "analyse", "analyze",
+  "analysis", "dataset", "audit", "first principles", "protein",
+  "cybersecurity", "chart", "graph", "python", "algorithm", "entropy",
+  "scatter", "hypothesis", "research", "विज्ञान", "विश्लेषण",
+];
+
+/** Whole-word match for Latin tokens ("yt" must not fire in "analytics"). */
+function hasToken(lower: string, token: string): boolean {
+  if (/^[a-z0-9 ]+$/.test(token)) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return new RegExp(`\\b${escaped}\\b`).test(lower);
+  }
+  return lower.includes(token);
+}
+
 export function detectConnectGuideIntent(text: string): ConnectGuideKind | null {
-  const lower = (text ?? "").toLowerCase();
-  if (!lower.trim()) return null;
+  const raw = (text ?? "").trim();
+  const lower = raw.toLowerCase();
+  if (!lower) return null;
+  // Long analytical/framework prompts are answered, never hijacked
+  // into a connect guide — unless they are ALSO a short explicit ask.
+  const analytical = ANALYTICAL_VETO.some((w) => lower.includes(w));
+  if (raw.length > 280 || (analytical && raw.length > 120)) return null;
   for (const entry of GUIDE_WORDS) {
+    // Generic Google phrases ("setup kaise", "jod do", "login kaise")
+    // only count in a short message with no analytical content.
+    if (entry.kind === "google" && (raw.length > 160 || analytical)) continue;
     if (entry.words.some((w) => lower.includes(w))) return entry.kind;
   }
-  // Token fallback: connector name + connect/setup verb.
-  const hasVerb = CONNECT_VERBS.some((v) => lower.includes(v));
-  if (hasVerb) {
-    for (const entry of CONNECTOR_TOKENS) {
-      if (entry.tokens.some((tok) => lower.includes(tok))) return entry.kind;
+  // Token fallback: connector name (whole word) + connect/setup verb,
+  // short messages only.
+  if (raw.length <= 200 && !analytical) {
+    const hasVerb = CONNECT_VERBS.some((v) => hasToken(lower, v) || lower.includes(v));
+    if (hasVerb) {
+      for (const entry of CONNECTOR_TOKENS) {
+        if (entry.tokens.some((tok) => hasToken(lower, tok))) return entry.kind;
+      }
     }
   }
   return null;

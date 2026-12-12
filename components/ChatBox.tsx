@@ -1604,6 +1604,7 @@ export default function ChatBox() {
           : undefined;
         const attachedImage = falIntent && falPhoto ? falPhoto : undefined;
         let streamed: (SendChatResult & { streamed: boolean }) | null = null;
+        const attemptStartedAt = Date.now();
         try {
           // Sentence-streaming voice (call mode, fix #3): while the
           // reply streams in, each chunk is fed to a SentenceSpeaker
@@ -1717,6 +1718,17 @@ export default function ChatBox() {
             const taskText = [...baseMessages].reverse().find((m) => m.role === "user")?.text ?? "";
             registerSuperBrain(streamed.superBrain, taskText, session.id);
           }
+          if (streamed.pagePreview) {
+            // Remember the page she read — follow-up questions
+            // answer from it (research memory, on-device, deletable).
+            try {
+              saveResearchMemory({
+                question: `Page: ${streamed.pagePreview.title ?? streamed.pagePreview.url}`,
+                summary: (streamed.pagePreview.description ?? streamed.pagePreview.text ?? "").slice(0, 600),
+                papers: [],
+              });
+            } catch { /* memory is best-effort, never blocks the reply */ }
+          }
           const nextMessages = [...baseMessages, finalMessage];
           persist({ ...session, messages: nextMessages, title: sessionTitle(nextMessages) });
           setPendingGmailSend(streamed.pendingAction ?? null);
@@ -1725,6 +1737,24 @@ export default function ChatBox() {
         }
         // No stream (or the attempt failed before any text) — drop
         // the empty placeholder and use the plain JSON reply path.
+        // FIX (2026-12-12): if the first attempt already burned
+        // >20s (server working / slow network / provider quota),
+        // repeating the SAME heavy request only dies again and
+        // doubles quota burn. Answer honestly in the user's
+        // language instead; message preserved, Try again works.
+        if (Date.now() - attemptStartedAt > 20000) {
+          const lastUserText = [...baseMessages].reverse().find((m) => m.role === "user")?.text;
+          const failMessage: ChatMessage = {
+            ...placeholder,
+            text: networkErrorReply(locale, lastUserText),
+          };
+          const nextMessages = [...baseMessages, failMessage];
+          persist({ ...session, messages: nextMessages, title: sessionTitle(nextMessages) });
+          setStreamingId(null);
+          setNoticeText(networkErrorReply(locale, lastUserText));
+          setNotice("sendFailed");
+          return;
+        }
         setSession((prev) =>
           prev ? { ...prev, messages: prev.messages.filter((m) => m.id !== placeholder.id) } : prev,
         );
@@ -1824,6 +1854,10 @@ export default function ChatBox() {
           );
         }
         if ((error as { name?: string } | null)?.name !== "AbortError") {
+          // Error in the USER's language, not English chrome
+          // (2026-12-12 screenshot: Hindi prompt, English banner).
+          const lastUserText = [...baseMessages].reverse().find((m) => m.role === "user")?.text;
+          setNoticeText(networkErrorReply(locale, lastUserText));
           setNotice("sendFailed");
           // Haptics (native shell only, no-op on web): the send failed.
           void hapticError();
@@ -2299,6 +2333,8 @@ export default function ChatBox() {
         persist({ ...session, messages: nextMessages, title: sessionTitle(nextMessages) });
       }
     } catch {
+      const lastUserText = [...session.messages].reverse().find((m) => m.role === "user")?.text;
+      setNoticeText(networkErrorReply(locale, lastUserText));
       setNotice("sendFailed");
     } finally {
       setThinking(false);
@@ -4023,7 +4059,7 @@ export default function ChatBox() {
             >
               <p>
                 {notice === "sendFailed"
-                  ? t("chat.sendFailed")
+                  ? noticeText || t("chat.sendFailed")
                   : notice === "stopped"
                     ? t("chat.stopped")
                     : noticeText}

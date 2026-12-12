@@ -35,7 +35,7 @@
  * No "@/..." imports — type-checkable and smoke-testable alone.
  */
 
-import { CHAT_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "./config";
+import { CHAT_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "./config";
 import { canAutonomousAction } from "./autonomous";
 import { buildChannelSummary, buildContentPack, formatContentPack } from "./content";
 import { detectAnalyticsIntent, detectContentIntent } from "./content";
@@ -241,7 +241,13 @@ export interface WorkerContext {
 export function buildResearchCallModel(temperature = 0.3): ((messages: ModelMessage[], tools: ToolDefinition[]) => Promise<ModelCallResult>) | null {
   const groqKey = process.env.GROQ_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
-  if (!groqKey && !openRouterKey) return null;
+  const geminiKey = process.env.GEMINI_API_KEY;
+  // FIX (live failure 2026-12-12): Gemini was NOT a swarm provider,
+  // so on a Gemini-only deployment a hard task detected as swarm
+  // work fell through to the heavy inline chat path and died with a
+  // connection error instead of ack + background swarm. Gemini now
+  // powers the Super-Brain too — same key SANNI already set.
+  if (!groqKey && !openRouterKey && !geminiKey) return null;
   const callOnce = async (
     apiUrl: string,
     apiKey: string,
@@ -290,13 +296,49 @@ export function buildResearchCallModel(temperature = 0.3): ((messages: ModelMess
       clearTimeout(timeout);
     }
   };
+  const callGemini = async (messages: ModelMessage[]): Promise<ModelCallResult> => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), GEMINI_CONFIG.timeoutMs);
+    try {
+      const system = messages.filter((m) => m.role === "system").map((m) => m.content).join("\n\n");
+      const contents = messages
+        .filter((m) => m.role !== "system")
+        .map((m) => ({
+          role: m.role === "assistant" ? "model" : "user",
+          parts: [{ text: typeof m.content === "string" ? m.content : JSON.stringify(m.content) }],
+        }));
+      const res = await fetch(`${GEMINI_CONFIG.apiUrl}/${GEMINI_CONFIG.model}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": geminiKey as string },
+        body: JSON.stringify({
+          ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+          contents: contents.length ? contents : [{ role: "user", parts: [{ text: "Namaste" }] }],
+          generationConfig: { temperature, maxOutputTokens: 3500 },
+        }),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        return { ok: false, retryable: res.status === 429 || res.status >= 500, detail: `worker-model:gemini:${res.status}` };
+      }
+      const data = (await res.json()) as {
+        candidates?: { content?: { parts?: { text?: string }[] } }[];
+      };
+      const content = (data.candidates?.[0]?.content?.parts ?? []).map((part) => part.text ?? "").join("").trim();
+      if (!content) return { ok: false, retryable: true, detail: "worker-model:gemini:empty" };
+      return { ok: true, content, toolCalls: [] };
+    } catch {
+      return { ok: false, retryable: true, detail: "worker-model:gemini:network" };
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
   return async (messages, tools) => {
     if (groqKey) {
       const r = await callOnce(CHAT_CONFIG.apiUrl, groqKey, CHAT_CONFIG.model, {}, messages, tools);
       if (r.ok) return r;
     }
     if (openRouterKey) {
-      return callOnce(
+      const r = await callOnce(
         OPENROUTER_CONFIG.apiUrl,
         openRouterKey,
         OPENROUTER_CONFIG.model,
@@ -304,7 +346,9 @@ export function buildResearchCallModel(temperature = 0.3): ((messages: ModelMess
         messages,
         tools,
       );
+      if (r.ok) return r;
     }
+    if (geminiKey) return callGemini(messages);
     return { ok: false, retryable: true, detail: "worker-model:no-provider" };
   };
 }

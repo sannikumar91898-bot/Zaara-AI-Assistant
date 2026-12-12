@@ -162,6 +162,32 @@ const OPEN_WORDS = [
  * and http(s) URLs are stripped too (extractUrls already owns those).
  * Returns the domain token as typed, without a scheme.
  */
+/**
+ * Real TLDs a bare domain may end with. FIX (live failure 2026-12-12):
+ * ANY alphabetic ending used to count, so the code name "math.exp" in
+ * a correction message ("import math bhool gayi, math.exp chalega
+ * nahi, dekho aur theek karo") was treated as a website and Zaara
+ * answered "this link could not be opened" instead of answering.
+ * Code identifiers are not domains: only known TLDs pass, and known
+ * code modules (math.exp, np.arange, plt.show, os.path…) never do.
+ */
+const KNOWN_TLDS = new Set([
+  "com", "org", "net", "in", "io", "ai", "co", "edu", "gov", "info", "me",
+  "tv", "app", "dev", "xyz", "site", "online", "store", "blog", "news",
+  "tech", "us", "uk", "de", "jp", "au", "ca", "fr", "it", "es", "nl", "br",
+  "ru", "cn", "kr", "id", "pk", "bd", "np", "lk", "ae", "sa", "qa", "kw",
+  "sg", "my", "th", "vn", "ph", "ng", "za", "ke", "eg", "tr", "pl", "se",
+  "no", "dk", "fi", "ch", "at", "be", "nz", "ie", "pt", "gr", "cz", "hu",
+  "ro", "il", "ar", "cl", "pe", "ve", "mx", "co", "gg", "ly", "to", "fm",
+  "cc", "mobi", "name", "pro", "biz", "mil", "int", "jobs", "travel",
+]);
+const CODE_MODULE_NAMES = new Set([
+  "math", "np", "numpy", "os", "sys", "plt", "pd", "pandas", "json", "re",
+  "time", "random", "datetime", "collections", "itertools", "functools",
+  "pathlib", "typing", "torch", "tensorflow", "sklearn", "scipy", "cv2",
+  "requests", "self", "console", "window", "document", "process", "fs",
+]);
+
 export function extractBareDomains(text: string): string[] {
   const noEmails = (text ?? "").replace(
     /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g,
@@ -178,8 +204,12 @@ export function extractBareDomains(text: string): string[] {
     // Must parse as a host with a real TLD — "v1.2.3" and "file."
     // do not, "file.txt" does (and then fails honestly on fetch).
     try {
-      const host = new URL(`https://${token}`).hostname;
-      if (!host.includes(".") || !/\.[A-Za-z]{2,}$/.test(host)) continue;
+      const host = new URL(`https://${token}`).hostname.toLowerCase();
+      const labels = host.split(".");
+      const tld = labels[labels.length - 1] ?? "";
+      if (!host.includes(".") || !KNOWN_TLDS.has(tld)) continue;
+      // math.exp / np.arange / plt.show — code, never a website.
+      if (CODE_MODULE_NAMES.has(labels[0] ?? "")) continue;
     } catch {
       continue;
     }
@@ -213,9 +243,26 @@ export function extractBareDomains(text: string): string[] {
  * https:// and open it, with the same open-word / bare-paste rules.
  * Email addresses are never treated as links.
  */
+/** Explicit "open THIS link/page" phrases — strong enough even inside
+ * a longer message. A stray "dekho/check/read" inside a long
+ * analytical prompt is not an open request (2026-12-12 routing fix). */
+const EXPLICIT_OPEN_PHRASES = [
+  "ye link kholo", "is link ko kholo", "link kholo", "open this link",
+  "open this page", "open this site", "open this website", "page kholo",
+  "site kholo", "website kholo", "video chalao", "play this video",
+  "is page ko kholo", "ye page kholo", "browser me kholo", "browser mein kholo",
+  "यह लिंक खोलो", "लिंक खोलो", "पेज खोलो",
+];
+
 export function detectOpenPageIntent(text: string): string | null {
   const lower = (text ?? "").toLowerCase();
-  const hasOpenWord = OPEN_WORDS.some((w) => lower.includes(w));
+  const explicitOpen = EXPLICIT_OPEN_PHRASES.some((w) => lower.includes(w));
+  // Long framework/analysis prompts that merely MENTION a link (or a
+  // code name that looks like one) must be answered, not hijacked
+  // into the link opener — unless the user explicitly says open it.
+  const hasOpenWord =
+    OPEN_WORDS.some((w) => lower.includes(w)) &&
+    ((text ?? "").length <= 280 || explicitOpen);
   const urls = extractUrls(text);
   if (urls.length > 0) {
     if (hasOpenWord) return urls[0];
@@ -559,4 +606,114 @@ export async function fetchPage(rawUrl: string): Promise<BrowseResult> {
       frameable: fetched.frameable,
     },
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Super-Brain browser brain (2026-12-12): multi-page reading,        */
+/* structured extraction, compare — still only what was really read.  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * Every page the user asked to open/read/compare in one message
+ * (max 3). Returns [] when there is no real URL/domain or no
+ * open/read/compare intent — a non-link message NEVER triggers
+ * the link opener.
+ */
+export function extractOpenPageUrls(text: string): string[] {
+  const lower = (text ?? "").toLowerCase();
+  const urls = extractUrls(text);
+  const bare = extractBareDomains(text).map((d) => `https://${d}`);
+  const all = [...urls, ...bare.filter((b) => !urls.includes(b))];
+  if (all.length === 0) return [];
+  const wantsOpen =
+    EXPLICIT_OPEN_PHRASES.some((w) => lower.includes(w)) ||
+    /compare|tulna|mukabla|dono|padho|read|summar|kholo|open|dekho|check/.test(lower) ||
+    (text ?? "").replace(/https?:\/\/[^\s<>"')\]]+/g, "").trim().length <= 80;
+  if (!wantsOpen) return [];
+  if ((text ?? "").length > 600 && !EXPLICIT_OPEN_PHRASES.some((w) => lower.includes(w)) && !/compare|tulna/.test(lower)) {
+    return [];
+  }
+  return [...new Set(all)].slice(0, 3);
+}
+
+/** "ye site kholo / iske baare me padho" with NO link — search-to-open. */
+export function detectSearchToOpenIntent(text: string): string | null {
+  const raw = (text ?? "").trim();
+  if (!raw || raw.length > 220) return null;
+  if (extractUrls(raw).length || extractBareDomains(raw).length) return null;
+  const lower = raw.toLowerCase();
+  const wants =
+    /(site|website|page|webpage)\b[^.]{0,40}\b(kholo|padho|open|read|dikhao)/.test(lower) ||
+    /\b(kholo|padho|open|read)\b[^.]{0,40}\b(site|website|page)\b/.test(lower) ||
+    /iske baare me padho|is ke baare mein padho|about this site/.test(lower);
+  if (!wants) return null;
+  const query = raw
+    .replace(/\b(zaara|please|site|website|page|webpage|kholo|khol|padho|open|read|dikhao|iske|baare|me|mein|about|this|the|ye|yeh|is)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return query.length >= 3 ? query : null;
+}
+
+export interface StructuredPageInfo {
+  /** Prices exactly as visible in the read text (₹ / Rs / $ amounts). */
+  prices: string[];
+  headings: string[];
+  linkCount: number;
+  wordCount: number;
+}
+
+/** Extract only what is visibly there — prices, headings, links. */
+export function extractStructuredInfo(preview: PagePreview): StructuredPageInfo {
+  const text = `${preview.description ?? ""} ${preview.text ?? ""}`;
+  const prices = [
+    ...new Set(
+      (text.match(/(?:₹|Rs\.?|INR|\$)\s?\d[\d,]*(?:\.\d{1,2})?/g) ?? []).map((p) => p.trim().replace(/,+$/, "")),
+    ),
+  ].slice(0, 8);
+  return {
+    prices,
+    headings: (preview.headings ?? []).slice(0, 8),
+    linkCount: preview.links?.length ?? 0,
+    wordCount: text.split(/\s+/).filter(Boolean).length,
+  };
+}
+
+/** Model-ready context block from a page she actually read. */
+export function pageAnswerContext(preview: PagePreview): string {
+  const info = extractStructuredInfo(preview);
+  const lines = [
+    `Page read: ${preview.url}`,
+    preview.title ? `Title: ${preview.title}` : "",
+    preview.description ? `Description: ${preview.description}` : "",
+    info.headings.length ? `Headings: ${info.headings.join(" | ")}` : "",
+    info.prices.length ? `Prices visible on page: ${info.prices.join(", ")}` : "",
+    preview.links?.length
+      ? `Links on page: ${preview.links.slice(0, 6).map((l) => `${l.title} (${l.href})`).join("; ")}`
+      : "",
+    preview.video
+      ? `YouTube video: "${preview.video.title ?? ""}" by ${preview.video.author ?? "unknown channel"} (metadata only — no transcript was read, never claim one)`
+      : "",
+    preview.text ? `Text excerpt: ${preview.text.slice(0, 2200)}` : "",
+  ].filter(Boolean);
+  return lines.join("\n");
+}
+
+export interface MultiPageResult {
+  pages: PagePreview[];
+  failures: { url: string; error: string }[];
+}
+
+/** Read up to 3 pages in parallel; failures stay honest, never guessed. */
+export async function fetchPages(urls: string[]): Promise<MultiPageResult> {
+  const unique = [...new Set(urls)].slice(0, 3);
+  const settled = await Promise.all(
+    unique.map(async (url) => ({ url, result: await fetchPage(url) })),
+  );
+  const pages: PagePreview[] = [];
+  const failures: { url: string; error: string }[] = [];
+  for (const { url, result } of settled) {
+    if (result.ok) pages.push(result.preview);
+    else failures.push({ url, error: result.error });
+  }
+  return { pages, failures };
 }

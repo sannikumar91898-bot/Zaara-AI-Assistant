@@ -33,6 +33,34 @@ export const dynamic = "force-dynamic";
  * The view never claims to be the user's browser and never touches
  * their tabs or history. Chat links open here (tap a preview card).
  */
+const BROWSER_HISTORY_KEY = "zaara.browser-history.v1";
+
+interface BrowserHistoryEntry {
+  url: string;
+  title: string;
+  at: number;
+}
+
+function loadBrowserHistory(): BrowserHistoryEntry[] {
+  try {
+    const raw = localStorage.getItem(BROWSER_HISTORY_KEY);
+    const parsed = raw ? (JSON.parse(raw) as BrowserHistoryEntry[]) : [];
+    return Array.isArray(parsed) ? parsed.filter((e) => e?.url).slice(0, 30) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveBrowserHistory(entries: BrowserHistoryEntry[]): void {
+  try {
+    // True deletion: an empty history removes the key entirely.
+    if (entries.length === 0) localStorage.removeItem(BROWSER_HISTORY_KEY);
+    else localStorage.setItem(BROWSER_HISTORY_KEY, JSON.stringify(entries.slice(0, 30)));
+  } catch {
+    /* storage full/blocked — history is best-effort */
+  }
+}
+
 function BrowserView() {
   const { t } = useLanguage();
   const searchParams = useSearchParams();
@@ -48,6 +76,8 @@ function BrowserView() {
   /** Full-screen overlay (fixed inset-0) over the live/reader view. */
   const [fullscreen, setFullscreen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [savedHistory, setSavedHistory] = useState<BrowserHistoryEntry[]>([]);
+  const [slowLoading, setSlowLoading] = useState(false);
   const startedRef = useRef(false);
 
   const currentUrl = index >= 0 ? history[index] : "";
@@ -69,8 +99,10 @@ function BrowserView() {
     if (!url) return;
     setAddress(url);
     setLoading(true);
+    setSlowLoading(false);
     setError("");
     setPreview(null);
+    const slowTimer = setTimeout(() => setSlowLoading(true), 4000);
     try {
       const res = await fetch(`/api/browse?url=${encodeURIComponent(url)}`);
       const data = (await res.json()) as { ok: boolean; preview?: PagePreview; error?: string };
@@ -80,6 +112,15 @@ function BrowserView() {
         return;
       }
       setPreview(data.preview);
+      // Remember opened pages on THIS device only (deletable below).
+      setSavedHistory((prev) => {
+        const next = [
+          { url, title: data.preview?.video?.title ?? data.preview?.title ?? url, at: Date.now() },
+          ...prev.filter((e) => e.url !== url),
+        ].slice(0, 30);
+        saveBrowserHistory(next);
+        return next;
+      });
       // YouTube always plays in the player; framed sites get the live
       // iframe; framing-blocked sites get the reader view + the reason.
       setMode(data.preview.video ? "live" : data.preview.frameable === false ? "reader" : "live");
@@ -89,7 +130,9 @@ function BrowserView() {
     } catch {
       setError("Could not reach the server.");
     } finally {
+      clearTimeout(slowTimer);
       setLoading(false);
+      setSlowLoading(false);
     }
   }, []);
 
@@ -127,6 +170,7 @@ function BrowserView() {
 
   // First open: ?url=… from a chat preview card, else a start page.
   useEffect(() => {
+    setSavedHistory(loadBrowserHistory());
     if (startedRef.current) return;
     startedRef.current = true;
     const q = searchParams.get("url")?.trim();
@@ -234,7 +278,7 @@ function BrowserView() {
                   <button
                     type="button"
                     onClick={() => navigate(l.href)}
-                    className="text-left text-sm text-sky-300 underline hover:text-sky-200"
+                    className="flex min-h-[44px] items-center text-left text-sm text-sky-300 underline hover:text-sky-200"
                   >
                     {l.title}
                   </button>
@@ -279,7 +323,7 @@ function BrowserView() {
               aria-label="Address"
               className="min-w-0 flex-1 bg-transparent text-[15px] text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
             />
-            <button type="submit" className="shrink-0 rounded-full bg-[#7448a6] px-3 py-1 text-sm font-medium text-white transition hover:bg-[#5f3a8c]">
+            <button type="submit" className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#7448a6] px-4 text-sm font-medium text-white transition hover:bg-[#5f3a8c]">
               Go
             </button>
           </form>
@@ -311,14 +355,14 @@ function BrowserView() {
               type="button"
               onClick={() => setMode("live")}
               disabled={preview.frameable === false}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${mode === "live" ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"} disabled:opacity-40`}
+              className={`flex min-h-[44px] items-center rounded-full px-4 text-xs font-medium transition ${mode === "live" ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"} disabled:opacity-40`}
             >
               Live site
             </button>
             <button
               type="button"
               onClick={() => setMode("reader")}
-              className={`rounded-full px-3 py-1 text-xs font-medium transition ${mode === "reader" ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"}`}
+              className={`flex min-h-[44px] items-center rounded-full px-4 text-xs font-medium transition ${mode === "reader" ? "bg-[#7448a6] text-white" : "bg-white/10 text-[#b4b4b4] hover:text-[#ececec]"}`}
             >
               Reader view
             </button>
@@ -326,7 +370,7 @@ function BrowserView() {
               type="button"
               onClick={() => setFullscreen(true)}
               aria-label="Open full screen"
-              className="rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
+              className="flex min-h-[44px] items-center rounded-full bg-white/10 px-4 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
             >
               ⛶ Full screen
             </button>
@@ -345,6 +389,11 @@ function BrowserView() {
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-center">
             <span aria-hidden className="text-4xl">🌐</span>
             <p className="text-sm text-[#b4b4b4]">Opening the page…</p>
+            {slowLoading && (
+              <p className="max-w-md text-xs text-[#9a9a9a]">
+                {"Slow network lag raha hai — page abhi bhi khul raha hai, thoda intezaar karo. Main andaza nahi lagaungi."}
+              </p>
+            )}
           </div>
         )}
         {!loading && error && (
@@ -354,6 +403,15 @@ function BrowserView() {
             <p className="max-w-md text-xs text-[#9a9a9a]">
               {"I won't guess what's on the link — try again or send another link."}
             </p>
+            {currentUrl && (
+              <button
+                type="button"
+                onClick={() => void load(currentUrl)}
+                className="flex min-h-[44px] items-center rounded-full bg-[#7448a6] px-5 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
+              >
+                Try again
+              </button>
+            )}
           </div>
         )}
         {!loading && !error && !preview && (
@@ -363,6 +421,54 @@ function BrowserView() {
             <p className="max-w-md text-sm leading-relaxed text-[#b4b4b4]">
               {"Type a link above to open it — live site, or reader view when a site refuses live embedding. This is not your browser: Zaara never sees your tabs or history."}
             </p>
+            {savedHistory.length > 0 && (
+              <div className="mt-4 w-full max-w-xl text-left">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-sm font-semibold text-[#ececec]">History</h2>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSavedHistory([]);
+                      saveBrowserHistory([]);
+                    }}
+                    className="flex min-h-[44px] items-center rounded-full px-3 text-sm font-medium text-red-400 transition hover:bg-white/10"
+                  >
+                    Clear history
+                  </button>
+                </div>
+                <ul className="mt-1 divide-y divide-white/10">
+                  {savedHistory.map((entry) => (
+                    <li key={entry.url} className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigate(entry.url)}
+                        className="flex min-h-[44px] min-w-0 flex-1 flex-col justify-center py-1 text-left"
+                      >
+                        <span className="truncate text-sm text-[#ececec]">{entry.title}</span>
+                        <span className="truncate text-xs text-[#9a9a9a]">{entry.url}</span>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Delete ${entry.title} from history`}
+                        onClick={() => {
+                          setSavedHistory((prev) => {
+                            const next = prev.filter((e) => e.url !== entry.url);
+                            saveBrowserHistory(next);
+                            return next;
+                          });
+                        }}
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-red-400 transition hover:bg-white/10"
+                      >
+                        ✕
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-2 text-xs text-[#9a9a9a]">
+                  {"History stays on this device only. Delete means gone — no hidden copy."}
+                </p>
+              </div>
+            )}
             <div className="mt-2 flex flex-wrap justify-center gap-2">
               {["https://example.com", "https://en.wikipedia.org/wiki/India", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"].map((u) => (
                 <button
@@ -408,21 +514,21 @@ function BrowserView() {
                 <button
                   type="button"
                   onClick={() => setView("open")}
-                  className="rounded-full bg-[#7448a6] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
+                  className="flex min-h-[44px] items-center rounded-full bg-[#7448a6] px-4 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
                 >
                   {videoId ? "▶ Watch video" : "Open preview"}
                 </button>
                 <button
                   type="button"
                   onClick={() => setFullscreen(true)}
-                  className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+                  className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
                 >
                   ⛶ Open full screen
                 </button>
                 <button
                   type="button"
                   onClick={() => currentUrl && window.open(currentUrl, "_blank", "noopener,noreferrer")}
-                  className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+                  className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
                 >
                   Open in browser ↗
                 </button>
@@ -440,14 +546,14 @@ function BrowserView() {
               <button
                 type="button"
                 onClick={() => setView("preview")}
-                className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
+                className="flex min-h-[44px] items-center rounded-full bg-white/10 px-4 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
               >
                 ← Small preview
               </button>
               <button
                 type="button"
                 onClick={() => setFullscreen(true)}
-                className="rounded-full bg-white/10 px-3 py-1.5 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
+                className="flex min-h-[44px] items-center rounded-full bg-white/10 px-4 text-xs font-medium text-[#ececec] transition hover:bg-white/20"
               >
                 ⛶ Full screen
               </button>

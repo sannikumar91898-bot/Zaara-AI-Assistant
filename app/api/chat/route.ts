@@ -6,7 +6,8 @@ import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestr
 import { firstSuccess } from "@/lib/stream-race";
 import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/research";
 import { detectSuperBrainTask, initialPlanSteps, superBrainAck } from "@/lib/super-brain";
-import { detectOpenPageIntent, fetchPage } from "@/lib/browse";
+import { detectOpenPageIntent, detectSearchToOpenIntent, extractOpenPageUrls, extractStructuredInfo, fetchPage, fetchPages } from "@/lib/browse";
+import { searchWithRealSources } from "@/lib/search";
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
 import { stockInfo } from "@/lib/tools";
 import { buildContentPack, buildChannelSummary, detectAnalyticsIntent, detectContentIntent, formatContentPack } from "@/lib/content";
@@ -934,6 +935,12 @@ export async function POST(req: NextRequest) {
   }
 
   const lastUser = [...incoming].reverse().find((m) => m.role === "user");
+  // Deadline budget (2026-12-12 connection fix): the function dies
+  // at 60s on Vercel; every stage below checks elapsed time and
+  // degrades (fewer retries, shorter answer, ack + background)
+  // instead of letting the connection die silently on slow data.
+  const startedAt = Date.now();
+  const elapsedMs = () => Date.now() - startedAt;
 
   // Language: explicit locale wins; otherwise detect from the user's words
   // (script + word lists — Hindi, Hinglish, English, Bengali, Tamil,
@@ -991,6 +998,69 @@ export async function POST(req: NextRequest) {
   // fake summary. Zaara never controls the user's browser: the card's
   // "Browser me kholo" button opens the link in the user's own tab.
   if (lastUser) {
+    // Multi-page browser brain: 2-3 links + compare/read intent —
+    // read them all, compare only what was really read.
+    const openUrls = extractOpenPageUrls(lastUser.content);
+    if (openUrls.length >= 2) {
+      const { pages, failures } = await fetchPages(openUrls);
+      if (pages.length) {
+        const hi = locale === "hi";
+        const blocks = pages.map((pg, i) => {
+          const info = extractStructuredInfo(pg);
+          return [
+            `${i + 1}. ${pg.title ?? pg.url}`,
+            pg.description ? `   ${pg.description.slice(0, 240)}` : "",
+            info.prices.length ? `   ${hi ? "Keemat jo page par dikhi" : "Prices visible"}: ${info.prices.join(", ")}` : "",
+            info.headings.length ? `   ${hi ? "Mukhya hisse" : "Key sections"}: ${info.headings.slice(0, 4).join(" | ")}` : "",
+            `   ${pg.url}`,
+          ].filter(Boolean).join("\n");
+        });
+        const failNote = failures.length
+          ? `\n\n${hi ? "Ye page nahi khul paye (main andaza nahi lagaungi)" : "These pages could not be opened (I will not guess them)"}: ${failures.map((f) => f.url).join(", ")}`
+          : "";
+        return NextResponse.json({
+          reply: `${hi ? "Maine dono page padh liye — tulna ye rahi:" : "I read both pages — here is the comparison:"}\n\n${blocks.join("\n\n")}${failNote}\n\n${hi ? "Kisi ek page par aur sawal poochho, main padhe hue hisse se jawab dungi." : "Ask me anything about either page — I will answer from what I read."}`,
+          offline: false,
+          model: "browse",
+          mode: "browse",
+          pagePreview: pages[0],
+          sources: pages.map((pg) => ({ title: pg.title ?? pg.url, url: pg.url })),
+        });
+      }
+    }
+    // Search-to-open: "ye site kholo / iske baare me padho" with no
+    // link — find it via real search, then read the top result.
+    const searchQuery = detectSearchToOpenIntent(lastUser.content);
+    if (searchQuery) {
+      const found = await searchWithRealSources(searchQuery, {
+        keys: { tavily: process.env.TAVILY_API_KEY, serper: process.env.SERPER_API_KEY },
+      }).catch(() => null);
+      const topUrl = found?.sources?.[0]?.url;
+      if (topUrl) {
+        const page = await fetchPage(topUrl);
+        if (page.ok) {
+          const pg = page.preview;
+          const hi = locale === "hi";
+          return NextResponse.json({
+            reply: `🔗 ${pg.title ?? topUrl}\n${pg.description ?? (pg.text ? pg.text.slice(0, 600) : "")}\n\n${hi ? "Ye page maine dhoondh kar padha hai. Is par sawal poochho, padhe hue hisse se jawab dungi." : "I found and read this page. Ask me about it — I will answer from what I read."}`,
+            offline: false,
+            model: "browse",
+            mode: "browse",
+            pagePreview: pg,
+            sources: [{ title: pg.title ?? topUrl, url: topUrl }],
+          });
+        }
+      }
+      return NextResponse.json({
+        reply:
+          locale === "hi"
+            ? "Maaf karo, wo site dhoondh kar khol nahi payi — main andaze se kuch nahi bataungi. Link bhej do, main turant padh lungi."
+            : "Sorry, I could not find and open that site — I will not guess. Send me the link and I will read it right away.",
+        offline: false,
+        model: "browse",
+        mode: "browse",
+      });
+    }
     const openUrl = detectOpenPageIntent(lastUser.content);
     if (openUrl) {
       const page = await fetchPage(openUrl);
@@ -1004,7 +1074,20 @@ export async function POST(req: NextRequest) {
               ? "🔗 Ye link khul gaya:"
               : "🔗 This link opened:";
         const body = p.description ?? (p.text ? p.text.slice(0, 600) : "");
-        const reply = body ? `${head}\n${body}` : head;
+        const info = extractStructuredInfo(p);
+        const hi = locale === "hi";
+        const extras = [
+          info.headings.length ? `${hi ? "Mukhya hisse" : "Key points"}: ${info.headings.slice(0, 4).join(" | ")}` : "",
+          info.prices.length ? `${hi ? "Keemat jo page par dikhi" : "Prices visible on the page"}: ${info.prices.join(", ")}` : "",
+          p.video
+            ? hi
+              ? "Ye video ki jaankari YouTube se mili hai (title/channel) — poora transcript maine nahi padha, isliye video ke andar ki baat ka daava nahi karungi. Video yahin chala sakte ho."
+              : "This is the video's YouTube metadata (title/channel) — I have not read a transcript, so I will not claim what is inside. You can play it right here."
+            : hi
+              ? "Is page par kuch poochhna hai to poochho — main padhe hue hisse se jawab dungi."
+              : "Ask me anything about this page — I will answer from what I read.",
+        ].filter(Boolean);
+        const reply = [head, body, ...extras].filter(Boolean).join("\n");
         return NextResponse.json({
           reply,
           offline: false,
@@ -1160,7 +1243,7 @@ export async function POST(req: NextRequest) {
       const callModel = buildResearchCallModel();
       const jobs = specs.map((s) => createJob(s.type, workerTitle(s.type, s.input), s.input));
       const audienceMode = normalizeAudienceMode(body.audienceMode);
-      const finished = await runJobsParallel(jobs, {
+      const fanOutPromise = runJobsParallel(jobs, {
         locale,
         autonomousOn: body.autonomous === true,
         ...(callModel ? { callModel } : {}),
@@ -1171,6 +1254,25 @@ export async function POST(req: NextRequest) {
                 .filter((m) => m?.key && m?.value)
                 .map((m) => ({ key: m.key as string, value: m.value as string })),
       });
+      // Deadline: if fan-out runs long, ack now and let jobs finish
+      // in the background (Workers page + status) — never let the
+      // chat connection die waiting inline.
+      const finished = await Promise.race([
+        fanOutPromise,
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 35000)),
+      ]);
+      if (!finished) {
+        return NextResponse.json({
+          reply:
+            locale === "hi"
+              ? "Suno... ye kaam maine hisso me baant kar peeche shuru kar diya hai. Tum baat karte raho, Workers page par haal dikhega aur jawab taiyaar hote hi main bata dungi."
+              : "Suno... I have split this work and started it in the background. Keep talking — progress shows on the Workers page and I will tell you when it is ready.",
+          offline: false,
+          model: "workers",
+          mode: "workers",
+          jobs: jobs.map(jobSummary),
+        });
+      }
       const allSources = finished.flatMap((j) => j.sources ?? []);
       return NextResponse.json({
         reply: combineJobResults(finished, locale),
@@ -1598,7 +1700,7 @@ export async function POST(req: NextRequest) {
   // answer. If no source is found, it falls through to the
   // orchestrator/simple path with an honest reply — never a fake
   // citation.
-  if (lastUser && body.orchestrator !== false && needsDeepResearch(lastUser.content) && (groqKey || openRouterKey)) {
+  if (lastUser && body.orchestrator !== false && needsDeepResearch(lastUser.content) && (groqKey || openRouterKey || geminiKey) && elapsedMs() < 15000) {
     // Shared research model call (Groq → OpenRouter, temp 0.3) — the
     // same adapter the worker system uses.
     const researchCallModel = buildResearchCallModel();
@@ -1644,7 +1746,7 @@ export async function POST(req: NextRequest) {
   // takes the 1-turn path below, to save tokens. If the loop fails,
   // it falls through to the normal provider waterfall — the user
   // still gets an answer, never an orchestrator error.
-  if (lastUser && body.orchestrator !== false && needsOrchestrator(lastUser.content, detailed) && (groqKey || openRouterKey)) {
+  if (lastUser && body.orchestrator !== false && needsOrchestrator(lastUser.content, detailed) && (groqKey || openRouterKey) && elapsedMs() < 20000) {
     let orchestratorModel = CHAT_CONFIG.model;
     const callModel = async (
       messages: ModelMessage[],
@@ -1756,17 +1858,22 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // 1) Groq first, with retry + backoff.
+  // Shorter finished answer beats a dead connection: past ~42s,
+  // skip the continuation pass and deliver what we have.
+  const maybeFinish = async (reply: string, truncated: boolean) =>
+    elapsedMs() > 42000
+      ? { reply, truncated }
+      : finishLongReply(reply, truncated, history, locale);
+
+  // 1) Groq first, with retry + backoff (deadline-budgeted).
   const providerDetails: string[] = [];
   if (groqKey) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
-        const finished = await finishLongReply(
+        const finished = await maybeFinish(
           applyStockDisclaimer(stripStageDirections(result.reply)),
           Boolean(result.truncated),
-          history,
-          locale,
         );
         return NextResponse.json({
           reply: finished.reply,
@@ -1777,7 +1884,7 @@ export async function POST(req: NextRequest) {
         });
       }
       if (result.detail) providerDetails.push(result.detail);
-      if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
+      if (!result.retryable || attempt === RETRY_DELAYS_MS.length || elapsedMs() > 32000) {
         break;
       }
       const delay =
@@ -1794,11 +1901,9 @@ export async function POST(req: NextRequest) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
       const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt);
       if (result.ok) {
-        const finished = await finishLongReply(
+        const finished = await maybeFinish(
           applyStockDisclaimer(stripStageDirections(result.reply)),
           Boolean(result.truncated),
-          history,
-          locale,
         );
         return NextResponse.json({
           reply: finished.reply,
@@ -1809,7 +1914,7 @@ export async function POST(req: NextRequest) {
         });
       }
       if (result.detail) providerDetails.push(result.detail);
-      if (!result.retryable || attempt === RETRY_DELAYS_MS.length) {
+      if (!result.retryable || attempt === RETRY_DELAYS_MS.length || elapsedMs() > 32000) {
         break;
       }
       const delay =

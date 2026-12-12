@@ -38,7 +38,8 @@ import type { ModelMessage } from "./orchestrator";
 import { ensureCitations, isSourcesOnlyReply, runDeepResearch } from "./research";
 import type { ResearchSource } from "./research";
 import { criticRejectsUnsupportedClaims } from "./papers";
-import { analyzeNumbers, checkCodeSafety, extractCodeBlock, extractNumberList, runSafeSnippet } from "./code";
+import { analyzeNumbers, checkCodeSafety, extractCodeBlock, extractNumberList, guessedResultReject, runSafeSnippetWithRepair } from "./code";
+import { extractOpenPageUrls, fetchPages, pageAnswerContext } from "./browse";
 import { systemPromptFor } from "./persona";
 import {
   composeSuperBrainResult,
@@ -230,7 +231,7 @@ export async function runSuperBrain(
             "steps: 3-5 short English step names. subQuestions: for a scientific/research question, split it into 2-4 short sub-questions the Researcher must answer from real papers/sources; otherwise []. " +
             "needsSearch only if real external/current facts are truly needed. " +
             "needsCode only if running a small calculation/snippet would verify the answer; codeSnippet must be tiny, " +
-            "safe python (assignments, print, range loops, number lists with sum/mean/median/min/max/stdev) with no imports, no files, no network. " +
+            "safe python (assignments, print, range loops, number lists with sum/mean/median/min/max/stdev, import math with math.exp/sqrt/log/sin/cos) with no other imports, no files, no network. " +
             "SIMULATION framework: for a hypothetical/simulation scenario, plan from first principles — fundamental laws, stated assumptions, shown maths. " +
             "If the task involves any calculation (radius, energy, probability, growth, modelling numbers), needsCode MUST be true and codeSnippet MUST contain the exact safe calculation with the task's numbers, so the Coder verifies it by running — never leave a computable number to be guessed. " +
             "Strategic/conflict scenarios are planned ONLY as analytical/defensive work: protection, resilience, detection, mitigation, historical/academic context. " +
@@ -331,9 +332,42 @@ export async function runSuperBrain(
       }
     }
 
+    /* ---- Browser brain: read pages for real ------------------- */
+    // Super-Brain browser level (2026-12-12): pages the user sent
+    // are read (up to 3, compare-ready), and the Researcher's top
+    // sources are opened and read too — citations then rest on text
+    // she actually read, never on snippets alone. Failures honest.
+    let browsedPages: { url: string; title?: string }[] = [];
+    {
+      const userUrls = extractOpenPageUrls(task);
+      const sourceUrls = sources.map((src) => src.url).filter(Boolean).slice(0, 2);
+      const toRead = [...new Set([...userUrls, ...sourceUrls])].slice(0, 3);
+      if (toRead.length) {
+        phase("searching");
+        const { pages, failures } = await fetchPages(toRead);
+        if (cancelled()) return stopCancelled();
+        browsedPages = pages.map((pg) => ({ url: pg.url, ...(pg.title ? { title: pg.title } : {}) }));
+        if (pages.length) {
+          const pageNotes = pages.map((pg) => pageAnswerContext(pg)).join("\n\n---\n\n");
+          researchNotes = researchNotes
+            ? `${researchNotes}\n\nPages actually read:\n${pageNotes}`
+            : `Pages actually read:\n${pageNotes}`;
+          for (const pg of pages) {
+            if (!sources.some((src) => src.url === pg.url)) {
+              sources.push({ title: pg.title ?? pg.url, url: pg.url, snippet: (pg.description ?? pg.text ?? "").slice(0, 200) });
+            }
+          }
+        }
+        if (failures.length) {
+          researchNotes += `\n\nPages that could NOT be read (say so honestly, never guess their content): ${failures.map((f) => `${f.url} (${f.error})`).join("; ")}`;
+        }
+      }
+    }
+
     /* ---- Coder: write + safely run small code ----------------- */
     let codeBlock = "";
     let ranSnippet: string | undefined;
+    let verifiedCode = false;
     if (plan.needsCode) {
       phase("coding");
       const pasted = extractCodeBlock(task);
@@ -343,12 +377,18 @@ export async function runSuperBrain(
         if (!safety.safe) {
           codeBlock = `Code check refused (unsafe: ${safety.reason ?? "not allowed"}). No code was run.`;
         } else {
-          const run = runSafeSnippet(snippet, pasted?.language ?? "python");
+          // Repair pass: missing `import math` (the protein-folding
+          // failure) is fixed and the code REALLY runs; the repair
+          // is stated, the output is the sandbox's real output.
+          const run = runSafeSnippetWithRepair(snippet, pasted?.language ?? "python");
           if (run.ok) {
-            ranSnippet = snippet.slice(0, 1000);
-            codeBlock = `Safe code check ran in the sandbox.\nCode:\n${snippet.slice(0, 600)}\nOutput:\n${run.output.slice(0, 600)}`;
+            verifiedCode = true;
+            ranSnippet = run.ranCode.slice(0, 1000);
+            codeBlock =
+              `Safe code check ran in the sandbox${run.repaired ? ` (repaired first: ${run.repairNote})` : ""}.\n` +
+              `Code:\n${run.ranCode.slice(0, 600)}\nOutput:\n${run.output.slice(0, 600)}`;
           } else {
-            codeBlock = `Safe code check could not run (${run.detail}). No output was invented.`;
+            codeBlock = `Safe code check could not run (${run.detail}${run.repaired ? `, even after repair: ${run.repairNote}` : ""}). No output was invented — do NOT state any computed number as a result.`;
           }
         }
       }
@@ -357,6 +397,7 @@ export async function runSuperBrain(
       // min/max/stdev) — computed, never estimated by the model.
       const numbers = extractNumberList(task);
       if (numbers.length >= 3) {
+        verifiedCode = true;
         const table = analyzeNumbers(numbers);
         codeBlock = codeBlock
           ? `${codeBlock}\n\nData analysis of the ${numbers.length} numbers given:\n${table}`
@@ -365,10 +406,11 @@ export async function runSuperBrain(
       // Mandatory verification honesty: a calculation task where
       // nothing actually ran must say so — the draft may show the
       // formula and assumptions, never an invented computed number.
-      if (detection.calculation && !codeBlock) {
+      if ((detection.calculation || plan.needsCode) && !verifiedCode) {
         codeBlock =
+          (codeBlock ? `${codeBlock}\n` : "") +
           "Calculation verification was required but no safe snippet could be run. " +
-          "Show the formula and assumptions only; do NOT state a computed numeric result as verified.";
+          "Show the formula and assumptions only; do NOT state a computed numeric result or range as verified — say honestly it could not be executed in the sandbox.";
       }
       if (cancelled()) return stopCancelled();
     }
@@ -425,7 +467,8 @@ export async function runSuperBrain(
 
     /* ---- Critic: check before delivery ------------------------ */
     phase("thinking");
-    const deterministicReject = criticRejectsDraft(draft, sources);
+    const deterministicReject =
+      criticRejectsDraft(draft, sources) ?? guessedResultReject(draft, verifiedCode);
     const criticCall = deterministicReject
       ? null
       : await callModel(
@@ -445,7 +488,7 @@ export async function runSuperBrain(
             },
             {
               role: "user",
-              content: `Task: ${task}\n\nNotes:\n${(researchNotes || codeBlock || "(own knowledge, no search)").slice(0, 2500)}\n\nDraft:\n${draft.slice(0, 3500)}`,
+              content: `Task: ${task}\n\nResearcher notes:\n${(researchNotes || "(no search)").slice(0, 1800)}\n\nCoder result (verified=${verifiedCode}):\n${(codeBlock || "(no code run)").slice(0, 1200)}\n\nDraft:\n${draft.slice(0, 3500)}`,
             },
           ],
           [],
@@ -470,7 +513,10 @@ export async function runSuperBrain(
               `Your draft had a problem the Critic caught: ${rejectReason}. Rewrite it correctly.\n` +
               `Task: ${task}\n\nDraft:\n${draft.slice(0, 3500)}\n\n` +
               `Same format: SUMMARY: ... then DETAIL: ... Reply in the user's language (${detected.name}). ` +
-              `Invent NO citations or links.`,
+              `Invent NO citations or links. ` +
+              (verifiedCode
+                ? `Use only the Coder's verified output for numbers:\n${codeBlock.slice(0, 800)}`
+                : `No code was verified — remove every computed numeric result/range claim; show formula and assumptions only and say honestly it could not be executed.`),
           },
         ],
         [],
@@ -479,7 +525,7 @@ export async function runSuperBrain(
       if (repair.ok && (repair.content ?? "").trim()) {
         draft = (repair.content ?? "").trim();
       }
-      if (criticRejectsDraft(draft, sources)) {
+      if (criticRejectsDraft(draft, sources) || guessedResultReject(draft, verifiedCode)) {
         fail(locale === "hi" ? "jawab ki jaanch me gadbad mili, isliye nahi bheja" : "the answer failed its quality check, so it was not sent");
         return;
       }
@@ -508,7 +554,7 @@ export async function runSuperBrain(
       // Research memory write-back: a scientific finding (real
       // papers behind it) is handed to the device to save, so both
       // brains recall it next time. Kids mode never saves.
-      ...(!kids && (detection.scientific || sources.some((s) => s.venue))
+      ...(!kids && (detection.scientific || sources.some((s) => s.venue) || browsedPages.length)
         ? {
             researchMemory: {
               question: task.slice(0, 300),

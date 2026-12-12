@@ -198,7 +198,7 @@ export type ContentIntent = "youtube-pack" | "reel-pack" | "content-pack" | null
 
 export function detectContentIntent(text: string): ContentIntent {
   const lower = (text ?? "").toLowerCase();
-  if (!lower.trim()) return null;
+  if (!lower.trim() || lower.length > 300) return null;
   if (lower.includes("youtube pack") || lower.includes("aaj ka youtube") || lower.includes("shorts pack") || lower.includes("shorts banao")) return "youtube-pack";
   if (lower.includes("reel pack") || lower.includes("aaj ka reel") || lower.includes("reels banao")) return "reel-pack";
   if (CONTENT_WORDS.some((w) => lower.includes(w))) return "content-pack";
@@ -206,7 +206,16 @@ export function detectContentIntent(text: string): ContentIntent {
 }
 
 export function detectAnalyticsIntent(text: string): boolean {
-  const lower = (text ?? "").toLowerCase();
+  const raw = (text ?? "").trim();
+  const lower = raw.toLowerCase();
+  // FIX (2026-12-12): the bare word "analytics" inside a long
+  // Benford forensic prompt hijacked it into channel analytics.
+  // Channel analytics is a short ask about HIS channel.
+  if (raw.length > 200) return false;
+  if (/(benford|forensic|framework|simulation|dataset|audit|python|algorithm)/.test(lower)) return false;
+  if (lower.includes("analytics") && !/(channel|youtube|instagram|subscriber|views)/.test(lower)) {
+    return false;
+  }
   return ANALYTICS_WORDS.some((w) => lower.includes(w));
 }
 

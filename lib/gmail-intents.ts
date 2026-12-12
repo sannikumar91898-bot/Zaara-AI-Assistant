@@ -23,6 +23,14 @@ const ADDRESS_WORDS = /(address|password)/i;
 export function detectGmailIntent(text: string): GmailIntent {
   const t = text.trim();
   if (!MAIL_WORDS.test(t)) return null;
+  // FIX (2026-12-12): a long Benford forensic prompt mentioning
+  // "email logs check karo" was hijacked into the Gmail branch.
+  // Analytical/framework prompts and long messages are answered,
+  // never treated as inbox requests.
+  if (t.length > 220) return null;
+  if (/(benford|forensic|framework|simulation|analysis|analyse|analyze|dataset|audit|python|algorithm|chart|graph)/i.test(t)) {
+    return null;
+  }
   if (SEND_WORDS.test(t)) return "send";
   // Asking about their own address/password is not an inbox request.
   if (ADDRESS_WORDS.test(t) && !READ_WORDS.test(t)) return null;

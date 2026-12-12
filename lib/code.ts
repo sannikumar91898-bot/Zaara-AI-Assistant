@@ -247,7 +247,7 @@ export function extractNumberList(text: string): number[] {
  */
 function evalExpr(expr: string, vars: Map<string, Value>): Value {
   const tokens: string[] = [];
-  const re = /\s*(\d+\.\d+|\d+|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_][A-Za-z0-9_]*|\*\*|[+\-*/%(),[\]])/g;
+  const re = /\s*(\d+\.\d+|\d+|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|[A-Za-z_][A-Za-z0-9_]*|\*\*|[+\-*/%(),[\].])/g;
   let m: RegExpExecArray | null;
   let last = 0;
   while ((m = re.exec(expr)) !== null) {
@@ -294,10 +294,37 @@ function evalExpr(expr: string, vars: Map<string, Value>): Value {
       }
       return items;
     }
+    // math.exp(x) / math.sqrt(x) / math.pi — FIX (live failure
+    // 2026-12-12): protein-folding code used math.exp, the sandbox
+    // knew no dotted names, nothing ran, and a guessed energy range
+    // was delivered. The safe maths library is now real.
+    if (t === "math" && peek() === ".") {
+      next(); // .
+      const fn = next() ?? "";
+      if (fn === "pi") return Math.PI;
+      if (fn === "e") return Math.E;
+      const MATH_FNS: Record<string, (n: number) => number> = {
+        exp: Math.exp, log: Math.log, log10: Math.log10, sqrt: Math.sqrt,
+        sin: Math.sin, cos: Math.cos, tan: Math.tan, asin: Math.asin,
+        acos: Math.acos, atan: Math.atan, floor: Math.floor,
+        ceil: Math.ceil, fabs: Math.abs, abs: Math.abs,
+      };
+      const f = MATH_FNS[fn];
+      if (!f) throw new Error(`unsupported math function: ${fn}`);
+      if (next() !== "(") throw new Error("missing (");
+      const arg = parseAdd();
+      if (next() !== ")") throw new Error("missing )");
+      const n = Number(arg);
+      if (!Number.isFinite(n)) throw new Error(`math.${fn}() needs a number`);
+      return f(n);
+    }
+    if (t === "pi") return Math.PI;
     if (
-      t === "len" || t === "str" || t === "int" ||
+      t === "len" || t === "str" || t === "int" || t === "float" ||
       t === "sum" || t === "mean" || t === "median" || t === "min" ||
-      t === "max" || t === "stdev" || t === "sqrt" || t === "abs" || t === "round"
+      t === "max" || t === "stdev" || t === "sqrt" || t === "abs" || t === "round" ||
+      t === "exp" || t === "log" || t === "sin" || t === "cos" || t === "tan" ||
+      t === "floor" || t === "ceil"
     ) {
       if (next() !== "(") throw new Error("missing (");
       const arg = parseAdd();
@@ -311,6 +338,14 @@ function evalExpr(expr: string, vars: Map<string, Value>): Value {
       const n = Number(arg);
       if (!Number.isFinite(n)) throw new Error(`${t}() needs a number`);
       if (t === "int") return Math.trunc(n);
+      if (t === "float") return n;
+      if (t === "exp") return Math.exp(n);
+      if (t === "log") return Math.log(n);
+      if (t === "sin") return Math.sin(n);
+      if (t === "cos") return Math.cos(n);
+      if (t === "tan") return Math.tan(n);
+      if (t === "floor") return Math.floor(n);
+      if (t === "ceil") return Math.ceil(n);
       if (t === "sqrt") {
         if (n < 0) throw new Error("sqrt of negative");
         return Math.sqrt(n);
@@ -395,6 +430,12 @@ export function runSafeSnippet(code: string, language: string): RunResult {
   if ((code ?? "").length > RUN_MAX_CHARS) return { ok: false, output: "", detail: "too-long" };
   const safety = checkCodeSafety(code);
   if (!safety.safe) return { ok: false, output: "", detail: "unsafe" };
+  // Real Python honesty: math.* without `import math` crashes in
+  // real Python, so the sandbox refuses it too — the repair pass
+  // (runSafeSnippetWithRepair) adds the import and runs for real.
+  if (/\bmath\./.test(code ?? "") && !/^\s*(import\s+math|from\s+math\s+import)/m.test(code ?? "")) {
+    return { ok: false, output: "missing import math", detail: "missing-import" };
+  }
 
   const vars = new Map<string, Value>();
   const out: string[] = [];
@@ -406,6 +447,23 @@ export function runSafeSnippet(code: string, language: string): RunResult {
   const runLine = (line: string): void => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.startsWith("#") || trimmed.startsWith("//")) return;
+    // import math / from math import exp, sqrt — the safe maths
+    // library is built in; the import line is honoured, not refused.
+    if (/^import\s+math\s*;?$/.test(trimmed)) return;
+    if (/^from\s+math\s+import\s+[A-Za-z_,\s*]+;?$/.test(trimmed)) return;
+    // x += expr / x -= expr / x *= expr / x /= expr
+    const aug = /^([A-Za-z_][A-Za-z0-9_]*)\s*(\+|-|\*|\/)\=\s*(.+?)\s*;?$/.exec(trimmed);
+    if (aug) {
+      const cur = vars.get(aug[1]);
+      if (cur === undefined || !isNum(cur)) throw new Error(`unknown name: ${aug[1]}`);
+      const rhs = evalExpr(aug[3], vars);
+      if (!isNum(rhs)) throw new Error("maths needs numbers");
+      vars.set(
+        aug[1],
+        aug[2] === "+" ? cur + rhs : aug[2] === "-" ? cur - rhs : aug[2] === "*" ? cur * rhs : cur / rhs,
+      );
+      return;
+    }
     // print(...) — possibly several comma-separated values.
     const printMatch = /^print\s*\((.*)\)\s*;?\s*$/.exec(trimmed) ?? /^console\.log\s*\((.*)\)\s*;?\s*$/.exec(trimmed);
     if (printMatch) {
@@ -549,4 +607,62 @@ export function codeSystemInstruction(language: string, kind: string, locale: Lo
     `how to run it. Keep the code compact so it fits. If the user asked to explain/fix pasted code, ` +
     `quote the fixed code fully in the block. Never run shell commands, never access files/env/secrets.`
   );
+}
+
+/**
+ * Missing-import repair — the exact protein-folding failure
+ * (2026-12-12): code used math.exp with no `import math`, so in real
+ * Python it would crash, and nothing verified the numbers. If a
+ * snippet uses math.* without importing math, prepend the import and
+ * run the repaired code for real; the repair is reported honestly.
+ */
+export function repairSnippet(code: string): { code: string; repaired: boolean; note: string } {
+  const src = code ?? "";
+  if (/\bmath\./.test(src) && !/^\s*(import\s+math|from\s+math\s+import)/m.test(src)) {
+    return {
+      code: `import math\n${src}`,
+      repaired: true,
+      note: "missing 'import math' was added before running",
+    };
+  }
+  return { code: src, repaired: false, note: "" };
+}
+
+export interface RepairedRunResult extends RunResult {
+  repaired: boolean;
+  repairNote: string;
+  /** The exact code that ran (after any repair). */
+  ranCode: string;
+}
+
+/** Run with one honest repair pass (missing import) before giving up. */
+export function runSafeSnippetWithRepair(code: string, language: string): RepairedRunResult {
+  const first = runSafeSnippet(code, language);
+  if (first.ok) return { ...first, repaired: false, repairNote: "", ranCode: code };
+  const fix = repairSnippet(code);
+  if (fix.repaired) {
+    const second = runSafeSnippet(fix.code, language);
+    if (second.ok) {
+      return { ...second, repaired: true, repairNote: fix.note, ranCode: fix.code };
+    }
+    return { ...second, repaired: true, repairNote: fix.note, ranCode: fix.code };
+  }
+  return { ...first, repaired: false, repairNote: "", ranCode: code };
+}
+
+/**
+ * Deterministic Critic guard: a computed-result claim (final/minimum
+ * energy, result, output + a number or range) with NO verified code
+ * run behind it is a guessed number — reject the draft. This is the
+ * "Final Minimum Energy: -5 to -7" failure, caught in code, not by
+ * hoping the model behaves.
+ */
+export function guessedResultReject(draft: string, verified: boolean): string | null {
+  if (verified) return null;
+  const claim =
+    /(final|minimum|min\.?|result|output|energy|ऊर्जा|परिणाम)[^\n]{0,50}?(-?\d+(?:\.\d+)?\s*(?:to|-|–|—|se)\s*-?\d+(?:\.\d+)?|:\s*-?\d+(?:\.\d+)?|=\s*-?\d+(?:\.\d+)?)/i;
+  if (claim.test(draft ?? "")) {
+    return "computed numeric result stated without verified code execution — remove the guessed number, show formula/assumptions only, or state honestly that it could not be run";
+  }
+  return null;
 }
