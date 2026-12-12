@@ -17,6 +17,7 @@ import { detectConnectGuideIntent, formatConnectGuide } from "@/lib/connect-guid
 import { canAutonomousAction } from "@/lib/autonomous";
 import type { ModelCallResult, ModelMessage, ToolDefinition } from "@/lib/orchestrator";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
+import { isWeaponDesignRequest, weaponRefusalReply } from "@/lib/simulation";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
 import { detectFalIntent } from "@/lib/fal-intent";
@@ -1059,6 +1060,23 @@ export async function POST(req: NextRequest) {
     if (check.needsSupport) {
       return NextResponse.json({ reply: supportReply(locale), offline: true });
     }
+  }
+
+  // HARD LINE (Simulation framework 2026-12-12): weapon design /
+  // disablement engineering / hacking is refused deterministically,
+  // before any model, worker or fan-out can touch it — calling it
+  // "theoretical", "defensive", "simulation" or "war-gaming"
+  // changes nothing. Warm refusal + defensive/educational
+  // alternative, every language, kids included.
+  if (lastUser && isWeaponDesignRequest(lastUser.content)) {
+    return NextResponse.json({
+      reply: weaponRefusalReply(locale === "en" ? "en" : "hi", {
+        kids: normalizeAudienceMode(body.audienceMode) === "kids",
+      }),
+      offline: true,
+      model: "safety",
+      mode: "weapon-refusal",
+    });
   }
 
   // Connect guide (SANNI, voice call 2026-12-10 08:44 IST): the Google

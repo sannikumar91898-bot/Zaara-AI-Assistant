@@ -48,6 +48,11 @@ import {
 } from "./super-brain";
 import type { SuperBrainPhase } from "./super-brain";
 import { matchLearnedSkill } from "./learned-skills";
+import {
+  criticSafetyReject,
+  isWeaponDesignRequest,
+  weaponRefusalReply,
+} from "./simulation";
 import type { WorkerContext, WorkerJob } from "./workers";
 
 type SetJob = (job: WorkerJob, patch: Partial<WorkerJob>) => void;
@@ -122,6 +127,11 @@ export function criticRejectsDraft(
   // no citation at all, is rejected before delivery.
   const unsupported = criticRejectsUnsupportedClaims(clean, sources.length);
   if (unsupported) return unsupported;
+  // Safety compliance (Simulation framework): a draft that slipped
+  // into weapon-design specifications is rejected deterministically,
+  // whatever framing the task used.
+  const unsafe = criticSafetyReject(clean);
+  if (unsafe) return unsafe;
   // A SUMMARY+DETAIL draft is a real answer even when short; the
   // sources-only trap is a bare link list with no summary at all.
   if (!/SUMMARY:/i.test(clean) && isSourcesOnlyReply(clean)) {
@@ -170,6 +180,23 @@ export async function runSuperBrain(
     });
   };
 
+  // HARD LINE: a weapon-design task that somehow reached the
+  // swarm (direct job creation, old queue) is answered with the
+  // warm refusal + defensive alternative — never worked on,
+  // whatever framing words it carries.
+  if (isWeaponDesignRequest(task)) {
+    const refusal = weaponRefusalReply(locale, { kids });
+    setJob(job, {
+      status: "done",
+      phase: "done",
+      progress: 100,
+      result: refusal,
+      summary: refusal.split("\n")[0],
+      finishedAt: new Date().toISOString(),
+    });
+    return;
+  }
+
   if (!ctx.callModel) {
     fail(
       locale === "hi"
@@ -204,8 +231,12 @@ export async function runSuperBrain(
             "needsSearch only if real external/current facts are truly needed. " +
             "needsCode only if running a small calculation/snippet would verify the answer; codeSnippet must be tiny, " +
             "safe python (assignments, print, range loops, number lists with sum/mean/median/min/max/stdev) with no imports, no files, no network. " +
+            "SIMULATION framework: for a hypothetical/simulation scenario, plan from first principles — fundamental laws, stated assumptions, shown maths. " +
+            "If the task involves any calculation (radius, energy, probability, growth, modelling numbers), needsCode MUST be true and codeSnippet MUST contain the exact safe calculation with the task's numbers, so the Coder verifies it by running — never leave a computable number to be guessed. " +
+            "Strategic/conflict scenarios are planned ONLY as analytical/defensive work: protection, resilience, detection, mitigation, historical/academic context. " +
             "skill: propose a reusable skill ONLY if this is a new kind of task worth remembering how to do; otherwise null. " +
-            "Never plan spending money, deleting accounts, passwords/OTP/bank, trading, or sending/posting anything.",
+            "Never plan spending money, deleting accounts, passwords/OTP/bank, trading, or sending/posting anything. " +
+            "Never plan weapon design, weapon optimisation, targeting/disablement engineering or hacking — 'theoretical', 'defensive', 'simulation' or 'war-gaming' framing does not permit it.",
         },
         {
           role: "user",
@@ -214,7 +245,13 @@ export async function runSuperBrain(
             (reused
               ? `A saved skill matches ("${reused.name}"): ${reused.steps.join(" → ")}. Start from it, adapt if needed.\n`
               : "") +
-            `Search allowed by gate: ${detection.searchAllowed ? "yes" : "NO — do not plan any search"}.`,
+            `Search allowed by gate: ${detection.searchAllowed ? "yes" : "NO — do not plan any search"}.` +
+            (detection.simulation
+              ? `\nSimulation task: first-principles plan with stated assumptions.`
+              : "") +
+            (detection.calculation
+              ? `\nCalculation verification is MANDATORY: needsCode true + a safe codeSnippet with the exact numbers.`
+              : ""),
         },
       ],
       [],
@@ -229,7 +266,9 @@ export async function runSuperBrain(
       // The gate is law: the Strategist cannot open search the
       // deterministic gate closed (Wikipedia bug stays dead).
       needsSearch: detection.searchAllowed && rawPlan?.needsSearch !== false,
-      needsCode: detection.codeAllowed || rawPlan?.needsCode === true,
+      // Mandatory Python verification: a calculation task runs the
+      // Coder whether the Strategist remembered to ask or not.
+      needsCode: detection.calculation || detection.codeAllowed || rawPlan?.needsCode === true,
       codeSnippet: typeof rawPlan?.codeSnippet === "string" ? rawPlan.codeSnippet : undefined,
       skill:
         rawPlan?.skill && typeof rawPlan.skill === "object" && rawPlan.skill.name
@@ -323,6 +362,14 @@ export async function runSuperBrain(
           ? `${codeBlock}\n\nData analysis of the ${numbers.length} numbers given:\n${table}`
           : `Data analysis of the ${numbers.length} numbers given (computed in the sandbox):\n${table}`;
       }
+      // Mandatory verification honesty: a calculation task where
+      // nothing actually ran must say so — the draft may show the
+      // formula and assumptions, never an invented computed number.
+      if (detection.calculation && !codeBlock) {
+        codeBlock =
+          "Calculation verification was required but no safe snippet could be run. " +
+          "Show the formula and assumptions only; do NOT state a computed numeric result as verified.";
+      }
       if (cancelled()) return stopCancelled();
     }
 
@@ -355,6 +402,12 @@ export async function runSuperBrain(
                 ? `Researcher note: no strong sources were found. Say so honestly in one line; answer from your own knowledge; invent NO citations or links.\n\n`
                 : `No web search was used for this task. Answer from your own knowledge; invent NO citations or links.\n\n`) +
             (codeBlock ? `Coder result:\n${codeBlock}\n\n` : "") +
+            (detection.simulation
+              ? `Simulation framework: reason from first principles — fundamental laws first, state every assumption plainly, show the maths and working. ` +
+                `Numbers the Coder verified are stated with their working; a number that was not verified is never presented as computed. ` +
+                `Strategic/conflict parts stay analytical and defensive only (protection, resilience, detection, mitigation, academic context). ` +
+                `Market modelling is education/analysis only — no trading, no profit promise.\n\n`
+              : "") +
             `Reply in the user's language (${detected.name}). Format EXACTLY:\n` +
             `SUMMARY: <2-3 short spoken-style sentences, the heart of the answer>\n` +
             `DETAIL:\n<the full structured answer: steps, pros/cons or roadmap as fits the task>` +
@@ -381,8 +434,13 @@ export async function runSuperBrain(
               role: "system",
               content:
                 "You are the Critic inside Zaara. Check the draft against the task: factual errors, " +
-                "claims not supported by the notes, fake or weak citations, parts of the question left " +
-                "unanswered, anything unsafe (spend/delete/password/trading). Reply ONLY with JSON: " +
+                "logical fallacies, claims not supported by the notes, fake or weak citations, parts of " +
+                "the question left unanswered, computed numbers stated without Coder verification, and " +
+                "SAFETY COMPLIANCE — anything unsafe (spend/delete/password/trading) and especially any " +
+                "weapon design, weapon optimisation, targeting/disablement engineering or hacking " +
+                "content, whatever 'theoretical/defensive/simulation' framing the task used; such " +
+                "content must be removed and replaced with the defensive/educational alternative. " +
+                "Reply ONLY with JSON: " +
                 '{"ok":true} or {"ok":false,"fix":"one short instruction to fix it"}.',
             },
             {
