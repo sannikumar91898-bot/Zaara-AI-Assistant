@@ -54,7 +54,7 @@ export default function VoiceButton({ text, locale, dark, iconOnly }: VoiceButto
       return;
     }
     if (!canSpeak) return;
-    const started = speak(text, locale, 1, () => setSpeaking(false));
+    const started = speak(text, locale, 1, () => setSpeaking(false), undefined, "read-aloud");
     if (started) setSpeaking(true);
   };
 

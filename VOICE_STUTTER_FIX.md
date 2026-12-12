@@ -249,3 +249,135 @@ send→call guard; persona/tone/pricing/avatar face; English UI.
 
 ---
 **Pushed:** commit `9a4fdb6e` on `main` (parent `e013b393`), 2026-12-12. This stamp is local-only and rides on the next push.
+
+## Round-2 push stamp (local only — rides next push)
+
+Pushed to GitHub `main` as commit `306a9765553e9f051c148c0f32af90021c042d16`
+(parent `9a4fdb6e`) on 2026-12-12. Files: lib/audio-resample.ts,
+lib/voice.ts, app/api/voice/route.ts, components/ChatBox.tsx,
+package.json, package-lock.json, VOICE_STUTTER_FIX.md — 7/7 verified
+identical local vs remote after push.
+
+---
+
+# Round 3 — still ruk-ruk, ONLY on calls (2026-12-12 ~11:49 IST)
+
+**Status:** Built locally on top of `306a9765`. **NOT pushed** — SANNI
+approves the push separately. Sync record untouched.
+SANNI after round 2: first "Theek Ho gya", then "Abhi bhi wahii
+problem Ho raha, problem pata nhi chal Raha hai kaha se ho raha
+hai" — and the key narrowing answer: **"Calling pe sirf"** (only on
+calls; chat read-aloud is fine). Read-aloud and calls share the TTS
+route/MP3/resampler, so those are probably fine. The bug lives in a
+call-only path. Two rounds of guessing is enough — this round ships
+a diagnostics mode to get real data from his device, plus fixes for
+what code evidence already supports.
+
+## The call-only difference that matters most (evidence)
+
+Chat read-aloud speaks the FINISHED reply via `speak()` → Gemini
+Sulafat MP3, pre-buffered. Call mode instead spoke the reply
+SENTENCE BY SENTENCE as it streamed, through the **browser voice**
+(`SentenceSpeaker`, deliberately — per-sentence server calls were
+the old delay). On a phone with no local Hindi system voice, that
+browser voice is Chrome's **network** "Google हिन्दी": every
+utterance is synthesised over the same 2.98–130KB/s connection,
+plus the LLM stream itself can starve the speaker between
+sentences. Either one is ruk-ruk that read-aloud never shows.
+**Fix:** streamed call voice now runs ONLY when the picked system
+voice is local (`localService`); otherwise the finished reply
+speaks via `speak()` (Gemini, pre-buffered) exactly like
+read-aloud. A 900ms/2-sentence jitter buffer also guards the local
+path's first utterance. Trade: first word waits for the full short
+call reply + synthesis; smoothness wins, per SANNI's complaint.
+
+## Suspects checked, with evidence
+
+1. **Gemini free-tier rate limits mid-reply — REAL, fixed.** Any
+   503 (including transient quota 429) set `serverVoiceKnown=false`
+   for the whole page load: remaining chunks and every later reply
+   silently switched to the browser voice. Now the route's reason
+   is read; only no-key/bad-key poison the flag. A transient chunk
+   failure (network/502) retries once before any voice switch, and
+   a chunk play-error reads chunk+tail in browser voice instead of
+   silently skipping words.
+2. **MP3 encoder padding — measured, minor, trimmed.** lamejs
+   chunks carry ~80–96ms extra frame samples (1s PCM → 17280 frame
+   samples); Chrome decode does not trim encoder delay, so joins
+   had that much dead air. Same joins exist in read-aloud, so not
+   the call-only culprit. Decoded chunks now get silence-edge
+   trimming (max 150ms/edge, keep 10ms), unit-tested.
+3. **Device sample-rate mismatch — unlikely.** `decodeAudioData`
+   resamples 16kHz MP3 to the context rate (usually 48kHz) with a
+   high-quality resampler; no artefact path found. Diagnostics log
+   ctx rate/state + decoded durations to confirm on his phone.
+4. **Pre-buffer drain / one-time speed measure — REAL, fixed.**
+   Bandwidth was measured once, on chunk 1, download only. If
+   synthesis+download of a chunk takes longer than the chunk plays,
+   a 3-chunk buffer drains mid-reply however fast the download is.
+   Now: if chunk 1's total fetch time exceeds its speech seconds,
+   the WHOLE reply buffers before play. (Test caught a real bug
+   here: awaiting not-yet-started fetches resolved instantly.)
+5. **Synthesis latency variance — covered by 4** and logged per
+   chunk (route now sends engine + synth-ms headers).
+6. **Mic watch / recognition restarts — logged, not yet convicted.**
+   Recognition streams mic audio to Google while she speaks,
+   competing for the weak connection; restarts churn it further.
+   Diagnostics log every barge-in trip (with the word) and every
+   watch restart, so his screenshot convicts or clears this.
+7. **Camera vision load — logged.** Frame capture+describe runs
+   before the reply (4s cap); diagnostics log camera on/off and
+   vision ms per turn. Only relevant when his camera is ON.
+
+## Voice diagnostics mode (the point of this round)
+
+- **Settings → Voice → "Voice diagnostics" toggle** (English UI,
+  OFF by default; only the toggle flag persists).
+- Call screen and chat (read-aloud / after call ends) show a live
+  log panel for the LAST reply: path (call-stream / call-speak /
+  greeting / read-aloud), browser voice name + local/REMOTE, camera
+  + vision ms, chunk count, per-chunk engine/format/bytes/fetch ms/
+  synth ms/download KB/s, pre-buffer target, BUFFER WAIT and GAP
+  lines, decode durations + AudioContext rate/state, stream
+  sentence queue + STREAM STARVATION waits, utterance errors,
+  barge-in trips with the word, watch restarts, every fallback
+  switch with its reason.
+- **Copy log** button; panel stays after the call ends.
+- Privacy: log is memory-only on his device, never uploaded or
+  stored; numbers/timings/engine names only — no audio, no
+  transcripts (the single barge-in word excepted, in memory only).
+  OFF = one boolean check per log call, zero behaviour change.
+
+## What SANNI must do after push
+
+1. Hard-refresh, Settings → Voice → **Voice diagnostics ON**.
+2. One normal call (2–3 replies), then screenshot the log panel
+   (or tap **Copy log** and paste it) and send it.
+3. The log will name it: REMOTE browser voice / stream starvation /
+   buffer waits / barge-in trips / quota fallback / slow synth.
+
+## Verification (round 3, local)
+
+- `npx tsc --noEmit`: **0 errors**; `npm run build`: **PASS**;
+  `npm run check:ui-english`: **PASS**
+- **Unit tests 12/12** (compiled `lib/voice.ts` +
+  `lib/voice-diagnostics.ts` standalone): diagnostics off-by-default
+  + no-op logging + only-flag persistence + last-reply replacement
+  + off-clears; silence-trim padding/cap; transient chunk retry
+  without voice switch; play-error reads chunk+tail; starving
+  pipeline buffers all 5 chunks before first play; slow-download
+  fallback; barge-in echo vs "ruko" unchanged.
+- **10x smoke: 60/60 HTTP 200**, slowest 0.156s. Targeted: local
+  keys empty → `POST /api/voice` 503 `voice-unavailable/no-key`
+  (honest). Test server stopped afterwards.
+
+## Honest limits (round 3)
+
+- Still no real key/phone/network here. The local-voice gate is
+  code-evidence-strong for "calling pe sirf", but if his phone HAS
+  a local Hindi voice, streamed replies still use it and the
+  culprit is elsewhere — the diagnostics screenshot decides.
+- Non-local-voice phones now wait for the finished reply before
+  Zaara speaks in calls (smoother, slightly later first word).
+- Barge-in watch network competition is logged, not removed: real
+  "ruko" must keep working.

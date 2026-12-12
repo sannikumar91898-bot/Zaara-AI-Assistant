@@ -10,6 +10,7 @@ import { loadGithubConnection } from "@/lib/github";
 import { loadWebhooks } from "@/lib/webhooks";
 import { translate, useLanguage } from "@/lib/i18n";
 import { zaaraVoiceName } from "@/lib/voice";
+import { setVoiceDiagnosticsEnabled, voiceDiagnosticsEnabled } from "@/lib/voice-diagnostics";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
@@ -169,6 +170,8 @@ export default function SettingsPage() {
   const [telegramConnected, setTelegramConnected] = useState(false);
   const [whatsappConnected, setWhatsappConnected] = useState(false);
   const [expanded, setExpanded] = useState<ExpandedSection>(null);
+  // Voice diagnostics (round-3 stutter investigation): OFF by default.
+  const [voiceDiag, setVoiceDiag] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [noResults, setNoResults] = useState(false);
@@ -176,6 +179,7 @@ export default function SettingsPage() {
 
   useEffect(() => {
     setMounted(true);
+    setVoiceDiag(voiceDiagnosticsEnabled());
     setProfile(loadProfile());
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
@@ -457,6 +461,24 @@ export default function SettingsPage() {
                       className="mt-2 w-full accent-[#7448a6]"
                     />
                   </label>
+                  <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3.5">
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-medium text-[#ececec]">
+                        Voice diagnostics
+                      </span>
+                      <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">
+                        Shows a live voice log on the call screen (engine, speed, gaps) to find why the voice stutters. Numbers only, stays on this device.
+                      </span>
+                    </span>
+                    <Switch
+                      checked={voiceDiag}
+                      onChange={(v) => {
+                        setVoiceDiag(v);
+                        setVoiceDiagnosticsEnabled(v);
+                      }}
+                      label="Voice diagnostics"
+                    />
+                  </div>
                 </div>
               )}
             </div>

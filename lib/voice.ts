@@ -17,6 +17,7 @@
  */
 import type { Locale } from "@/lib/types";
 import { clamp } from "@/lib/utils";
+import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
 
 export const VOICE_LANG: Record<Locale, string> = {
   hi: "hi-IN",
@@ -583,6 +584,24 @@ export function pickVoice(locale: Locale): SpeechSynthesisVoice | null {
   );
 }
 
+/**
+ * Which system voice WOULD speak, and whether it is local (instant,
+ * offline) or remote (network-synthesised per utterance). ROUND-3:
+ * call mode streams replies through the browser voice — on a phone
+ * with no local Hindi voice that is Chrome's network "Google हिन्दी",
+ * which stutters badly on slow data, while chat read-aloud uses the
+ * finished-reply Gemini path and stays smooth. That split is exactly
+ * SANNI's "calling pe sirf" report, so the call loop checks this and
+ * only streams through a LOCAL voice.
+ */
+export function browserVoiceInfo(
+  locale: Locale,
+): { name: string; local: boolean } | null {
+  const voice = pickVoice(locale);
+  if (!voice) return null;
+  return { name: voice.name, local: voice.localService };
+}
+
 /** Voices the browser offers for this locale — for Settings, later. */
 export function listVoices(locale: Locale): SpeechSynthesisVoice[] {
   if (!speechSynthesisSupported()) return [];
@@ -672,6 +691,14 @@ export function chunkForServerTts(text: string): string[] {
 export interface ServerAudioFetch {
   blob: Blob;
   downloadBytesPerSecond?: number;
+  /** Which provider actually spoke (route header) — diagnostics. */
+  engine?: string;
+  /** audio/mpeg | audio/wav — diagnostics. */
+  format?: string;
+  /** Whole fetch wall time (synthesis + download) — diagnostics. */
+  fetchMs?: number;
+  /** Server-side synthesis+encode time (route header) — diagnostics. */
+  synthMs?: number;
 }
 
 /**
@@ -691,7 +718,11 @@ async function fetchServerAudio(
   locale: Locale,
   signal: AbortSignal,
 ): Promise<ServerAudioFetch | "unavailable" | null> {
-  if (serverVoiceKnown === false) return "unavailable";
+  if (serverVoiceKnown === false) {
+    voiceDiagLog("chunk fetch skipped: server voice marked unavailable earlier");
+    return "unavailable";
+  }
+  const fetchStartedAt = Date.now();
   let res: Response;
   try {
     res = await fetch("/api/voice", {
@@ -701,19 +732,43 @@ async function fetchServerAudio(
       signal,
     });
   } catch {
+    voiceDiagLog(`chunk fetch network error after ${Date.now() - fetchStartedAt}ms`);
     return null;
   }
   if (res.status === 503) {
-    serverVoiceKnown = false;
+    // ROUND-3 FIX: only a missing/bad key poisons the server voice
+    // for the page load. Quota (429) is transient — remembering it
+    // as "no server voice" made every later chunk/reply silently
+    // switch to the browser voice mid-call, which feels exactly
+    // like ruk-ruk. The route sends the reason; read it.
+    let reason = "";
+    try {
+      const data = (await res.clone().json()) as { reason?: string };
+      reason = data.reason ?? "";
+    } catch {
+      // No JSON body — reason stays unknown, treat as transient.
+    }
+    voiceDiagLog(
+      `chunk fetch 503 voice-unavailable reason=${reason || "unknown"} after ${Date.now() - fetchStartedAt}ms`,
+    );
+    if (reason === "no-key" || reason === "bad-key") serverVoiceKnown = false;
     return "unavailable";
   }
-  if (!res.ok) return null;
+  if (!res.ok) {
+    voiceDiagLog(`chunk fetch HTTP ${res.status} after ${Date.now() - fetchStartedAt}ms`);
+    return null;
+  }
   serverVoiceKnown = true;
   try {
     const contentType = res.headers.get("Content-Type") ?? "audio/mpeg";
+    const engine = res.headers.get("X-Zaara-Voice-Engine") ?? undefined;
+    const synthMsRaw = Number(res.headers.get("X-Zaara-Voice-Synth-Ms"));
+    const synthMs = Number.isFinite(synthMsRaw) && synthMsRaw > 0 ? synthMsRaw : undefined;
     if (!res.body) {
       const blob = await res.blob();
-      return blob.size ? { blob } : null;
+      return blob.size
+        ? { blob, engine, format: contentType, fetchMs: Date.now() - fetchStartedAt, synthMs }
+        : null;
     }
     const reader = res.body.getReader();
     const parts: Uint8Array[] = [];
@@ -732,10 +787,18 @@ async function fetchServerAudio(
     const blob = new Blob(parts as BlobPart[], { type: contentType });
     // Only trust the measurement when the download actually took
     // measurable time; a tiny/fast download says nothing about speed.
+    const base: ServerAudioFetch = {
+      blob,
+      engine,
+      format: contentType,
+      fetchMs: Date.now() - fetchStartedAt,
+      synthMs,
+    };
     return downloadSeconds >= 0.2 && total >= 8000
-      ? { blob, downloadBytesPerSecond: total / downloadSeconds }
-      : { blob };
+      ? { ...base, downloadBytesPerSecond: total / downloadSeconds }
+      : base;
   } catch {
+    voiceDiagLog(`chunk download broke after ${Date.now() - fetchStartedAt}ms`);
     return null;
   }
 }
@@ -816,15 +879,67 @@ export interface PreparedServerAudio {
   buffer?: AudioBuffer;
 }
 
+/**
+ * Trim encoder padding silence from decoded chunk edges.
+ * ROUND-3 MEASURED: lamejs MP3 chunks carry ~80–96ms of extra
+ * frame padding (1s PCM → 17280 frame samples). Chrome's
+ * decodeAudioData does not trim encoder delay, so every chunk join
+ * had that much dead air. Chat read-aloud has the same joins, so
+ * this was not the call-only culprit — but trimming (max 150ms per
+ * edge, keep 10ms) makes joins tight everywhere. Pure — unit-tested.
+ */
+export function trimSilenceEdges(
+  samples: Float32Array,
+  sampleRate: number,
+): { start: number; end: number } {
+  const threshold = 0.01;
+  const maxTrim = Math.floor(sampleRate * 0.15);
+  const keep = Math.floor(sampleRate * 0.01);
+  let start = 0;
+  while (start < Math.min(maxTrim, samples.length) && Math.abs(samples[start]) < threshold) start++;
+  let end = samples.length;
+  while (
+    end > Math.max(samples.length - maxTrim, start) &&
+    Math.abs(samples[end - 1]) < threshold
+  ) end--;
+  return {
+    start: Math.max(0, start - keep),
+    end: Math.min(samples.length, end + keep),
+  };
+}
+
 /** Decode a chunk ahead of playback (no-op fallback keeps the blob). */
 async function prepareServerAudio(blob: Blob): Promise<PreparedServerAudio> {
   unlockVoiceAudio();
   if (!voiceAudioCtx) return { blob };
   try {
     const data = await blob.arrayBuffer();
-    const buffer = await voiceAudioCtx.decodeAudioData(data.slice(0));
+    const decoded = await voiceAudioCtx.decodeAudioData(data.slice(0));
+    // Trim MP3 encoder padding so chunk joins have no dead air.
+    let buffer = decoded;
+    try {
+      const channel = decoded.getChannelData(0);
+      const { start, end } = trimSilenceEdges(channel, decoded.sampleRate);
+      if (start > 0 || end < channel.length) {
+        const trimmed = voiceAudioCtx.createBuffer(
+          decoded.numberOfChannels,
+          Math.max(1, end - start),
+          decoded.sampleRate,
+        );
+        for (let ch = 0; ch < decoded.numberOfChannels; ch++) {
+          trimmed.copyToChannel(decoded.getChannelData(ch).subarray(start, end), ch);
+        }
+        buffer = trimmed;
+      }
+      voiceDiagLog(
+        `decoded chunk ${decoded.duration.toFixed(2)}s -> ${buffer.duration.toFixed(2)}s, ctx ${voiceAudioCtx.sampleRate}Hz state=${voiceAudioCtx.state}`,
+      );
+    } catch {
+      buffer = decoded;
+    }
     return { blob, buffer };
   } catch {
+    voiceDiagLog("chunk decode failed — <audio> fallback");
     return { blob };
   }
 }
@@ -839,6 +954,7 @@ function playPreparedServerAudio(
     return playServerBlob(prepared.blob, rate, registerStop);
   }
   if (ctx.state === "suspended") {
+    voiceDiagLog("AudioContext suspended — <audio> fallback");
     // Autoplay policy still holding it — the <audio> element path
     // is allowed after the call-start gesture; use it instead of
     // scheduling into silence.
@@ -854,6 +970,9 @@ function playPreparedServerAudio(
     source.connect(gain);
     gain.connect(ctx.destination);
     const startAt = Math.max(ctx.currentTime + 0.02, nextChunkStartTime);
+    voiceDiagLog(
+      `play chunk scheduled in ${Math.max(0, Math.round((startAt - ctx.currentTime) * 1000))}ms, ${(prepared.buffer!.duration / clamp(rate * ZAARA_VOICE_RATE, 0.5, 1.5)).toFixed(2)}s audio`,
+    );
     const duration = prepared.buffer!.duration / playbackRate;
     const endAt = startAt + duration;
     nextChunkStartTime = endAt;
@@ -940,6 +1059,7 @@ export async function runServerSpeakQueue(
   deps: ServerSpeakDeps,
 ): Promise<boolean> {
   if (chunks.length === 0) return false;
+  voiceDiagLog(`server queue: ${chunks.length} chunk(s), chars=${chunks.map((c) => c.length).join("/")}`);
   const fetches: (Promise<ServerAudioFetch | "unavailable" | null> | null)[] =
     chunks.map(() => null);
   let nextToStart = 0;
@@ -950,12 +1070,39 @@ export async function runServerSpeakQueue(
       const index = nextToStart;
       nextToStart += 1;
       inFlight += 1;
+      const fetchStartedAt = Date.now();
       fetches[index] = Promise.resolve(deps.fetchAudio(chunks[index], deps.signal))
-        .then((result) =>
-          result && result !== "unavailable" && result instanceof Blob
-            ? { blob: result }
-            : result,
-        )
+        .then(async (result) => {
+          // ROUND-3: one retry on a TRANSIENT failure (network/502).
+          // Before, a failed mid-reply chunk switched the tail to the
+          // browser voice at once — a voice change mid-sentence that
+          // feels like ruk-ruk. "unavailable" (quota/key) is not
+          // retried: the route already tried both providers.
+          if (result === null && deps.isCurrent()) {
+            voiceDiagLog(`chunk ${index + 1} transient failure — retrying once`);
+            result = await Promise.resolve(
+              deps.fetchAudio(chunks[index], deps.signal),
+            ).catch(() => null);
+          }
+          const normalized: ServerAudioFetch | "unavailable" | null =
+            result && result !== "unavailable" && result instanceof Blob
+              ? { blob: result }
+              : (result as ServerAudioFetch | "unavailable" | null);
+          if (normalized && normalized !== "unavailable") {
+            const speed = normalized.downloadBytesPerSecond
+              ? ` dl=${(normalized.downloadBytesPerSecond / 1000).toFixed(1)}KB/s`
+              : "";
+            const synth = normalized.synthMs ? ` synth=${normalized.synthMs}ms` : "";
+            voiceDiagLog(
+              `chunk ${index + 1} ready engine=${normalized.engine ?? "?"} ${normalized.format ?? ""} ${normalized.blob.size}B fetch=${Date.now() - fetchStartedAt}ms${synth}${speed}`,
+            );
+          } else {
+            voiceDiagLog(
+              `chunk ${index + 1} FAILED (${normalized === "unavailable" ? "unavailable" : "transient"}) after ${Date.now() - fetchStartedAt}ms`,
+            );
+          }
+          return normalized;
+        })
         .catch(() => null)
         .finally(() => {
           inFlight -= 1;
@@ -976,7 +1123,10 @@ export async function runServerSpeakQueue(
   ensureFetches(chunks.length - 1);
   const first = await fetches[0];
   if (!deps.isCurrent()) return true;
-  if (!first || first === "unavailable") return false;
+  if (!first || first === "unavailable") {
+    voiceDiagLog("first chunk unavailable — whole reply falls back to browser voice");
+    return false;
+  }
   // Instant speed fallback: measured download under ~8KB/s cannot
   // sustain even 4KB/s MP3 with headroom — browser voice speaks the
   // whole reply now, no pre-buffer wait, no stutter. A single-chunk
@@ -986,12 +1136,34 @@ export async function runServerSpeakQueue(
     first.downloadBytesPerSecond !== undefined &&
     first.downloadBytesPerSecond < 8_000
   ) {
+    voiceDiagLog(
+      `download ${(first.downloadBytesPerSecond / 1000).toFixed(1)}KB/s under 8KB/s — instant browser-voice fallback`,
+    );
     return false;
   }
-  const preBufferTarget = chunks.length <= 3 ? chunks.length : 3;
+  // ROUND-3 adaptive depth: if fetching chunk 1 took longer than
+  // chunk 1 will PLAY (MP3 bytes/4000 ≈ speech seconds), the
+  // pipeline can never stay ahead — synthesis variance alone drains
+  // a 3-chunk buffer mid-reply. Buffer the whole reply then (call
+  // replies are short); a later start beats mid-reply gaps.
+  const firstSpeechSeconds = first.blob.size / 4000;
+  const pipelineStarves =
+    first.fetchMs !== undefined && first.fetchMs / 1000 > firstSpeechSeconds;
+  const preBufferTarget =
+    chunks.length <= 3 || pipelineStarves ? chunks.length : 3;
+  voiceDiagLog(
+    `pre-buffer target ${preBufferTarget}/${chunks.length} chunk(s)${pipelineStarves ? " (fetch slower than playback — buffering all)" : ""}`,
+  );
   if (preBufferTarget > 1) {
-    await Promise.all(fetches.slice(1, preBufferTarget));
-    if (!deps.isCurrent()) return true;
+    // Await each pre-buffer fetch explicitly: entries past the
+    // concurrency cap are still null until pumpFetches starts them,
+    // and Promise.all over nulls would resolve instantly — the
+    // buffer would not actually be full (round-3 test caught this).
+    for (let i = 1; i < preBufferTarget; i++) {
+      ensureFetches(i);
+      await fetches[i];
+      if (!deps.isCurrent()) return true;
+    }
   }
 
   // Decode-ahead: chunk i+1 decodes while chunk i plays, so joins
@@ -1010,15 +1182,22 @@ export async function runServerSpeakQueue(
   ensurePrepared(0);
 
   let started = false;
+  let lastPlayEndedAt = 0;
   for (let i = 0; i < chunks.length; i++) {
     ensureFetches(i + 2);
     ensurePrepared(i + 1);
+    const waitStartedAt = Date.now();
     const fetched = await fetches[i];
+    const bufferWaitMs = Date.now() - waitStartedAt;
+    if (started && bufferWaitMs > 30) {
+      voiceDiagLog(`BUFFER WAIT chunk ${i + 1}: playback starved ${bufferWaitMs}ms`);
+    }
     if (!deps.isCurrent()) return true;
     if (!fetched || fetched === "unavailable") {
       if (!started) return false;
       // Mid-reply failure (quota/network): the browser voice reads
       // the rest at once — Zaara never stops mid-sentence.
+      voiceDiagLog(`mid-reply chunk ${i + 1} failed — browser voice reads tail (voice switch)`);
       const rest = chunks.slice(i).join(" ");
       const ok = deps.speakBrowser(rest, () => deps.onEnd?.());
       if (!ok) deps.onEnd?.();
@@ -1032,16 +1211,29 @@ export async function runServerSpeakQueue(
       ? ((await prepared[i]) ?? fetched.blob)
       : fetched.blob;
     if (!deps.isCurrent()) return true;
+    if (started && lastPlayEndedAt) {
+      const gapMs = Date.now() - lastPlayEndedAt;
+      if (gapMs > 60) voiceDiagLog(`GAP before chunk ${i + 1}: ${gapMs}ms silence`);
+    }
     const result = await deps.playAudio(audio);
+    lastPlayEndedAt = Date.now();
     if (!deps.isCurrent()) return true;
     if (result === "blocked") {
+      voiceDiagLog(`chunk ${i + 1} play BLOCKED by browser`);
       // Play was blocked — resolve here so the caller does NOT fall
       // back to the browser voice and speak the same reply twice.
       deps.onEnd?.();
       return true;
     }
-    // "error" on one chunk: skip it and keep going — later chunks
-    // are already buffered/prefetching, so the reply does not stall.
+    if (result === "error") {
+      // ROUND-3: never skip words silently (a missing sentence is
+      // ruk-ruk too) — browser voice reads this chunk and the tail.
+      voiceDiagLog(`chunk ${i + 1} play ERROR — browser voice reads chunk+tail`);
+      const rest = chunks.slice(i).join(" ");
+      const ok = deps.speakBrowser(rest, () => deps.onEnd?.());
+      if (!ok) deps.onEnd?.();
+      return true;
+    }
   }
   deps.onEnd?.();
   return true;
@@ -1066,8 +1258,10 @@ export function speak(
   rate = 1,
   onEnd?: () => void,
   onStart?: () => void,
+  diagSource = "speak",
 ): boolean {
   if (!text.trim()) return false;
+  voiceDiagBeginReply(diagSource);
   speakGen += 1;
   const gen = speakGen;
   activeSpeak?.abort.abort();
@@ -1106,6 +1300,7 @@ export function speak(
     if (gen !== speakGen) return;
     if (activeSpeak?.finish === finishOnce) activeSpeak = null;
     if (handled) return;
+    voiceDiagLog("server queue returned false — browser voice speaks whole reply");
     const ok = speakViaBrowser(text, locale, rate, finishOnce, onStart);
     if (!ok) finishOnce();
   });
@@ -1164,6 +1359,9 @@ function speakViaBrowser(
 
   window.speechSynthesis.cancel();
   const voice = pickVoice(locale);
+  voiceDiagLog(
+    `browser voice: ${voice ? `${voice.name} (${voice.localService ? "local" : "REMOTE/network"})` : "default"}, ${chunks.length} utterance(s)`,
+  );
   const safeRate = clamp(clamp(rate, 0.5, 1.5) * ZAARA_VOICE_RATE, 0.5, 1.5);
   let index = 0;
   let finished = false;
@@ -1226,6 +1424,13 @@ export class SentenceSpeaker {
   private ended = false;
 
   private startFired = false;
+  /** ROUND-3 jitter buffer: first utterance waits for a second
+   *  queued chunk (or finish, or 900ms) so a slow LLM stream does
+   *  not starve the speaker between sentence 1 and 2. */
+  private jitterTimer: ReturnType<typeof setTimeout> | null = null;
+  private jitterReleased = false;
+  private starvedSince = 0;
+  private utteranceCount = 0;
 
   constructor(
     private locale: Locale,
@@ -1245,6 +1450,17 @@ export class SentenceSpeaker {
     for (const sentence of complete) {
       for (const chunk of splitForSpeech(sentence)) this.queue.push(chunk);
     }
+    if (complete.length) {
+      voiceDiagLog(
+        `stream sentence queued (queue=${this.queue.length}, uttering=${this.uttering})`,
+      );
+      if (this.starvedSince) {
+        voiceDiagLog(
+          `STREAM STARVATION: speaker waited ${Date.now() - this.starvedSince}ms for next sentence`,
+        );
+        this.starvedSince = 0;
+      }
+    }
     this.pump();
   }
 
@@ -1252,6 +1468,12 @@ export class SentenceSpeaker {
   finish(): void {
     if (this.cancelled) return;
     this.finished = true;
+    this.jitterReleased = true;
+    if (this.jitterTimer) {
+      clearTimeout(this.jitterTimer);
+      this.jitterTimer = null;
+    }
+    voiceDiagLog(`stream finished (queue=${this.queue.length})`);
     const tail = this.buffer.trim();
     this.buffer = "";
     if (tail) {
@@ -1265,6 +1487,8 @@ export class SentenceSpeaker {
   cancel(): void {
     if (this.cancelled) return;
     this.cancelled = true;
+    if (this.jitterTimer) clearTimeout(this.jitterTimer);
+    voiceDiagLog("sentence speaker cancelled");
     liveSentenceSpeakers.delete(this);
     if (speechSynthesisSupported()) window.speechSynthesis.cancel();
   }
@@ -1283,9 +1507,27 @@ export class SentenceSpeaker {
 
   private pump(): void {
     if (this.cancelled || this.uttering) return;
+    // Jitter buffer before the FIRST utterance only.
+    if (!this.jitterReleased && this.utteranceCount === 0) {
+      if (this.queue.length >= 2 || this.finished) {
+        this.jitterReleased = true;
+      } else {
+        if (!this.jitterTimer) {
+          this.jitterTimer = setTimeout(() => {
+            this.jitterTimer = null;
+            this.jitterReleased = true;
+            this.pump();
+          }, 900);
+        }
+        return;
+      }
+    }
     let next = this.queue.shift();
     if (next === undefined) {
       if (this.finished) this.end();
+      else if (this.utteranceCount > 0 && !this.starvedSince) {
+        this.starvedSince = Date.now();
+      }
       return;
     }
     // ROUND-2 FIX: merge already-queued sentences into ONE utterance
@@ -1304,6 +1546,10 @@ export class SentenceSpeaker {
       return;
     }
     const voice = pickVoice(this.locale);
+    this.utteranceCount += 1;
+    voiceDiagLog(
+      `browser utterance #${this.utteranceCount} (${next.length} chars) voice=${voice ? `${voice.name} (${voice.localService ? "local" : "REMOTE/network"})` : "default"}`,
+    );
     const safeRate = clamp(clamp(this.rate, 0.5, 1.5) * ZAARA_VOICE_RATE, 0.5, 1.5);
     const utterance = new SpeechSynthesisUtterance(next);
     utterance.lang = VOICE_LANG[this.locale];
@@ -1325,7 +1571,8 @@ export class SentenceSpeaker {
       if (this.cancelled) return;
       this.pump();
     };
-    utterance.onerror = () => {
+    utterance.onerror = (event) => {
+      voiceDiagLog(`browser utterance error: ${event.error}`);
       // One bad chunk must not kill the rest of the reply.
       this.uttering = false;
       if (this.cancelled) return;

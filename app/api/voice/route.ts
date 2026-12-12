@@ -43,7 +43,7 @@ export async function GET(req: NextRequest) {
  * a genuine upstream/network failure.
  */
 type VoiceAttempt =
-  | { ok: true; buf: ArrayBuffer; contentType: string }
+  | { ok: true; buf: ArrayBuffer; contentType: string; engine: string }
   | { ok: false; kind: "unavailable" | "failed"; reason?: string };
 
 /**
@@ -184,6 +184,7 @@ async function tryGeminiTts(text: string): Promise<VoiceAttempt> {
           ok: true,
           buf: mp3.buffer.slice(mp3.byteOffset, mp3.byteOffset + mp3.byteLength) as ArrayBuffer,
           contentType: "audio/mpeg",
+          engine: "gemini",
         };
       }
       const wav = pcmToWav(pcm16, 16000);
@@ -191,6 +192,7 @@ async function tryGeminiTts(text: string): Promise<VoiceAttempt> {
         ok: true,
         buf: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer,
         contentType: "audio/wav",
+        engine: "gemini-wav-fallback",
       };
     } catch {
       return { ok: false, kind: "failed" };
@@ -247,7 +249,7 @@ async function tryElevenLabsTts(text: string, locale?: string): Promise<VoiceAtt
   if (!buf.byteLength) {
     return { ok: false, kind: "failed" };
   }
-  return { ok: true, buf, contentType: "audio/mpeg" };
+  return { ok: true, buf, contentType: "audio/mpeg", engine: "elevenlabs" };
 }
 
 /**
@@ -271,17 +273,31 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad-request" }, { status: 400 });
   }
 
+  // ROUND-3 diagnostics: engine + server time travel as headers so
+  // the client's voice log can name who spoke each chunk and how
+  // long synthesis took, separate from download speed.
+  const startedAt = Date.now();
   const gemini = await tryGeminiTts(text);
   if (gemini.ok) {
     return new NextResponse(gemini.buf, {
-      headers: { "Content-Type": gemini.contentType, "Cache-Control": "no-store" },
+      headers: {
+        "Content-Type": gemini.contentType,
+        "Cache-Control": "no-store",
+        "X-Zaara-Voice-Engine": gemini.engine,
+        "X-Zaara-Voice-Synth-Ms": String(Date.now() - startedAt),
+      },
     });
   }
 
   const eleven = await tryElevenLabsTts(text, body.locale);
   if (eleven.ok) {
     return new NextResponse(eleven.buf, {
-      headers: { "Content-Type": eleven.contentType, "Cache-Control": "no-store" },
+      headers: {
+        "Content-Type": eleven.contentType,
+        "Cache-Control": "no-store",
+        "X-Zaara-Voice-Engine": eleven.engine,
+        "X-Zaara-Voice-Synth-Ms": String(Date.now() - startedAt),
+      },
     });
   }
 

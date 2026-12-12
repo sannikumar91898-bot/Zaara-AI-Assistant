@@ -27,7 +27,9 @@ import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAu
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
-import { CALL_SILENCE_MS, SentenceSpeaker, checkMicrophone, createSilenceTrigger, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
+import { CALL_SILENCE_MS, SentenceSpeaker, browserVoiceInfo, checkMicrophone, createSilenceTrigger, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
+import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
+import VoiceDiagnosticsPanel from "@/components/VoiceDiagnosticsPanel";
 import type { SilenceTrigger } from "@/lib/voice";
 import { hapticError, hapticSend, hapticSuccess } from "@/lib/haptics";
 import type { ListeningHandle, VoiceErrorCode } from "@/lib/voice";
@@ -1222,10 +1224,12 @@ export default function ChatBox() {
         // captured, no mood is read. The server strips vision for kids
         // too; this client check is the first lock.
         let vision: string | undefined;
+        let visionMs = 0;
         const isKidsTurn = normalizeAudienceMode(profile?.audienceMode) === "kids";
         if (!isKidsTurn && callActiveRef.current && cameraStreamRef.current) {
           const frame = captureVisionFrame();
           if (frame) {
+            const visionStartedAt = Date.now();
             const visionController = new AbortController();
             const visionTimer = setTimeout(() => visionController.abort(), 4000);
             try {
@@ -1238,6 +1242,7 @@ export default function ChatBox() {
             if (!cameraStreamRef.current) vision = undefined;
             // Stopped while vision ran — bail out, no reply.
             if (controller.signal.aborted) return;
+            visionMs = Date.now() - visionStartedAt;
           }
         } else if (!isKidsTurn) {
           // Uploaded photo: describe it so Zaara can talk about what she
@@ -1290,7 +1295,29 @@ export default function ChatBox() {
           // listening when the last sentence finishes. A delta that
           // looks like a JSON object (a whole-reply body arriving as
           // plain text) is never fed to the speaker.
-          const streamVoice = callActiveRef.current && speakerOnRef.current;
+          // ROUND-3 FIX (SANNI: "calling pe sirf" problem, chat
+          // read-aloud fine): streamed call replies were spoken by
+          // the BROWSER voice sentence-by-sentence. On a phone with
+          // no local Hindi voice that is Chrome's NETWORK voice —
+          // per-utterance network synthesis on slow data = ruk-ruk,
+          // while read-aloud speaks the finished reply via Gemini
+          // MP3 and stays smooth. Stream through the browser voice
+          // ONLY when it is local (instant/offline); otherwise let
+          // the finished reply speak via speak() (Gemini Sulafat,
+          // pre-buffered) like read-aloud does.
+          const streamVoiceInfo =
+            callActiveRef.current && speakerOnRef.current
+              ? browserVoiceInfo(locale)
+              : null;
+          const streamVoice = Boolean(streamVoiceInfo?.local);
+          if (callActiveRef.current && speakerOnRef.current) {
+            voiceDiagBeginReply(
+              streamVoice ? "call-stream (local browser voice)" : "call (finished reply via speak)",
+            );
+            voiceDiagLog(
+              `browser voice=${streamVoiceInfo ? `${streamVoiceInfo.name} (${streamVoiceInfo.local ? "local" : "REMOTE/network"})` : "none"} streamVoice=${streamVoice} camera=${cameraOn ? "on" : "off"}${visionMs ? ` vision=${visionMs}ms` : ""}`,
+            );
+          }
           let streamSpoken = false;
           streamed = await attemptStreamReply(baseMessages, controller.signal, placeholder.id, vision, {
             ...(opts?.confirmedSend ? { confirmedSend: opts.confirmedSend } : {}),
@@ -2173,7 +2200,10 @@ export default function ChatBox() {
           // synthesis+download, so her own voice tripped barge-in.
           if (Date.now() - speakStartedAtRef.current < 1000) return;
           if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
-          if (shouldBargeIn(transcript, spokenSoFarRef.current)) interruptSpeech(transcript);
+          if (shouldBargeIn(transcript, spokenSoFarRef.current)) {
+            voiceDiagLog(`BARGE-IN trip, heard="${transcript.trim().slice(0, 40)}"`);
+            interruptSpeech(transcript);
+          }
         },
         onResult: (transcript) => {
           if (bargeListenRef.current !== handle) return;
@@ -2183,7 +2213,10 @@ export default function ChatBox() {
           // synthesis+download, so her own voice tripped barge-in.
           if (Date.now() - speakStartedAtRef.current < 1000) return;
           if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
-          if (shouldBargeIn(transcript, spokenSoFarRef.current)) interruptSpeech(transcript);
+          if (shouldBargeIn(transcript, spokenSoFarRef.current)) {
+            voiceDiagLog(`BARGE-IN trip, heard="${transcript.trim().slice(0, 40)}"`);
+            interruptSpeech(transcript);
+          }
         },
         onError: () => {
           if (bargeListenRef.current !== handle) return;
@@ -2195,6 +2228,7 @@ export default function ChatBox() {
           // loop competes with the voice download for the same weak
           // connection and makes the stutter worse.
           if (callRetryRef.current) clearTimeout(callRetryRef.current);
+          voiceDiagLog("barge-watch recognition error — restart in 2500ms");
           callRetryRef.current = setTimeout(() => {
             if (callActiveRef.current && callPhaseRef.current === "speaking") beginBargeWatch();
           }, 2500);
@@ -2208,6 +2242,7 @@ export default function ChatBox() {
           // because call replies are short).
           if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
           if (callRetryRef.current) clearTimeout(callRetryRef.current);
+          voiceDiagLog("barge-watch recognition ended — restart in 700ms");
           callRetryRef.current = setTimeout(() => {
             if (callActiveRef.current && callPhaseRef.current === "speaking") beginBargeWatch();
           }, 700);
@@ -2489,7 +2524,7 @@ export default function ChatBox() {
     beginBargeWatch();
     const started = speak(callGreeting, locale, rate, afterGreeting, () => {
       speakStartedAtRef.current = Date.now();
-    });
+    }, "greeting");
     if (!started) {
       // P0 FIX 2026-12-11 (QA audit): no voice path at all — no
       // ElevenLabs AND no browser TTS. Say so plainly in the call
@@ -2624,7 +2659,7 @@ export default function ChatBox() {
     beginBargeWatch();
     const started = speak(last.text, locale, rate, afterSpeech, () => {
       speakStartedAtRef.current = Date.now();
-    });
+    }, "call-speak");
     if (!started) {
       stopBargeWatch();
       afterSpeech();
@@ -3002,6 +3037,11 @@ export default function ChatBox() {
               </div>
             )}
           </div>
+          {/* Voice diagnostics (round-3): live log, only when the
+              Settings toggle is ON — screenshot after one call. */}
+          <div className="px-4 pb-2">
+            <VoiceDiagnosticsPanel />
+          </div>
           {/* Hidden camera feed — SANNI's rule (2026-12-11): the user
               must NEVER see their own face on a call, so there is no
               self-view PiP at all; the full screen shows only Zaara.
@@ -3219,6 +3259,15 @@ export default function ChatBox() {
             </div>
           )}
           <div ref={bottomRef} />
+        </div>
+      )}
+
+      {/* Voice diagnostics last-reply log — stays visible after the
+          call ends (and for chat read-aloud) when the toggle is ON,
+          so SANNI can screenshot/copy it. Renders nothing when OFF. */}
+      {!inCall && (
+        <div className="px-4 pb-2">
+          <VoiceDiagnosticsPanel />
         </div>
       )}
 
