@@ -27,7 +27,7 @@ import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAu
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
 import { checkSafetyDetail, emergencyReply, medicalReply, selfHarmReply, supportReply } from "@/lib/safety";
-import { CALL_SILENCE_MS, SentenceSpeaker, browserVoiceInfo, checkMicrophone, createSilenceTrigger, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
+import { CALL_SILENCE_MS, SentenceSpeaker, browserVoiceInfo, checkMicrophone, createSilenceTrigger, isServerVoiceBusy, lastMeasuredDownloadBytesPerSecond, shouldBargeIn, speak, speechRecognitionSupported, startListening, stopSpeaking, unlockVoiceAudio, voiceMessage } from "@/lib/voice";
 import { voiceDiagBeginReply, voiceDiagLog } from "@/lib/voice-diagnostics";
 import VoiceDiagnosticsPanel from "@/components/VoiceDiagnosticsPanel";
 import type { SilenceTrigger } from "@/lib/voice";
@@ -40,7 +40,7 @@ import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/pers
 import { firstNameOf } from "@/lib/names";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
-import { pickVisionFrame } from "@/lib/vision-frame";
+import { pickVisionFrame, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
 import { FAL_CONFIG } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
@@ -693,6 +693,13 @@ export default function ChatBox() {
   // Only replies that arrive after the call's first spoken message are
   // read aloud — a resumed session's old last reply must not be.
   const callArmedRef = useRef(false);
+  // ROUND-4: last successful camera mood description. When the
+  // bandwidth plan skips a frame (slow link / TTS in flight), the
+  // reply reuses this for up to a minute instead of uploading
+  // another frame — mood does not change every turn, and the
+  // upload must never starve the voice. Cleared on camera off /
+  // call end. Memory only, never stored.
+  const lastVisionRef = useRef<{ text: string; at: number } | null>(null);
   const spokenIdRef = useRef<string | null>(null);
   const speakerOnRef = useRef(true);
   const micMutedRef = useRef(false);
@@ -845,26 +852,29 @@ export default function ChatBox() {
    * AND under 40KB — see lib/vision-frame.ts (pickVisionFrame steps
    * the quality down; nothing fits -> null, reply goes without
    * vision, never with an oversized frame). */
-  const captureVisionFrame = useCallback((): string | null => {
-    if (!callActiveRef.current) return null;
-    const video = cameraVideoRef.current;
-    const stream = cameraStreamRef.current;
-    if (!video || !stream || !video.videoWidth) return null;
-    try {
-      return pickVisionFrame((maxWidth, quality) => {
-        const scale = Math.min(1, maxWidth / video.videoWidth);
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) return null;
-        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-        return canvas.toDataURL("image/jpeg", quality);
-      });
-    } catch {
-      return null;
-    }
-  }, []);
+  const captureVisionFrame = useCallback(
+    (steps?: ReadonlyArray<readonly [number, number]>): string | null => {
+      if (!callActiveRef.current) return null;
+      const video = cameraVideoRef.current;
+      const stream = cameraStreamRef.current;
+      if (!video || !stream || !video.videoWidth) return null;
+      try {
+        return pickVisionFrame((maxWidth, quality) => {
+          const scale = Math.min(1, maxWidth / video.videoWidth);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+          canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+          const ctx = canvas.getContext("2d");
+          if (!ctx) return null;
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          return canvas.toDataURL("image/jpeg", quality);
+        }, steps);
+      } catch {
+        return null;
+      }
+    },
+    [],
+  );
 
   /** Ask the server what Zaara can see in this frame. Silent failure — the reply just goes without vision. */
   const describeVisionFrame = useCallback(
@@ -875,7 +885,11 @@ export default function ChatBox() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ image }),
           signal,
-        });
+          // ROUND-4: vision is the LOWEST priority traffic in a
+          // call — TTS chunk downloads (priority high) always win
+          // the weak connection. Audio first, mood second.
+          priority: "low",
+        } as RequestInit);
         if (!res.ok) return undefined;
         const data = (await res.json()) as { description?: string };
         const description = data.description?.trim();
@@ -1227,22 +1241,54 @@ export default function ChatBox() {
         let visionMs = 0;
         const isKidsTurn = normalizeAudienceMode(profile?.audienceMode) === "kids";
         if (!isKidsTurn && callActiveRef.current && cameraStreamRef.current) {
-          const frame = captureVisionFrame();
+          // ROUND-4: bandwidth-aware frame plan. The old path
+          // awaited a ≤40KB frame upload (53KB base64, ~18s of
+          // uplink at 2.98KB/s, 4s abort) BEFORE the chat request
+          // even started — saturating the same connection the
+          // reply and voice need. Now: skip the frame when TTS is
+          // in flight or the measured link is under ~12KB/s,
+          // shrink it on slow links, cap the wait at 1.5–2.5s,
+          // and reuse the last mood description (≤60s old) when
+          // a frame is skipped or times out. Audio always wins.
+          const plan = visionFramePlan(
+            lastMeasuredDownloadBytesPerSecond(),
+            isServerVoiceBusy(),
+          );
+          const frame = plan.skip ? null : captureVisionFrame(plan.steps);
+          if (plan.skip) {
+            voiceDiagLog(`vision skipped (${plan.reason}) — audio priority`);
+          }
           if (frame) {
             const visionStartedAt = Date.now();
             const visionController = new AbortController();
-            const visionTimer = setTimeout(() => visionController.abort(), 4000);
+            const visionTimer = setTimeout(
+              () => visionController.abort(),
+              plan.awaitMs,
+            );
             try {
               vision = await describeVisionFrame(frame, visionController.signal);
             } finally {
               clearTimeout(visionTimer);
+            }
+            visionMs = Date.now() - visionStartedAt;
+            voiceDiagLog(
+              `vision frame ${Math.round(visionFrameByteSize(frame) / 1024)}KB plan=${plan.reason} await=${plan.awaitMs}ms took=${visionMs}ms ${vision ? "described" : "vision timeout/none"}`,
+            );
+            if (vision) {
+              lastVisionRef.current = { text: vision, at: Date.now() };
             }
             // Camera turned OFF while vision ran — drop the description.
             // A frame the user no longer wants sent must not reach Zaara.
             if (!cameraStreamRef.current) vision = undefined;
             // Stopped while vision ran — bail out, no reply.
             if (controller.signal.aborted) return;
-            visionMs = Date.now() - visionStartedAt;
+          }
+          if (!vision && cameraStreamRef.current && lastVisionRef.current) {
+            const ageMs = Date.now() - lastVisionRef.current.at;
+            if (ageMs < 60_000) {
+              vision = lastVisionRef.current.text;
+              voiceDiagLog(`vision reused cached mood (${Math.round(ageMs / 1000)}s old)`);
+            }
           }
         } else if (!isKidsTurn) {
           // Uploaded photo: describe it so Zaara can talk about what she
@@ -1335,7 +1381,12 @@ export default function ChatBox() {
                       // Fresh echo reference for THIS reply — the
                       // previous reply's words must not count as echo.
                       spokenSoFarRef.current = "";
-                      beginBargeWatch();
+                      // ROUND-4: barge watch starts at REAL audio
+                      // start (ensureStreamSpeaker onStart), not at
+                      // first delta — recognition streams mic audio
+                      // to Google continuously, and running it while
+                      // the reply/voice is still downloading starves
+                      // the same weak connection.
                     }
                     spokenSoFarRef.current += delta;
                     const speaker = ensureStreamSpeaker();
@@ -2109,6 +2160,7 @@ export default function ChatBox() {
       micUnavailableRef.current = false;
       cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
       cameraStreamRef.current = null;
+      lastVisionRef.current = null;
       setCameraStream(null);
       setCameraOn(false);
       setCameraDenied(false);
@@ -2165,7 +2217,10 @@ export default function ChatBox() {
       () => {
         // Echo guard counts from REAL audio start (round-2 fix —
         // the first streamed delta can precede sound by seconds).
+        // ROUND-4: the barge watch itself also starts here, so
+        // recognition upload never competes with the download.
         speakStartedAtRef.current = Date.now();
+        beginBargeWatch();
       },
     );
     streamSpeakerRef.current = speaker;
@@ -2322,6 +2377,17 @@ export default function ChatBox() {
     };
     const silence = createSilenceTrigger(CALL_SILENCE_MS, lockAndSend);
     silenceTriggerRef.current = silence;
+    // ROUND-4 CPU: interim results can fire many times a second;
+    // each setCallInterim re-renders the whole chat screen. The
+    // transcript ref + silence countdown still update on EVERY
+    // result — only the visual text is throttled to ~7fps.
+    let lastInterimPaintAt = 0;
+    const paintInterim = () => {
+      const now = Date.now();
+      if (now - lastInterimPaintAt < 150) return;
+      lastInterimPaintAt = now;
+      setCallInterim(latestTranscriptRef.current);
+    };
     const handle = startListening(
       locale,
       {
@@ -2333,7 +2399,7 @@ export default function ChatBox() {
           latestTranscriptRef.current = transcriptPrefixRef.current
             ? `${transcriptPrefixRef.current} ${transcript}`.trim()
             : transcript;
-          setCallInterim(latestTranscriptRef.current);
+          paintInterim();
           silence.activity();
         },
         onResult: (transcript) => {
@@ -2342,7 +2408,7 @@ export default function ChatBox() {
           latestTranscriptRef.current = transcriptPrefixRef.current
             ? `${transcriptPrefixRef.current} ${transcript}`.trim()
             : transcript;
-          setCallInterim(latestTranscriptRef.current);
+          paintInterim();
           silence.activity();
         },
         onError: (code) => {
@@ -2439,6 +2505,7 @@ export default function ChatBox() {
     if (cameraStreamRef.current) {
       cameraStreamRef.current.getTracks().forEach((track) => track.stop());
       cameraStreamRef.current = null;
+      lastVisionRef.current = null;
       setCameraStream(null);
       setCameraOn(false);
       setCameraDenied(false);
@@ -2517,13 +2584,15 @@ export default function ChatBox() {
       callPhaseRef.current = "listening";
       beginListening();
     };
-    // Barge-in watch starts with the greeting: if the user talks over
-    // it, the greeting stops at once and listening takes over.
+    // Barge-in watch starts when the greeting's AUDIO starts
+    // (ROUND-4): recognition upload must not compete with the
+    // greeting voice download on a weak connection. Talking over
+    // the greeting still stops it at once once sound is playing.
     spokenSoFarRef.current = callGreeting;
     speakStartedAtRef.current = Date.now();
-    beginBargeWatch();
     const started = speak(callGreeting, locale, rate, afterGreeting, () => {
       speakStartedAtRef.current = Date.now();
+      beginBargeWatch();
     }, "greeting");
     if (!started) {
       // P0 FIX 2026-12-11 (QA audit): no voice path at all — no
@@ -2652,13 +2721,16 @@ export default function ChatBox() {
       callPhaseRef.current = "listening";
       beginListening();
     };
-    // Barge-in watch starts with the reply: talking over her stops
-    // the voice at once and hands the turn back to the user.
+    // Barge-in watch starts when the reply's AUDIO starts
+    // (ROUND-4): while chunks synthesise/download, recognition
+    // stays OFF so its mic upload cannot starve the voice
+    // download. Once sound plays, talking over her stops the
+    // voice at once and hands the turn back to the user.
     spokenSoFarRef.current = last.text;
     speakStartedAtRef.current = Date.now();
-    beginBargeWatch();
     const started = speak(last.text, locale, rate, afterSpeech, () => {
       speakStartedAtRef.current = Date.now();
+      beginBargeWatch();
     }, "call-speak");
     if (!started) {
       stopBargeWatch();

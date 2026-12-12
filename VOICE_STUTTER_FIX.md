@@ -381,3 +381,146 @@ call reply + synthesis; smoothness wins, per SANNI's complaint.
   Zaara speaks in calls (smoother, slightly later first word).
 - Barge-in watch network competition is logged, not removed: real
   "ruko" must keep working.
+
+---
+
+## Round 3 — pushed
+
+- Commit: `c96373bf630ab3d467c458f0e99c23090998b80b` (parent `306a9765`), pushed 2026-12-12 ~11:54 IST with SANNI's approval.
+- 8 files, remote blob SHA check 8/8 MATCH.
+- This stamp section is local-only and rides on the next push.
+
+---
+
+# Round 4 — still ruk-ruk on calls, no diagnostics screenshot (2026-12-12 ~12:20 IST)
+
+**Status:** Built locally on top of `c96373bf`. **NOT pushed** — SANNI
+approves the push separately. Sync record untouched.
+SANNI after round 3: "Abhi bhi problem theek nhi hoa, samjh me nhi
+aa raha problem aa k ho kaha raha hai." No diagnostics screenshot
+sent (toggle may never have been enabled). Problem is CALL-ONLY;
+chat read-aloud is fine. His mobile data: 2.98–130KB/s in
+screenshots. Round 4 attacks call-mode NETWORK CONTENTION: in a
+call, everything shares that one weak connection at once —
+recognition upload, chat stream, vision frame upload, TTS chunk
+downloads, even avatar-video 404s. Read-aloud has none of it.
+
+## Suspects investigated, with code evidence
+
+1. **Vision frame upload on the critical path — CONFIRMED.**
+   `fetchReply` AWAITED `describeVisionFrame` before the chat
+   request even started, capped only by a 4s abort. Frame ≤40KB
+   JPEG ≈ 53KB base64 JSON: at 2.98KB/s uplink that is ~18s of
+   upload, so on his worst link every camera-on turn saturated
+   the uplink for the full 4s, delayed the chat request by 4s,
+   and burned Gemini quota on the same key as chat + TTS.
+   (Only when camera is ON — unknown whether he tests that way;
+   fixed regardless, audio must always win.)
+2. **Recognition competing during download — CONFIRMED.**
+   Barge watch started BEFORE `speak()` (greeting, reply, first
+   streamed delta), so continuous recognition streamed mic audio
+   to Google through the whole synthesis+download wait — uplink
+   saturation delaying ACKs and stalling the voice download on
+   the same radio. Watch restarts churned it further.
+3. **Gemini free-tier quota mid-reply — REAL.** Greeting + every
+   turn's chunks (up to 3 concurrent TTS calls) + vision + chat
+   all burn one free-tier key. A 429 on chunk 2 of a pre-buffered
+   reply still switched to the browser voice mid-sentence,
+   because pre-buffering awaited fetches without checking them.
+   Short call replies were also split into 2–3 chunks (2–3 TTS
+   calls) for no benefit.
+4. **Avatar video junk requests — CONFIRMED, call-only.**
+   `VideoAvatar` mounts only in the call overlay. None of the 5
+   clips exist in the repo (only `.gitkeep`), yet all 5
+   `<video preload="auto" autoPlay>` fetched at call open, each
+   404 → legacy-name retry → 3 more retries 3s apart: ~20 junk
+   requests churning the weak connection during the greeting.
+5. **Phone CPU — minor, hardened.** Interim recognition results
+   re-rendered the whole chat screen many times/sec; vision
+   capture could run 5 synchronous canvas JPEG encodes. Stream
+   flush was already coalesced (120ms) + persist throttled.
+
+## What changed (round 4)
+
+- **`lib/vision-frame.ts`** — `visionFramePlan(measuredBps,
+  ttsBusy)`: skip the frame when TTS is in flight or measured
+  download <12KB/s; 320px small frame + 1.5s cap under 50KB/s;
+  normal frame + 2.5s cap (was 4s) otherwise. Pure, unit-tested.
+- **`lib/voice.ts`**
+  - Remembers last measured TTS download speed (60s expiry) +
+    `isServerVoiceBusy()` for the vision planner.
+  - Known-slow link (<8KB/s measured recently): browser voice
+    speaks the whole reply at once, no 10s+ chunk download to
+    rediscover it.
+  - Short reply (≤300 chars — the normal call reply) = ONE TTS
+    chunk: one Gemini call, no joins, less quota burn.
+  - Max 2 concurrent chunk fetches (was 3).
+  - **One-voice rule:** any pre-buffered chunk failed (quota)
+    ⇒ queue returns false BEFORE playback; whole reply speaks
+    in one browser voice. No mid-sentence voice switch.
+  - TTS fetches carry `priority: "high"`.
+- **`components/ChatBox.tsx`**
+  - Vision: plan-driven skip/shrink/cap, fetch `priority:
+    "low"`, last mood description reused ≤60s when a frame is
+    skipped/times out (cleared on camera-off/call-end), every
+    decision logged to diagnostics.
+  - Barge watch starts at REAL audio start (greeting, reply,
+    streamed speaker) — recognition stays off while voice
+    downloads. Real "ruko" still interrupts once she speaks;
+    interrupting during the pre-buffer wait is the trade.
+  - Interim text paint throttled to ~7fps (transcript +
+    silence countdown still update on every result).
+- **`components/VideoAvatar.tsx`** — `preload="none"`, no
+  autoPlay: only the active clip ever fetches. Never-loaded
+  clips fail once (photo shows); retry loop kept only for a
+  clip that had loaded before (mid-call blip).
+- **Diagnostics effortless:** panel auto-highlights with a big
+  amber **Copy log** button when the log recorded a problem
+  (gap/buffer-wait/failed/voice-switch/barge-in/starvation/
+  remote voice/vision skip), auto-scrolls to the newest line,
+  and already stays visible after the call ends. Still OFF by
+  default; only appears when SANNI enabled it.
+
+**Kept intact:** Gemini Sulafat → ElevenLabs → browser voice;
+real "ruko" interrupts; 1.2s silence trigger; P0 800ms
+send→call guard; kids-mode vision OFF; frame ephemeral/never
+stored; persona/tone/pricing/avatar face; English UI chrome.
+
+## Verification (round 4, local)
+
+- `npx tsc --noEmit`: **0 errors**; `npm run build`: **PASS**;
+  `npm run check:ui-english`: **PASS**
+- **Unit tests 21/21** (compiled `lib/voice.ts` +
+  `lib/voice-diagnostics.ts` + `lib/vision-frame.ts` standalone):
+  vision plan skip/shrink/cap at 2.98/11/30/130KB/s + TTS-busy;
+  slow-uplink arithmetic (40KB frame at 2.98KB/s >10s ⇒ skip);
+  plan-step frame picking; short reply = 1 chunk, long reply
+  chunks + text preserved; quota failure in pre-buffer ⇒ queue
+  false, zero played, no tail switch (one voice); healthy queue
+  order/onStart/onEnd; 3KB/s measured download ⇒ instant
+  fallback; max 2 concurrent fetches; diagnostics problem
+  detection (gap/vision-skip yes, clean log no); barge-in echo
+  vs "ruko" unchanged.
+- **10x smoke: 60/60 HTTP 200**, slowest 0.171s. Targeted:
+  `POST /api/voice` → 503 `voice-unavailable/no-key` (honest,
+  no key in this environment). Test server stopped afterwards.
+
+## Honest limits (round 4)
+
+- Still no real key/phone/network here, and still NO diagnostics
+  screenshot from SANNI — which contention source dominates on
+  his phone (vision upload vs recognition vs quota vs avatar
+  404s) is code-evidence-ranked, not device-proven. The
+  auto-highlighted Copy log after one diagnostics-ON call
+  settles it.
+- If his camera is OFF during calls, suspect 1 never fired;
+  suspects 2–4 still apply.
+- At a true ~3KB/s, no server voice can stream; she will speak
+  in the browser voice for those replies (by design) or wait
+  for one buffered chunk. Smooth beats Sulafat at that speed.
+- Barge-in during the pre-buffer wait no longer interrupts
+  (watch starts at audio start); once she speaks, "ruko" works
+  as before.
+- Long read-aloud replies can still switch voice on a chunk
+  failure beyond the pre-buffered set (rare; call replies are
+  fully pre-buffered and covered by the one-voice rule).

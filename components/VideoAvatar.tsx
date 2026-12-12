@@ -123,6 +123,15 @@ export default function VideoAvatar({
   const retryTimers = useRef<Partial<Record<VideoKey, ReturnType<typeof setTimeout>>>>({});
   const scheduleRetry = useCallback(
     (key: VideoKey) => {
+      // ROUND-4: retry only a clip that HAS loaded before (mid-call
+      // network blip). A never-loaded clip is simply not uploaded
+      // yet (today: none of the 5 exist) — retrying its 404 three
+      // times per clip churned ~20 junk requests through SANNI's
+      // 3KB/s call connection, competing with the voice download.
+      if (!loaded[key]) {
+        markFailed(key);
+        return;
+      }
       const count = (retryCounts.current[key] ?? 0) + 1;
       retryCounts.current[key] = count;
       if (count > 3) {
@@ -136,7 +145,7 @@ export default function VideoAvatar({
         playVideo(key);
       }, 3000);
     },
-    [markFailed, playVideo],
+    [loaded, markFailed, playVideo],
   );
   useEffect(
     () => () => {
@@ -287,9 +296,14 @@ export default function VideoAvatar({
           }`}
           muted
           loop={key !== "hair"}
-          autoPlay
           playsInline
-          preload="auto"
+          // ROUND-4: preload="none" + no autoPlay — only the ACTIVE
+          // clip ever fetches (playVideo drives it). Five clips
+          // preloading at call open churned the weak call connection
+          // before Zaara even greeted; inactive clips now cost zero
+          // bytes until their state is first needed, and the photo
+          // underneath covers the load.
+          preload="none"
           onError={() => handleVideoError(key)}
           onLoadedData={() => {
             retryCounts.current[key] = 0;

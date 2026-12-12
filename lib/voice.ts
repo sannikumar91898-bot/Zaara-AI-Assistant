@@ -639,6 +639,36 @@ let activeSpeak: {
 } | null = null;
 
 /**
+ * ROUND-4: last measured TTS download speed (bytes/sec), remembered
+ * across replies. Call-mode network contention is the remaining
+ * stutter suspect — everything (recognition upload, chat stream,
+ * vision frame upload, TTS downloads) shares SANNI's 2.98–130KB/s
+ * connection. The vision frame planner reads this to skip/shrink
+ * the frame on slow links: audio always wins. Null = never measured.
+ */
+let lastMeasuredDownloadBps: number | null = null;
+let lastMeasuredDownloadAt = 0;
+
+export function lastMeasuredDownloadBytesPerSecond(): number | null {
+  // A measurement older than a minute says nothing about the link
+  // now (mobile data swings 3→130KB/s) — re-probe instead of
+  // pinning her to the browser voice for the whole page load.
+  if (lastMeasuredDownloadBps === null) return null;
+  if (Date.now() - lastMeasuredDownloadAt > 60_000) return null;
+  return lastMeasuredDownloadBps;
+}
+
+function noteMeasuredDownload(bps: number): void {
+  lastMeasuredDownloadBps = bps;
+  lastMeasuredDownloadAt = Date.now();
+}
+
+/** True while a speak() queue is fetching/playing — vision yields. */
+export function isServerVoiceBusy(): boolean {
+  return activeSpeak !== null;
+}
+
+/**
  * Split reply text into server-TTS chunks — STUTTER FIX 2026-12-12.
  * The old path sent the WHOLE reply in one /api/voice call: Gemini
  * synthesised all of it, then the phone downloaded one big WAV
@@ -654,6 +684,14 @@ let activeSpeak: {
 export function chunkForServerTts(text: string): string[] {
   const sentences = splitSentences(text);
   if (sentences.length === 0) return [];
+  // ROUND-4: a short reply (the normal 1–2 sentence call reply)
+  // is ONE chunk — one Gemini TTS call instead of two or three.
+  // Every extra chunk is another free-tier quota hit on the same
+  // key that chat + vision also use, another download competing
+  // on a 3KB/s link, and another join that can gap. Long replies
+  // (read-aloud) keep the chunked pipeline below.
+  const whole = sentences.join(" ");
+  if (whole.length <= 300) return [whole];
   const chunks: string[] = [];
   let current = "";
   for (const sentence of sentences) {
@@ -730,7 +768,11 @@ async function fetchServerAudio(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text, locale }),
       signal,
-    });
+      // ROUND-4: audio wins the connection. TTS chunk downloads are
+      // the highest-priority traffic in a call; the vision frame
+      // fetch is explicitly low priority (ChatBox).
+      priority: "high",
+    } as RequestInit);
   } catch {
     voiceDiagLog(`chunk fetch network error after ${Date.now() - fetchStartedAt}ms`);
     return null;
@@ -794,9 +836,12 @@ async function fetchServerAudio(
       fetchMs: Date.now() - fetchStartedAt,
       synthMs,
     };
-    return downloadSeconds >= 0.2 && total >= 8000
-      ? { ...base, downloadBytesPerSecond: total / downloadSeconds }
-      : base;
+    if (downloadSeconds >= 0.2 && total >= 8000) {
+      const bps = total / downloadSeconds;
+      noteMeasuredDownload(bps);
+      return { ...base, downloadBytesPerSecond: bps };
+    }
+    return base;
   } catch {
     voiceDiagLog(`chunk download broke after ${Date.now() - fetchStartedAt}ms`);
     return null;
@@ -1047,7 +1092,7 @@ export interface ServerSpeakDeps {
  *   reply — no waiting through stutter. (The 35KB/s figure from
  *   the WAV era would misfire now: it was sized for 32KB/s WAV.)
  * - DEPTH-2 PIPELINE: while chunk i plays, chunks i+1 and i+2 are
- *   already fetching (max 3 concurrent, so quota/rate limits and a
+ *   already fetching (max 2 concurrent, so quota/rate limits and a
  *   weak uplink are not hammered).
  * Returns true when handled (audio played, tail read by the
  * browser voice, or superseded — the superseder owns onEnd then);
@@ -1060,13 +1105,29 @@ export async function runServerSpeakQueue(
 ): Promise<boolean> {
   if (chunks.length === 0) return false;
   voiceDiagLog(`server queue: ${chunks.length} chunk(s), chars=${chunks.map((c) => c.length).join("/")}`);
+  // ROUND-4: the link was already measured too slow for server
+  // voice on a recent reply (<8KB/s, under 2× the MP3 rate) —
+  // do not spend 10+ seconds downloading one chunk to discover
+  // it again. Browser voice speaks the whole reply now. The
+  // measurement expires after 60s, so a recovered link re-probes.
+  const knownBps = lastMeasuredDownloadBytesPerSecond();
+  if (knownBps !== null && knownBps < 8_000 && speechSynthesisSupported()) {
+    voiceDiagLog(
+      `known download ${(knownBps / 1000).toFixed(1)}KB/s under 8KB/s — browser voice speaks whole reply (no server wait)`,
+    );
+    return false;
+  }
   const fetches: (Promise<ServerAudioFetch | "unavailable" | null> | null)[] =
     chunks.map(() => null);
   let nextToStart = 0;
   let inFlight = 0;
   let fetchLimit = -1;
   const pumpFetches = () => {
-    while (inFlight < 3 && nextToStart < chunks.length && nextToStart <= fetchLimit) {
+    // ROUND-4: max 2 concurrent chunk fetches (was 3). Each fetch
+    // is a Gemini TTS call on the same free-tier key chat + vision
+    // use; three at once invites 429 quota failures mid-reply, and
+    // on a 3KB/s link parallel downloads just split the same pipe.
+    while (inFlight < 2 && nextToStart < chunks.length && nextToStart <= fetchLimit) {
       const index = nextToStart;
       nextToStart += 1;
       inFlight += 1;
@@ -1163,6 +1224,22 @@ export async function runServerSpeakQueue(
       ensureFetches(i);
       await fetches[i];
       if (!deps.isCurrent()) return true;
+    }
+    // ROUND-4 one-voice rule: if any pre-buffered chunk already
+    // failed (quota 429 mid-reply is the usual cause), do NOT start
+    // in Sulafat and switch to the browser voice mid-sentence —
+    // that switch IS the ruk-ruk SANNI hears. Nothing has played
+    // yet, so the whole reply goes to the browser voice in one
+    // consistent voice. Call replies pre-buffer fully, so this
+    // covers the whole reply there.
+    for (let i = 1; i < preBufferTarget; i++) {
+      const buffered = await fetches[i];
+      if (!buffered || buffered === "unavailable") {
+        voiceDiagLog(
+          `pre-buffer chunk ${i + 1} failed before playback — whole reply in ONE browser voice (no mid-sentence switch)`,
+        );
+        return false;
+      }
     }
   }
 

@@ -105,6 +105,21 @@ export function voiceDiagLog(text: string): void {
   for (const listener of logListeners) listener();
 }
 
+/**
+ * ROUND-4: did the last reply record anything that sounds like
+ * ruk-ruk — a gap, a buffer wait, a failed chunk, a voice switch,
+ * a barge-in trip, stream starvation, a remote browser voice?
+ * The panel uses this to auto-highlight itself with a big Copy
+ * button after the call, so SANNI does not have to hunt for it.
+ * Pure function — unit-tested.
+ */
+const PROBLEM_PATTERN =
+  /GAP|BUFFER WAIT|FAILED|fallback|voice switch|BARGE-IN|STARVATION|BLOCKED|unavailable|REMOTE|vision skipped|vision timeout/i;
+
+export function voiceDiagHasProblem(lines: VoiceDiagLine[]): boolean {
+  return lines.some((line) => PROBLEM_PATTERN.test(line.text));
+}
+
 /** Plain-text log for the Copy button — what SANNI pastes back. */
 export function voiceDiagText(): string {
   return lines
