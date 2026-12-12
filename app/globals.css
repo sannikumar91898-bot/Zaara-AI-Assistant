@@ -390,6 +390,104 @@ html[data-mood-bg="on"] body {
   animation: scene-ember calc(3s * var(--scene-speed, 1)) ease-in-out infinite;
 }
 
+/* World scenes (lib/world-scenes.ts, SANNI 2026-12-12: all the
+   world's colours, every beloved scene — sunset, stars, roses,
+   rain, mountains, sea). CSS/SVG only, transform/opacity only, so
+   a slow phone never pays layout or paint for the beauty. Scene
+   changes melt over ~2.4s; reduced-motion users get instant
+   changes and no scene animation at all (see the media query). */
+@keyframes world-layer-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes world-layer-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.world-layer-in {
+  animation: world-layer-in 2.4s ease both;
+}
+.world-layer-out {
+  animation: world-layer-out 2.4s ease both;
+}
+/* Sun/moon halo breathing — SVG shapes scale around their centre. */
+@keyframes world-pulse {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.07);
+  }
+}
+.world-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: world-pulse calc(7s * var(--scene-speed, 1)) ease-in-out infinite;
+}
+/* Rose petals drifting down and sideways, never falling fast. */
+@keyframes world-petal {
+  0% {
+    opacity: 0;
+    transform: translate(0, -14px) rotate(0deg);
+  }
+  18% {
+    opacity: 0.8;
+  }
+  82% {
+    opacity: 0.7;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-46px, 120px) rotate(140deg);
+  }
+}
+.world-petal {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: world-petal calc(11s * var(--scene-speed, 1)) ease-in-out infinite;
+}
+/* Gentle rain — short fall, soft fade, no storm. */
+@keyframes world-rain {
+  0% {
+    opacity: 0;
+    transform: translate(6px, -26px);
+  }
+  30% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-14px, 64px);
+  }
+}
+.world-rain {
+  animation: world-rain calc(2.6s * var(--scene-speed, 1)) linear infinite;
+}
+/* Sea waves sliding sideways — wide paths, pure transform. */
+@keyframes world-wave {
+  0%,
+  100% {
+    transform: translateX(-42px);
+  }
+  50% {
+    transform: translateX(42px);
+  }
+}
+.world-wave {
+  animation: world-wave calc(16s * var(--scene-speed, 1)) ease-in-out infinite alternate;
+}
+
 /* Respect users who prefer less motion. */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -415,6 +513,12 @@ html[data-mood-bg="on"] body {
   .scene-sway,
   .scene-twinkle,
   .scene-ember,
+  .world-layer-in,
+  .world-layer-out,
+  .world-pulse,
+  .world-petal,
+  .world-rain,
+  .world-wave,
   .animate-logo-glow,
   .animate-pulse-ring,
   .animate-mic-wave,

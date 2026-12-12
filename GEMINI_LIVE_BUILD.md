@@ -242,3 +242,80 @@ call after push + deploy.
 
 ---
 Pushed to GitHub: commit `9896c63b27c3f6f8104d4d139a7fece830337efc` (2026-12-12, SANNI approved). This stamp section is local-only and rides on the next push.
+
+---
+
+## Vision fix — "camera se dekh nahi pa raha hun" (2026-12-12, local, NOT pushed)
+
+SANNI tested on his phone (camera green dot ON, data ~85–90 KB/s,
+golden glow working) and Zaara said she cannot see him. She was
+truthful — frames were not reaching her turn. Three breaks found
+in code, all fixed:
+
+1. **`turnCoverage` default discarded the frames (root cause).**
+   On Google AI the Live default is
+   `TURN_INCLUDES_ONLY_ACTIVITY`: realtime input outside a
+   speech-activity window is not included in the turn. Our frames
+   ride a ~3s cadence and skipped while she speaks, so they
+   almost never landed inside his short question's activity
+   window. Setup now sends
+   `turnCoverage: "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO"`
+   (`lib/gemini-live-core.ts`) — every frame stays in context for
+   the next turn; audio still needs real activity. Wire shape
+   itself was correct (`realtimeInput.video {data, mimeType:
+   "image/jpeg"}`, base64 without data: prefix — verified against
+   Google's Live wire reference).
+2. **Camera ON before Live connected = engine never told.**
+   `toggleCamera` only called `notifyCamera(true)` when
+   `liveActiveRef` was already true; tapping camera during
+   "Connecting live call…" left the engine's `cameraOn=false`,
+   so `sendVideoFrame` silently refused every frame all call —
+   while the badge claimed "● Zaara can see you". Fixes: engine
+   exposes `cameraKnownOn`; the frame loop syncs it against the
+   real stream every tick; `startCall` notifies on connect if
+   the camera is already on; badge now shows amber "Camera on —
+   connecting vision…" until the first frame actually sends,
+   then emerald "● Zaara can see you".
+3. **Browser downlink estimate could skip frames forever.**
+   The loop fell back to `navigator.connection.downlink`, a
+   coarse estimate that can sit at 0.05 Mbps on a link actually
+   moving 85–90 KB/s — under the 12 KB/s skip line, so the plan
+   skipped every frame. Only a real measured TTS download counts
+   now; unknown = send the small frame, socket-backlog guard
+   still protects audio.
+
+Plus: audio-busy no longer starves vision forever (one frame may
+queue after 10s without a frame; backlog guard unchanged — audio
+still wins on a truly weak link); hidden 1px video now gets an
+explicit `play()` (Android Chrome does not reliably autoplay it
+when `srcObject` is assigned after mount); capture/send failure
+diagnostics are throttled and detailed (video size/paused/ready,
+connected/cameraKnown) so Copy log proves the reason next time.
+
+Rules unchanged: frames ephemeral RAM-only, never saved; no
+self-view; green dot only; camera OFF stops at once; kids mode
+never; audio priority on slow links (measured <12 KB/s still
+skips, <50 KB/s small frame every 5s).
+
+Files changed: `lib/gemini-live-core.ts`, `lib/gemini-live.ts`,
+`lib/vision-frame.ts`, `components/ChatBox.tsx`,
+`GEMINI_LIVE_BUILD.md`. (Parallel avatar-layout fix in ChatBox
+left untouched.)
+
+Verified: tsc 0 errors, build PASS (fix strings present in built
+chunks), UI-English PASS, unit 13/13 (plan at 85/90 KB/s sends,
+5 KB/s skips, kids/camera-off never, first frame flows while she
+speaks, 10s starvation allowance, backlog guard, turnCoverage,
+exact wire shape), 10x smoke 60/60. Real Live session still
+untestable here — needs SANNI's key (Vercel env) + his phone.
+
+### SANNI's test steps (after push + ~2 min deploy)
+
+1. Hard-refresh Zaara chat; Settings → Voice → Voice diagnostics ON.
+2. Start a Live call, tap Camera ON. Badge: amber "connecting
+   vision…" for a few seconds, then emerald "● Zaara can see you".
+3. Ask: "Main kya kar raha hun, mera mood kaisa hai?" — she
+   should answer from what she sees, naturally.
+4. Camera OFF, ask again — she must honestly say she cannot see.
+5. If she still cannot see: Copy log and paste it — lines
+   `live vision frame sent/skipped (...)` name the exact reason.

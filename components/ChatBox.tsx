@@ -8,7 +8,8 @@ import type { CSSProperties } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import VideoAvatar from "@/components/VideoAvatar";
 import AvatarStage from "@/components/AvatarStage";
-import MoodScene from "@/components/MoodScene";
+import MoodScene, { useWorldScenesEnabled } from "@/components/MoodScene";
+import { sceneMoodFromGlow } from "@/lib/world-scenes";
 import { sceneMood, type SceneMood } from "@/lib/mood";
 import { feedMoodSentiment, resetMoodGlow } from "@/lib/mood-glow";
 import { MoodHalo, moodGlowVars, useMoodGlow, useMoodGlowEnabled } from "@/components/MoodGlow";
@@ -585,6 +586,12 @@ export default function ChatBox() {
   const [liveActive, setLiveActive] = useState(false);
   const [liveFallbackNote, setLiveFallbackNote] = useState(false);
   const [cameraNote, setCameraNote] = useState<string | null>(null);
+  // VISION FIX 2026-12-12: true only after a frame has actually
+  // been sent into the Live session — the "Zaara can see you"
+  // badge must never claim sight before frames flow (SANNI's
+  // screenshots showed the badge while she said she could not
+  // see him).
+  const [liveVisionFlowing, setLiveVisionFlowing] = useState(false);
   // MOOD GLOW 2026-12-12 (SANNI: "gussa karta hun wo pura laal ho
   // jaati", "har mood ke liye ready rahe wo"): her halo colour
   // follows the feeling in the words — his and hers. Live/classic
@@ -594,6 +601,7 @@ export default function ChatBox() {
   // nothing; the mood melts back to calm on its own.
   const moodGlow = useMoodGlow();
   const moodGlowOn = useMoodGlowEnabled();
+  const worldScenesOn = useWorldScenesEnabled();
   useEffect(() => {
     if (callCaption) feedMoodSentiment(callCaption, liveActive ? "live-caption" : "call-caption");
   }, [callCaption, liveActive]);
@@ -2212,6 +2220,7 @@ export default function ChatBox() {
       lastVisionRef.current = null;
       setCameraStream(null);
       setCameraOn(false);
+      setLiveVisionFlowing(false);
       setCameraDenied(false);
       // P0 FIX 2026-12-11 (QA audit): "Back to typing" must leave NO
       // residual call chrome. The overlay unmounts with inCall, but
@@ -2566,6 +2575,7 @@ export default function ChatBox() {
       liveVisionLastSentRef.current = 0;
       setCameraStream(null);
       setCameraOn(false);
+      setLiveVisionFlowing(false);
       setCameraDenied(false);
       // Tell her at once she can no longer see — never pretend.
       if (liveActiveRef.current) liveCallRef.current?.notifyCamera(false);
@@ -2592,17 +2602,23 @@ export default function ChatBox() {
     const tick = () => {
       const live = liveCallRef.current;
       if (!live || !callActiveRef.current || !cameraStreamRef.current) return;
-      // Bandwidth: last measured TTS download if any, else the
-      // browser's connection estimate (downlink is Mbps).
-      let bps = lastMeasuredDownloadBytesPerSecond();
-      if (bps === null) {
-        const downlink = (
-          navigator as Navigator & { connection?: { downlink?: number } }
-        ).connection?.downlink;
-        if (typeof downlink === "number" && downlink > 0) {
-          bps = (downlink * 1_000_000) / 8;
-        }
+      // VISION FIX 2026-12-12: sync the engine's camera state with
+      // reality. Camera tapped ON while Live was still connecting
+      // never reached notifyCamera (liveActive was false then), so
+      // the engine refused every frame all call. One sync here
+      // heals that ordering for good.
+      if (!live.cameraKnownOn) {
+        liveVisionLastSentRef.current = 0;
+        live.notifyCamera(true);
       }
+      // Bandwidth: only a real measured TTS download counts.
+      // VISION FIX 2026-12-12: navigator.connection.downlink is a
+      // coarse estimate that can sit at 0.05 Mbps on a link
+      // actually moving 85–90 KB/s (SANNI's screenshots) — using
+      // it made the plan skip every frame forever. Unknown =
+      // send the small frame; the socket-backlog guard still
+      // protects audio on a truly weak link.
+      const bps = lastMeasuredDownloadBytesPerSecond();
       const plan = liveVisionFramePlan({
         cameraOn: true,
         kidsMode: false,
@@ -2625,17 +2641,33 @@ export default function ChatBox() {
       }
       const frame = captureVisionFrame(plan.steps);
       if (!frame) {
-        voiceDiagLog("live vision frame skipped (capture-failed)");
+        // Throttled + detailed: Copy log must prove WHY capture
+        // fails (paused hidden video vs no track vs no size).
+        const last = liveVisionSkipLogRef.current;
+        if (last.reason !== "capture-failed" || Date.now() - last.at > 10_000) {
+          liveVisionSkipLogRef.current = { reason: "capture-failed", at: Date.now() };
+          const v = cameraVideoRef.current;
+          voiceDiagLog(
+            `live vision frame skipped (capture-failed video=${v ? `${v.videoWidth}x${v.videoHeight} paused=${v.paused} ready=${v.readyState}` : "none"})`,
+          );
+        }
         return;
       }
       const base64 = frame.slice(frame.indexOf(",") + 1);
       if (live.sendVideoFrame(base64)) {
         liveVisionLastSentRef.current = Date.now();
+        setLiveVisionFlowing(true);
         voiceDiagLog(
           `live vision frame sent ${Math.round(visionFrameByteSize(frame) / 1024)}KB plan=${plan.reason} every=${plan.intervalMs / 1000}s`,
         );
       } else {
-        voiceDiagLog("live vision frame skipped (session-not-ready)");
+        const last = liveVisionSkipLogRef.current;
+        if (last.reason !== "session-not-ready" || Date.now() - last.at > 10_000) {
+          liveVisionSkipLogRef.current = { reason: "session-not-ready", at: Date.now() };
+          voiceDiagLog(
+            `live vision frame skipped (session-not-ready connected=${live.isConnected} cameraKnown=${live.cameraKnownOn})`,
+          );
+        }
       }
     };
     tick();
@@ -2724,6 +2756,13 @@ export default function ChatBox() {
         liveCallRef.current = live;
         liveActiveRef.current = true;
         setLiveActive(true);
+        // VISION FIX 2026-12-12: camera may already be on (tapped
+        // while connecting) — tell the engine now, or it refuses
+        // every frame for the whole call.
+        if (cameraStreamRef.current) {
+          liveVisionLastSentRef.current = 0;
+          live.notifyCamera(true);
+        }
         setCallListening(true);
         return;
       } catch {
@@ -2833,9 +2872,19 @@ export default function ChatBox() {
 
 
   // Attach the camera stream to its preview video when it arrives.
+  // VISION FIX 2026-12-12: call play() explicitly — a 1px
+  // opacity-0 muted video does not reliably autoplay on Android
+  // Chrome when srcObject is assigned after mount, and a paused
+  // video yields no live frames for captureVisionFrame.
   useEffect(() => {
     const el = cameraVideoRef.current;
-    if (el) el.srcObject = cameraStream;
+    if (!el) return;
+    el.srcObject = cameraStream;
+    if (cameraStream) {
+      void el.play().catch(() => {
+        voiceDiagLog("live vision hidden video play() rejected");
+      });
+    }
   }, [cameraStream]);
 
   /** Mic toggle: muting stops listening for real; unmuting resumes it.
@@ -3014,6 +3063,23 @@ export default function ChatBox() {
   // The scene mood — her tone, or "angry" while her latest reply is
   // upset. Drives the background scene AND the avatar glow hue.
   const scene = sceneMood(session.messages, profile.tone ?? "warm");
+  // World scenes (SANNI 2026-12-12: all the world's colours, every
+  // beloved scene — sunset, stars, roses, rain, mountains, sea).
+  // She chooses by conversation cue > her mood > time of day; the
+  // user presses nothing. Settings "World scenes" OFF or "Mood
+  // background" OFF restores the abstract mood scenes exactly.
+  const worldEnabled = worldScenesOn && profile.moodBackground !== false;
+  const worldMood = sceneMoodFromGlow(moodGlow, avatarState, scene === "angry", kidsMode);
+  const worldCueText = inCall ? callCaption || callInterim : lastChatMessage?.text;
+  const worldCueAt = inCall ? Date.now() : lastChatMessage?.createdAt;
+  const worldSceneProps = {
+    worldEnabled,
+    moodGlow: worldMood,
+    tone: profile.tone ?? "warm",
+    kids: kidsMode,
+    cueText: worldCueText,
+    cueAt: worldCueAt,
+  };
   // Ambient background colours — driven by Zaara's mood, never by the user.
   const ambientTone = AMBIENT_TONES[scene];
   const ambientVars = {
@@ -3040,7 +3106,7 @@ export default function ChatBox() {
     <div className={`-mx-4 -my-8 flex min-h-[100dvh] w-[calc(100%+2rem)] flex-col bg-black text-[#ececec]${profile?.largeText ? " zaara-large-text" : ""}`}>
       {/* Mood scene — fills the whole screen behind the chat, including
           the empty sides on wide screens. CSS only, fully automatic. */}
-      <MoodScene mood={scene} state={avatarState} fixed />
+      <MoodScene mood={scene} state={avatarState} fixed {...worldSceneProps} />
       {/* Top bar, ChatGPT app style: hamburger + New Chat on the left,
           the ⋮ menu on the right. No name or avatar here — the empty state
           below carries Zaara's face and greeting. */}
@@ -3254,8 +3320,12 @@ export default function ChatBox() {
               playful, stormy angry), crossfading over ~2s. No user
               control exists. The avatar glow below still uses the
               --ambient-* hue vars, keyed to the same mood. */}
-          <MoodScene mood={scene} state={avatarState} />
-          <div className="flex items-center justify-between px-4 py-3">
+          <MoodScene mood={scene} state={avatarState} {...worldSceneProps} />
+          {/* relative z-10 on every content row: MoodScene is an
+              absolutely-positioned layer and would otherwise paint
+              OVER static text/buttons (name, status, captions and
+              control labels were hidden behind the scene veil). */}
+          <div className="relative z-10 flex shrink-0 items-center justify-between px-4 py-2">
             <button
               type="button"
               onClick={() => endCall()}
@@ -3274,8 +3344,23 @@ export default function ChatBox() {
               <span aria-hidden>{avatarFullscreen ? "⤡" : "⤢"}</span>
             </button>
           </div>
-          <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-4 py-2 text-center">
-            <p className="text-sm text-[#b4b4b4]" aria-live="polite">
+          {/* CALL LAYOUT FIX (SANNI 2026-12-12: "Thinking karte wakt
+              uper Chal jaata hai"): this column used to be
+              justify-center + overflow-y-auto with variable-height
+              children (interim text, notes, caption up to max-h-44,
+              speaking bars). On phone heights the content was taller
+              than the column, so centring pushed the avatar UP and
+              its top was clipped by the screen edge — worst while
+              thinking, when the previous caption/notes were still
+              mounted. Now the avatar zone is anchored at a fixed
+              offset from the top (justify-start, fixed-height rows,
+              avatar sized with a dvh budget) and ALL variable text
+              lives in the shrinkable zone below it, so her position
+              is identical in listening / thinking / speaking and
+              she can never be cropped. */}
+          <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center overflow-hidden px-4 text-center">
+            <div aria-hidden className="h-[2dvh] shrink-0" />
+            <p className="flex h-5 shrink-0 items-center text-sm leading-none text-[#b4b4b4]" aria-live="polite">
               {zaaraText(ce("chat.talkingWith"))}
             </p>
             {/* Hero avatar — Zaara fills most of the call screen, like
@@ -3288,7 +3373,14 @@ export default function ChatBox() {
                 never black. A soft ambient glow breathes behind her —
                 hue from her tone, motion from her state — fully
                 automatic, no user control. */}
-            <div className="relative mt-4 aspect-square w-[min(72vw,44dvh,400px)] shrink-0">
+            {/* Avatar size budget: never taller than the viewport
+                minus ~400px of fixed chrome/text, so the whole
+                circle always fits on short phone screens (browser
+                chrome included via dvh). Unchanged on tall screens. */}
+            <div
+              className="relative mt-2 aspect-square shrink-0"
+              style={{ width: "max(160px, min(72vw, 44dvh, 400px, calc(100dvh - 400px)))" }}
+            >
               <div aria-hidden className="pointer-events-none absolute -inset-[15%]">
                 {moodGlowOn ? (
                   /* Multi-colour animated halo — her 4-colour mood
@@ -3308,54 +3400,67 @@ export default function ChatBox() {
               </div>
               <VideoAvatar state={avatarState} motionEnabled={profile.avatarMotion} fluid kids={kidsMode} />
             </div>
-            <p className="mt-4 text-2xl font-semibold text-[#ececec]">{assistantName}</p>
-            <p className="mt-1 text-sm text-[#b4b4b4]" aria-live="polite">
+            {/* Fixed-height identity rows — text changes, box never does. */}
+            <p className="mt-2 flex h-8 shrink-0 items-center text-2xl font-semibold leading-none text-[#ececec]">{assistantName}</p>
+            <p className="mt-1 flex h-5 shrink-0 items-center text-sm leading-none text-[#b4b4b4]" aria-live="polite">
               {micMuted ? ce("chat.muted") : callStatus}
             </p>
-            {/* Live interim text (fix #4): what the mic hears RIGHT NOW,
-                while she listens — so the user can SEE she hears them,
-                instead of wondering. The user's own words; the "…"
-                shows it is still in progress. Clears when the turn
-                is sent. */}
-            {callListening && callInterim && (
-              <p className="mt-2 max-w-md text-center text-base leading-relaxed text-white/85" aria-live="polite">
-                “{callInterim}…”
-              </p>
-            )}
-            <p className="mt-1 text-xs tabular-nums text-[#8a8a8a]" aria-label={ce("chat.callDuration")}>
+            <p className="mt-1 flex h-4 shrink-0 items-center text-xs leading-none tabular-nums text-[#8a8a8a]" aria-label={ce("chat.callDuration")}>
               {callDuration}
               {liveActive && <span className="ml-2 text-emerald-300">● Live call</span>}
             </p>
-            {liveFallbackNote && (
-              <p className="mt-2 max-w-md text-center text-xs text-amber-300" aria-live="polite">
-                Live call unavailable right now — using standard voice.
-              </p>
-            )}
-            {cameraNote && (
-              <p className="mt-2 max-w-md text-center text-xs text-amber-300" aria-live="polite">
-                {cameraNote}
-              </p>
-            )}
-            {liveActive && cameraOn && (
-              <p className="mt-2 max-w-md text-center text-xs text-emerald-300" aria-live="polite">
-                ● Zaara can see you
-              </p>
-            )}
-            {/* Live subtitle — what Zaara just said, styled like real
-                movie subtitles: plain white text with a soft shadow, no
-                heavy black box, so it reads as her voice, not a chat bubble. */}
-            {callCaption && (
-              <div className="mt-4 w-full max-w-md" aria-live="polite">
-                <p className="chat-scroll max-h-44 overflow-y-auto text-center text-base leading-relaxed text-white [text-shadow:0_1px_10px_rgba(0,0,0,0.95),0_0_3px_rgba(0,0,0,0.9)]">
-                  {callCaption}
+            {/* Variable zone — notes, interim text, caption and the
+                speaking bars all live HERE, below the avatar. This
+                zone is the only part that grows/shrinks (flex-1
+                min-h-0, caption scrolls inside it), so nothing in
+                any call state can move or crop the avatar above. */}
+            <div className="flex min-h-0 w-full max-w-md flex-1 flex-col items-center">
+              {liveFallbackNote && (
+                <p className="mt-2 shrink-0 text-center text-xs text-amber-300" aria-live="polite">
+                  Live call unavailable right now — using standard voice.
                 </p>
+              )}
+              {cameraNote && (
+                <p className="mt-2 shrink-0 text-center text-xs text-amber-300" aria-live="polite">
+                  {cameraNote}
+                </p>
+              )}
+              {liveActive && cameraOn && (
+                <p
+                  className={`mt-2 shrink-0 text-center text-xs ${liveVisionFlowing ? "text-emerald-300" : "text-amber-300"}`}
+                  aria-live="polite"
+                >
+                  {liveVisionFlowing
+                    ? "● Zaara can see you"
+                    : "Camera on — connecting vision…"}
+                </p>
+              )}
+              {/* Live subtitle + interim text — what Zaara just said /
+                  what the mic hears right now, styled like real movie
+                  subtitles. Scrolls inside the reserved zone; its
+                  length can never push the avatar. */}
+              <div className="chat-scroll mt-2 min-h-0 w-full flex-1 overflow-y-auto" aria-live="polite">
+                {callListening && callInterim && (
+                  <p className="text-center text-base leading-relaxed text-white/85">
+                    “{callInterim}…”
+                  </p>
+                )}
+                {callCaption && (
+                  <p className="text-center text-base leading-relaxed text-white [text-shadow:0_1px_10px_rgba(0,0,0,0.95),0_0_3px_rgba(0,0,0,0.9)]">
+                    {callCaption}
+                  </p>
+                )}
                 {callVoiceNote && (
                   <p className="mt-2 text-center text-xs text-amber-300">
                     Sulafat voice is temporarily unavailable — speaking in browser voice.
                   </p>
                 )}
+              </div>
+              {/* Speaking bars — space reserved in every state so
+                  appearing/disappearing cannot shift anything. */}
+              <div className="flex h-6 shrink-0 items-center justify-center gap-1.5" aria-hidden>
                 {speaking && (
-                  <div className="mt-2 flex items-center justify-center gap-1.5" aria-hidden>
+                  <>
                     {[0, 1, 2, 3].map((i) => (
                       <span
                         key={i}
@@ -3364,14 +3469,14 @@ export default function ChatBox() {
                       />
                     ))}
                     <span className="ml-1 text-xs text-[#b4b4b4]">{ce("chat.speaking")}</span>
-                  </div>
+                  </>
                 )}
               </div>
-            )}
+            </div>
           </div>
           {/* Voice diagnostics (round-3): live log, only when the
               Settings toggle is ON — screenshot after one call. */}
-          <div className="px-4 pb-2">
+          <div className="relative z-10 max-h-[18dvh] shrink-0 overflow-y-auto px-4 pb-2">
             <VoiceDiagnosticsPanel />
           </div>
           {/* Hidden camera feed — SANNI's rule (2026-12-11): the user
@@ -3395,7 +3500,7 @@ export default function ChatBox() {
               a solid white circle, an off/muted one is dark glass with a
               red slash, End call is red. Same handlers, labels and aria
               as before; only the look changed. */}
-          <div className="flex items-start justify-center gap-4 sm:gap-5">
+          <div className="relative z-10 flex shrink-0 items-start justify-center gap-4 sm:gap-5">
             <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
@@ -3500,11 +3605,11 @@ export default function ChatBox() {
             </div>
           </div>
           {cameraDenied && (
-            <p className="mt-3 text-center text-xs text-red-300" role="alert">
+            <p className="relative z-10 mt-3 shrink-0 text-center text-xs text-red-300" role="alert">
               {ce("chat.cameraDenied")}
             </p>
           )}
-          <div className="flex justify-center pb-8 pt-5">
+          <div className="relative z-10 flex shrink-0 justify-center pb-5 pt-3">
             <button
               type="button"
               onClick={() => endCall()}

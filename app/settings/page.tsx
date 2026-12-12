@@ -13,6 +13,7 @@ import { zaaraVoiceName } from "@/lib/voice";
 import { setVoiceDiagnosticsEnabled, voiceDiagnosticsEnabled } from "@/lib/voice-diagnostics";
 import { liveCallEnabled, setLiveCallEnabled } from "@/lib/gemini-live-core";
 import { moodGlowEnabled, setMoodGlowEnabled } from "@/lib/mood-glow";
+import { setWorldScenesEnabled, worldScenesEnabled } from "@/lib/world-scenes";
 import { AUDIENCE_MODE_INFO, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
@@ -35,7 +36,7 @@ function Switch({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-8 w-[52px] shrink-0 rounded-full transition ${
+      className={`relative h-8 w-[52px] shrink-0 rounded-full transition after:absolute after:-inset-y-2 after:inset-x-0 after:content-[''] ${
         checked ? "bg-[#8b63c2] shadow-[0_2px_10px_rgba(139,99,194,0.5)]" : "bg-white/20"
       }`}
     >
@@ -180,6 +181,10 @@ export default function SettingsPage() {
   // Mood glow (her halo colour follows the feeling in the words):
   // ON by default; OFF restores the static teal orb.
   const [moodGlow, setMoodGlow] = useState(true);
+  // World scenes (sunset, stars, roses, rain, mountains, sea drift
+  // behind Zaara; she chooses, the user presses nothing): ON by
+  // default; OFF restores the previous abstract mood scenes.
+  const [worldScenes, setWorldScenes] = useState(true);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [noResults, setNoResults] = useState(false);
@@ -190,6 +195,7 @@ export default function SettingsPage() {
     setVoiceDiag(voiceDiagnosticsEnabled());
     setLiveCall(liveCallEnabled());
     setMoodGlow(moodGlowEnabled());
+    setWorldScenes(worldScenesEnabled());
     setProfile(loadProfile());
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
@@ -756,6 +762,27 @@ export default function SettingsPage() {
                   setMoodGlowEnabled(v);
                 }}
                 label="Mood glow"
+              />
+            </Row>
+          </div>
+          {/* World scenes — a beloved world behind Zaara: golden
+              sunset, starry sky, rose garden, gentle rain,
+              mountains and sea. She chooses the scene herself from
+              the conversation, her mood and the time of day — you
+              press nothing. Default ON. */}
+          <div data-search="appearance world scenes sunset stars roses rain mountains sea background" className="rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <Row
+              icon="🌅"
+              title="World scenes"
+              subtitle="Sunset, stars, roses, rain, mountains and sea drift behind Zaara. She chooses the scene herself — you press nothing."
+            >
+              <Switch
+                checked={worldScenes}
+                onChange={(v) => {
+                  setWorldScenes(v);
+                  setWorldScenesEnabled(v);
+                }}
+                label="World scenes"
               />
             </Row>
           </div>

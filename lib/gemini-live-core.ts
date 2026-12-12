@@ -91,6 +91,17 @@ export function buildLiveSetup(opts: LiveSetupOptions): Record<string, unknown> 
       inputAudioTranscription: {},
       outputAudioTranscription: {},
       realtimeInputConfig: {
+        // VISION FIX 2026-12-12 (SANNI: "wo bol rahe hai camera se
+        // dekh nahi pa raha hun"): on Google AI the default
+        // turnCoverage is TURN_INCLUDES_ONLY_ACTIVITY — realtime
+        // input outside a speech-activity window is NOT included
+        // in the turn. Our camera frames ride a ~3s cadence and
+        // skip while she speaks, so they almost never landed
+        // inside his short question's activity window: the server
+        // discarded them and she truthfully said she could not
+        // see him. ALL_VIDEO keeps every frame in context for the
+        // next turn while audio still needs real activity.
+        turnCoverage: "TURN_INCLUDES_AUDIO_ACTIVITY_AND_ALL_VIDEO",
         automaticActivityDetection: {
           disabled: false,
           startOfSpeechSensitivity: "START_SENSITIVITY_HIGH",

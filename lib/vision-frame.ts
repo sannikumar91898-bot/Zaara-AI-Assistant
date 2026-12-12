@@ -164,7 +164,19 @@ export function liveVisionFramePlan(opts: {
   if (opts.kidsMode) return no("kids-mode");
   if (!opts.cameraOn) return no("camera-off");
   if (!opts.connected) return no("not-connected");
-  if (opts.audioBusy) return no("audio-busy");
+  // VISION FIX 2026-12-12: audio-busy must not starve vision
+  // forever. She can speak for long stretches; if no frame has
+  // gone in 10s, one small frame may queue behind her voice
+  // (the socket-backlog guard below still protects audio on a
+  // truly weak link). Otherwise, when he finally asks "dekh pa
+  // rahi ho?", she has no picture at all and truthfully says no.
+  if (
+    opts.audioBusy &&
+    opts.lastSentAtMs > 0 &&
+    opts.nowMs - opts.lastSentAtMs < 10_000
+  ) {
+    return no("audio-busy");
+  }
   if (opts.socketBufferedBytes > LIVE_VISION_MAX_BUFFERED_BYTES) {
     return no("socket-backlog");
   }

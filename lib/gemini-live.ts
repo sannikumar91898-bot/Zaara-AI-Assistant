@@ -174,6 +174,19 @@ export class GeminiLiveCall {
   }
 
   /**
+   * Camera state as this engine knows it. VISION FIX 2026-12-12:
+   * if the user tapped Camera ON while the Live session was still
+   * connecting, notifyCamera(true) was never sent (liveActive was
+   * still false in the UI), this stayed false, and sendVideoFrame
+   * silently refused every frame for the whole call while the UI
+   * badge claimed "Zaara can see you". The frame loop now syncs
+   * this against the real camera stream every tick.
+   */
+  get cameraKnownOn(): boolean {
+    return this.cameraOn;
+  }
+
+  /**
    * Send one ephemeral camera frame into the session. The caller
    * (ChatBox) owns capture + the bandwidth plan; this only puts
    * the frame on the wire and drops it. Returns false when the

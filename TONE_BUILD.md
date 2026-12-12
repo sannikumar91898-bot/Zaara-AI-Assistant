@@ -123,3 +123,6 @@ glow (commit `3f116e53`). **Not pushed** — SANNI approves the push.
    ... ke saath; har line me ! nahi hona chahiye.
 4. Settings me Speaking speed slider ghumao — raftar ab bhi tumhare
    haath me hai, bas default pehle se naram hai.
+
+## Pushed
+- Commit `adb1557bef5b68398e6577af2a56ad0461f8de31` on main (2026-12-12 ~13:31 IST), approved by SANNI via options widget. This stamp section is local-only and rides on the next push.
