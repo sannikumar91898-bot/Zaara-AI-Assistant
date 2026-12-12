@@ -18,6 +18,7 @@ import { RAKSHA_GUIDANCE_EN, RAKSHA_GUIDANCE_HI } from "./raksha";
 import { MEDICAL_GUIDANCE_EN, MEDICAL_GUIDANCE_HI } from "./medical";
 import { COPILOT_GUIDANCE_EN, COPILOT_GUIDANCE_HI } from "./domain-router";
 import { VISUAL_GUIDANCE_EN, VISUAL_GUIDANCE_HI } from "./visual-knowledge";
+import { ANCIENT_GUIDANCE_EN, ANCIENT_GUIDANCE_HI } from "./ancient-wisdom";
 
 /** Persona base language: Hindi persona for hi/mr, English for the rest. The reply language itself is decided per-turn by the orchestrator's language detection, so a Bengali/Tamil/Telugu/Gujarati/Punjabi user still gets replies in their own language. */
 export function personaLocale(locale: Locale): "hi" | "en" {
@@ -99,6 +100,7 @@ Rules:
 ${RAKSHA_GUIDANCE_EN}
 ${MEDICAL_GUIDANCE_EN}
 ${COPILOT_GUIDANCE_EN}
+${ANCIENT_GUIDANCE_EN}
 ${VISUAL_GUIDANCE_EN}
 - Short by default: for a simple question, give a short, clear answer — one or two short paragraphs at most.
 - When the user asks for detail, research, or an explanation ("in detail", "explain", "detail me"),
@@ -185,6 +187,7 @@ Niyam:
 ${RAKSHA_GUIDANCE_HI}
 ${MEDICAL_GUIDANCE_HI}
 ${COPILOT_GUIDANCE_HI}
+${ANCIENT_GUIDANCE_HI}
 ${VISUAL_GUIDANCE_HI}
 - Chhota jawab pehle: aasan sawal ka jawab chhota aur saaf do — zyada se zyada ek-do chhote paragraph.
 - Jab user detail, research ya samjhane ko kahe ("detail me", "vistaar se", "explain"), to vyavasthit jawab do:

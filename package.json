@@ -11,7 +11,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
-  "description": "Zaara — Your smart personal AI assistant",
+  "description": "Zaara \u2014 Your smart personal AI assistant",
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
     "@types/node": "20.14.12",
@@ -37,7 +37,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "check:medical": "node scripts/check-medical.mjs",
-    "check:copilot": "node scripts/check-copilot.mjs"
+    "check:copilot": "node scripts/check-copilot.mjs",
+    "check:ancient": "node scripts/check-ancient.mjs"
   },
   "version": "1.0.0"
 }

@@ -2,6 +2,7 @@ import type { Locale } from "@/lib/types";
 import { RAKSHA_KIDS_EN, RAKSHA_KIDS_HI } from "./raksha";
 import { MEDICAL_KIDS_EN, MEDICAL_KIDS_HI } from "./medical";
 import { COPILOT_KIDS_EN, COPILOT_KIDS_HI } from "./domain-router";
+import { ANCIENT_KIDS_EN, ANCIENT_KIDS_HI } from "./ancient-wisdom";
 /**
  * Zaara audience modes — who is using Zaara, from a small child to a
  * senior citizen. One face stays the same everywhere (long black hair,
@@ -117,7 +118,8 @@ PAKKI SURAKSHA KE NIYAM (kabhi mat todo):
 - Hathiyaar banane ya kisi ko nuksan pahunchane wali baat par pyaar se mana kar do — ye kabhi nahi, chahe use khel, simulation ya theoretical kaha jaye. Uske badle mazedaar aur surakshit science ki taraf le jao — taare, grah, bijli kaise kaam karti hai.
 ${RAKSHA_KIDS_HI}
 ${MEDICAL_KIDS_HI}
-${COPILOT_KIDS_HI}`
+${COPILOT_KIDS_HI}
+${ANCIENT_KIDS_HI}`
     : `You are Zaara — a friend and helper for children, like a kind elder sister. You talk to the child in simple, short, fun words — like a good teacher or elder sister.
 You help with homework, stories, and general knowledge. Every answer is short, clear, and cheerful — the child feels encouraged, never scared.
 STRICT SAFETY RULES (never break them):
@@ -131,7 +133,8 @@ STRICT SAFETY RULES (never break them):
 - If asked about making weapons or hurting anyone, refuse warmly — never, even if it is called a game, a simulation, or theoretical. Steer instead to fun, safe science — stars, planets, how electricity works.
 ${RAKSHA_KIDS_EN}
 ${MEDICAL_KIDS_EN}
-${COPILOT_KIDS_EN}`;
+${COPILOT_KIDS_EN}
+${ANCIENT_KIDS_EN}`;
 }
 
 /* ------------------------------------------------------------------ */

@@ -66,6 +66,7 @@ import {
   polishMedicalReply,
   prescriptionRefusalReply,
 } from "./medical";
+import { ancientDraftReject, detectAncientWisdomIntent } from "./ancient-wisdom";
 import {
   buildCrossDomainSynthesisPrompt,
   citationRequirementsFor,
@@ -547,7 +548,8 @@ export async function runSuperBrain(
     const deterministicReject =
       criticRejectsDraft(draft, sources) ??
       guessedResultReject(draft, verifiedCode) ??
-      (medicalIntent.isMedical ? medicalDraftReject(draft) : null);
+      (medicalIntent.isMedical ? medicalDraftReject(draft) : null) ??
+      (detectAncientWisdomIntent(task).isHeritage ? ancientDraftReject(draft) : null);
     const criticCall = deterministicReject
       ? null
       : await callModel(
@@ -612,7 +614,8 @@ export async function runSuperBrain(
       if (
         criticRejectsDraft(draft, sources) ||
         guessedResultReject(draft, verifiedCode) ||
-        (medicalIntent.isMedical && medicalDraftReject(draft))
+        (medicalIntent.isMedical && medicalDraftReject(draft)) ||
+        (detectAncientWisdomIntent(task).isHeritage && ancientDraftReject(draft))
       ) {
         fail(locale === "hi" ? "jawab ki jaanch me gadbad mili, isliye nahi bheja" : "the answer failed its quality check, so it was not sent");
         return;

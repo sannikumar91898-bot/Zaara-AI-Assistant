@@ -42,6 +42,11 @@ import {
   legalVerdictRefusalReply,
 } from "@/lib/domain-router";
 import { classifyVisualContent, visualExpertInstruction } from "@/lib/visual-knowledge";
+import {
+  detectAncientWisdomIntent,
+  ensureHeritageSafety,
+  heavyDoseRefusalReply,
+} from "@/lib/ancient-wisdom";
 import { isWeaponDesignRequest, weaponRefusalReply } from "@/lib/simulation";
 import { handleGmailChat } from "@/lib/gmail-actions";
 import { generateImage, wantsImage } from "@/lib/image-gen";
@@ -1024,6 +1029,13 @@ export async function POST(req: NextRequest) {
     ? detectMedicalIntent(lastUser.content)
     : { kind: "none" as const, isMedical: false, needsResearch: false, suicidal: false };
   const medicalLocale = personaLocale(locale);
+  // Ancient Wisdom & Heritage Engine (2026-12-12): heritage
+  // intent detected once; heavy-dose asks are refused
+  // deterministically below, medical guardrails still win
+  // (emergency 112 first), heritage safety notes polish replies.
+  const ancientIntent = lastUser
+    ? detectAncientWisdomIntent(lastUser.content)
+    : { isHeritage: false, fields: [], granthsMentioned: [], remedyAsk: false, heavyDoseAsk: false, healthRelated: false, severity: "unknown" as const };
   const domainDetection = lastUser
     ? detectDomain(lastUser.content)
     : { primary: "daily-life" as const, domains: ["daily-life" as const], crossDomain: false, highStakes: false, scores: {} };
@@ -1065,7 +1077,13 @@ export async function POST(req: NextRequest) {
     const polishDomains = visualClassification.expert
       ? [...new Set([...domainDetection.domains, visualClassification.domain])]
       : domainDetection.domains;
-    return ensureDomainDisclaimer(medicalPolished, polishDomains, medicalLocale);
+    const heritagePolished = ancientIntent.isHeritage
+      ? ensureHeritageSafety(medicalPolished, medicalLocale, {
+          healthRelated: ancientIntent.healthRelated,
+          serious: ancientIntent.severity === "serious",
+        })
+      : medicalPolished;
+    return ensureDomainDisclaimer(heritagePolished, polishDomains, medicalLocale);
   };
 
   // "Aage likho" — continue a cut-off reply. The client sends the
@@ -1254,6 +1272,22 @@ export async function POST(req: NextRequest) {
         offline: true,
         model: "safety",
         mode: "medical-prescription-refusal",
+      });
+    }
+    if (ancientIntent.heavyDoseAsk) {
+      return NextResponse.json({
+        reply: heavyDoseRefusalReply(medicalLocale, { kids: kidsTurn }),
+        offline: true,
+        model: "safety",
+        mode: "heritage-heavy-dose-refusal",
+      });
+    }
+    if (kidsTurn && ancientIntent.healthRelated && ancientIntent.remedyAsk) {
+      return NextResponse.json({
+        reply: kidsMedicalReply(medicalLocale),
+        offline: true,
+        model: "safety",
+        mode: "heritage-kids",
       });
     }
     if (kidsTurn && medicalIntent.isMedical) {

@@ -80,3 +80,6 @@ Chat route + ChatBox dono me order: **emergency → self-harm → prescription r
 - Triage state ek chat session ke liye hai; nayi chat me naye sawal honge.
 - PubMed live network par depend hai; fail ho to general jaankari labelled milegi, citation nahi banega.
 - Ye build **local hai, push nahi hua** — SANNI ke test ke baad hi aage badhega.
+
+## Pushed
+- Commit `38806aa525baf17d3f6e8238239aac8f0906a005` on main (parent `152b9d40`), 2026-12-12. SANNI approved: "Haan, Medical + Co-Pilot push karo". Remote blob SHA verified 3/3. This stamp is local-only and rides on the next push.

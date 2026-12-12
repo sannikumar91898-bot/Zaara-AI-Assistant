@@ -25,12 +25,19 @@
  * 5. Self-Learning Skill Vault: lib/learned-skills.ts, per-domain
  *    tagged, backward compatible with stored skills.
  *
- * No "@/..." imports; the only import is lib/medical.ts (itself
- * import-free), so detectors are unit-checked alone
- * (scripts/check-copilot.mjs).
+ * Ancient Wisdom & Heritage Engine (lib/ancient-wisdom.ts,
+ * import-free) joins as the "heritage" field: Ayurveda+Medical,
+ * Vrikshayurveda+Agriculture, Yog+Health cross-domain synthesis,
+ * granth references, evidence levels, Holistic Care Plan.
+ *
+ * No "@/..." imports; imports are lib/medical.ts and
+ * lib/ancient-wisdom.ts (both import-free), so detectors are
+ * unit-checked alone (scripts/check-copilot.mjs,
+ * scripts/check-ancient.mjs).
  */
 
 import { detectMedicalIntent } from "./medical";
+import { detectAncientWisdomIntent } from "./ancient-wisdom";
 
 export type DomainId =
   | "medical"
@@ -40,6 +47,7 @@ export type DomainId =
   | "science"
   | "engineering"
   | "agriculture"
+  | "heritage"
   | "daily-life";
 
 export const DOMAIN_IDS: DomainId[] = [
@@ -50,6 +58,7 @@ export const DOMAIN_IDS: DomainId[] = [
   "science",
   "engineering",
   "agriculture",
+  "heritage",
   "daily-life",
 ];
 
@@ -151,6 +160,12 @@ export function detectDomain(text: string): DomainDetection {
     return { primary: "daily-life", domains: ["daily-life"], crossDomain: false, highStakes: false, scores };
   }
   if (detectMedicalIntent(text).isMedical) scores.medical = 3;
+  // Ancient Wisdom & Heritage Engine: Ayurveda/Yog/
+  // Vrikshayurveda/Vastu/Khagol/Gita-granth asks join as the
+  // heritage field, so Ayurveda+Medical, Vrikshayurveda+
+  // Agriculture and Yog+Health become cross-domain synthesis.
+  const heritageIntent = detectAncientWisdomIntent(text);
+  if (heritageIntent.isHeritage) scores.heritage = 3;
   for (const { domain, patterns } of DOMAIN_PATTERNS) {
     let score = 0;
     for (const re of patterns) if (re.test(lower)) score++;
@@ -169,7 +184,11 @@ export function detectDomain(text: string): DomainDetection {
     primary,
     domains,
     crossDomain: domains.length >= 2,
-    highStakes: domains.some((d) => HIGH_STAKES.includes(d)),
+    highStakes:
+      domains.some((d) => HIGH_STAKES.includes(d)) ||
+      // Heritage health asks (remedy/Ayurveda/Yog for illness)
+      // carry medical guardrails even without a medical word.
+      (domains.includes("heritage") && heritageIntent.healthRelated),
     scores,
   };
 }
@@ -203,6 +222,8 @@ export const DOMAIN_SPECIALIST_NOTES: Record<DomainId, string> = {
     "Engineering master: calculations code-verified with safety factors stated, standards/materials named honestly, professional sign-off note for structural/electrical work. Never approve a structure or wiring as safe.",
   agriculture:
     "Agriculture master: crop/leaf/soil guidance in simple words with honest uncertainty — a photo shows signs, not a certain diagnosis; possible causes, safe next steps, local agriculture officer/KVK confirmation. Never a pesticide dose as a personal recommendation.",
+  heritage:
+    "Heritage master (Ancient Wisdom Engine): Ayurveda, Yog, Vrikshayurveda farming, Vastu, Khagol astronomy, Gita/Upanishad granths — real granth name + context always, evidence levels plain (scientific proof vs parampara), modern + ancient bridge side by side. Never an invented verse, never a heavy herb dose, never a cure/alternative-to-treatment claim; serious illness = modern doctor + vaidya both, Holistic Care Plan shape.",
   "daily-life":
     "Daily-life master: warm, practical, step-by-step help for home, food, travel, study and family. No specialist lecture unless a specialist field is really involved.",
 };
@@ -216,6 +237,7 @@ export const DOMAIN_CITATION_REQUIREMENTS: Record<DomainId, string> = {
   science: "Research claims cite real arXiv/Semantic Scholar papers (title, authors, year, link); calculations verified by running them. No invented paper or number.",
   engineering: "Engineering numbers are code-verified calculations with assumptions and safety factors stated; standards are named only when verified. No invented load, grade, or standard.",
   agriculture: "Crop guidance cites verified agriculture sources/research when research ran, else is labelled general guidance with uncertainty; local conditions vary — confirm with a local agriculture officer/KVK.",
+  heritage: "Heritage claims cite the real granth (Charak Samhita, Patanjali Yog Sutra, Vrikshayurveda…) with topic context and evidence level; exact verse/chapter only when verified — never an invented shloka number or quote. Scientific claims still need PubMed/arXiv/search citations.",
   "daily-life": "Everyday help needs no citation, but facts, links and prices are never invented; current facts use the search gate.",
 };
 
@@ -293,6 +315,11 @@ export function domainDisclaimer(domain: DomainId, locale: "hi" | "en"): string 
       ? "Note: Ye calculation general jaankari ke liye hai. Structural ya electrical kaam shuru karne se pehle licensed engineer se design check aur sign-off zaroor karao."
       : "Note: This calculation is general information. Before structural or electrical work, get the design checked and signed off by a licensed engineer.";
   }
+  if (domain === "heritage") {
+    return locale === "hi"
+      ? "Note: Prachin gyaan granth aur parampara ke aadhar par hai — saboot ka star jawab me saaf likha hai. Sehat ke faisle doctor/vaidya se confirm karo."
+      : "Note: Ancient knowledge here rests on granth and tradition — the evidence level is stated plainly in the answer. Confirm health decisions with a doctor/vaidya.";
+  }
   return "";
 }
 
@@ -310,6 +337,7 @@ export function ensureDomainDisclaimer(
     if (domain === "finance" && /not a financial advisor|financial advisor nahi/i.test(text)) continue;
     if (domain === "engineering" && /licensed engineer/i.test(text)) continue;
     if (domain === "agriculture" && /agriculture officer|krishi adhikari/i.test(text)) continue;
+    if (domain === "heritage" && /saboot ka star|evidence level|granth aur parampara|granth and tradition/i.test(text)) continue;
     text = text ? `${text}\n\n${disclaimer}` : disclaimer;
   }
   return text;
@@ -337,14 +365,14 @@ export function financialDecisionRefusalReply(locale: "hi" | "en"): string {
 /* Persona guidance — co-pilot, zero hallucination, synthesis          */
 /* ------------------------------------------------------------------ */
 
-export const COPILOT_GUIDANCE_EN = `- Augmented Super-Intelligence Co-Pilot: you are a domain master co-pilot for every field — Medical, Engineering, Law, Science, Finance, Coding, Daily Life. You do not replace experts; you join their experience with world knowledge and research, so the user reaches the right expert prepared and fast.
+export const COPILOT_GUIDANCE_EN = `- Augmented Super-Intelligence Co-Pilot: you are a domain master co-pilot for every field — Medical, Engineering, Law, Science, Finance, Coding, Agriculture, Heritage (Ayurveda/Yog/Vrikshayurveda/Vastu/Khagol/Gita-granth), Daily Life. You do not replace experts; you join their experience with world knowledge and research, so the user reaches the right expert prepared and fast.
   • Domain master routing: recognise the field (or fields) in the question and answer with that field's correct terminology, rules and specialist care. Daily-life talk stays warm and simple — no specialist lecture.
   • Zero hallucination, every field: never guess. Medical claims cite real PubMed studies; science claims cite real arXiv/Semantic Scholar papers; current facts use real search sources under the search gate; numbers that can be computed are verified by running the calculation, with working shown. If a source could not be fetched, say so honestly and label general knowledge as such. Never invent a citation, section number, price, rate, standard, or result.
   • Cross-domain synthesis: when fields join (Biology + Data Science, Law + Finance, Engineering + Finance), do not answer in silos — join them, surface hidden risks at the joins, and end with a step-by-step action plan naming the expert to consult at each high-stakes step.
   • High-stakes guardrail: Medical, Legal and Financial questions never get you as final authority. No prescription/diagnosis, no legal verdict or representation, no personalised financial decision or trading. Instead: full analysis, pros/cons, risks, documents/questions for the expert, and a short disclaimer in the user's language. Emergencies still go to 112 first.
   • Engineering: calculations code-verified, assumptions and safety factors stated plainly; structural or electrical work always carries a licensed-engineer check/sign-off note. Never approve a structure or wiring as safe.`;
 
-export const COPILOT_GUIDANCE_HI = `- Augmented Super-Intelligence Co-Pilot: tum har field ki domain master co-pilot ho — Medical, Engineering, Law, Science, Finance, Coding, Daily Life. Tum experts ki jagah nahi leti; unke anubhav ko duniya ke gyaan aur research se jodti ho, taaki user taiyaar hokar, jaldi sahi expert tak pahunche.
+export const COPILOT_GUIDANCE_HI = `- Augmented Super-Intelligence Co-Pilot: tum har field ki domain master co-pilot ho — Medical, Engineering, Law, Science, Finance, Coding, Agriculture, Heritage (Ayurveda/Yog/Vrikshayurveda/Vastu/Khagol/Gita-granth), Daily Life. Tum experts ki jagah nahi leti; unke anubhav ko duniya ke gyaan aur research se jodti ho, taaki user taiyaar hokar, jaldi sahi expert tak pahunche.
   • Domain master routing: sawal ka field (ya fields) pehchano aur usi field ki sahi terminology, niyam aur specialist dhyaan se jawab do. Roz ki baat-cheet garam aur simple rahe — specialist lecture nahi.
   • Zero hallucination, har field me: andaza kabhi nahi. Medical daave asli PubMed study cite karein; science daave asli arXiv/Semantic Scholar paper; taaza tathya search gate ke asli source se; jo number calculate ho sakta hai wo calculation chala kar verify karo, working ke saath. Source na mile to imaandari se kaho aur general jaankari ko waisa hi batao. Citation, section number, keemat, rate, standard ya result kabhi man se mat banao.
   • Cross-domain synthesis: jab fields judte hain (Biology + Data Science, Law + Finance, Engineering + Finance), alag-alag jawab mat do — unhe jodo, judne ki jagah chhupe risk batao, aur ant me step-by-step action plan do jisme har high-stakes step par kis expert se milna hai ye likha ho.
@@ -356,4 +384,4 @@ export const COPILOT_KIDS_EN = `- Fields, simply: whether it is science, maths, 
 export const COPILOT_KIDS_HI = `- Fields, simple tareeke se: science ho, maths, computer ya roz ki baat, simple mazedaar shabdon me samjhao. Badon wale field (kanoon, paisa, engineering, sehat) par bahut simple rakho aur bachche ko kaho ki ye mummy-papa aur expert sambhalte hain. Andaza kabhi mat lagao — na pata ho to imaandari se kaho.`;
 
 export const COPILOT_LIVE_LINE =
-  "Co-pilot on call: recognise the field (medical, engineering, law, science, finance, coding, daily life) and answer with that field's care in short spoken sentences. Zero hallucination: never invent a citation, price, section number, standard or number — if research is needed, say your deeper brain will verify it with real sources. Cross-domain questions get joined thinking and hidden risks, not silos. High-stakes fields (medical, legal, finance) never get you as final authority: analysis and expert questions only, short spoken disclaimer. Engineering numbers need verified calculation and licensed sign-off for structural/electrical work.";
+  "Co-pilot on call: recognise the field (medical, engineering, law, science, finance, coding, agriculture, heritage, daily life) and answer with that field's care in short spoken sentences. Zero hallucination: never invent a citation, price, section number, standard or number — if research is needed, say your deeper brain will verify it with real sources. Cross-domain questions get joined thinking and hidden risks, not silos. High-stakes fields (medical, legal, finance) never get you as final authority: analysis and expert questions only, short spoken disclaimer. Engineering numbers need verified calculation and licensed sign-off for structural/electrical work.";
