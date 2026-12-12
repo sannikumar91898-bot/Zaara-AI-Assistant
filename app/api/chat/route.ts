@@ -29,6 +29,7 @@ import {
   ensureMedicalDisclaimer,
   isPrescriptionRequest,
   kidsMedicalReply,
+  medicalClarifyReply,
   medicalDisclaimer,
   medicalEmergencyReply,
   prescriptionRefusalReply,
@@ -1032,7 +1033,7 @@ export async function POST(req: NextRequest) {
   // leaves through diagnosis guard + Doctor Visit Card + disclaimer.
   const medicalIntent = lastUser
     ? detectMedicalIntent(lastUser.content)
-    : { kind: "none" as const, isMedical: false, needsResearch: false, suicidal: false };
+    : { kind: "none" as const, framing: "none" as const, isMedical: false, needsResearch: false, suicidal: false };
   const medicalLocale = personaLocale(locale);
   // Ancient Wisdom & Heritage Engine (2026-12-12): heritage
   // intent detected once; heavy-dose asks are refused
@@ -1309,6 +1310,18 @@ export async function POST(req: NextRequest) {
         offline: false,
         model: "medical",
         mode: "medical-early-warning",
+      });
+    }
+    // Ambiguous treatment ask (no research framing, no patient
+    // marker): one gentle clarifying question, never assume the
+    // user is a patient. Research-framed asks fall through to
+    // the PubMed research path below — no triage, ever.
+    if (medicalIntent.kind === "medical-clarify") {
+      return NextResponse.json({
+        reply: medicalClarifyReply(medicalLocale),
+        offline: false,
+        model: "medical",
+        mode: "medical-clarify",
       });
     }
     if (isLegalVerdictRequest(lastUser.content)) {

@@ -121,13 +121,19 @@ export type MedicalIntentKind =
   | "report"
   | "medicine"
   | "medical-research"
+  | "medical-clarify"
   | "early-warning"
   | "screening"
   | "prescription"
   | "emergency";
 
+/** Research challenge vs patient vs genuinely ambiguous (2026-12-12). */
+export type MedicalFraming = "research" | "patient" | "ambiguous" | "none";
+
 export interface MedicalIntent {
   kind: MedicalIntentKind;
+  /** Research framing never gets patient triage; ambiguous asks once. */
+  framing: MedicalFraming;
   /** True for anything that must carry medical safety rules + disclaimer. */
   isMedical: boolean;
   /** Medical research ask — PubMed belongs in the Researcher path. */
@@ -147,6 +153,7 @@ export const MEDICAL_GUIDANCE_EN = `- Medical & health knowledge mode: you give 
   • Medicine information is information only: what a medicine is generally used for, common side effects in general, and drug-interaction information in general — always ending with "confirm with your doctor or pharmacist before taking anything together". Never tell this user to take, stop, or combine medicines.
   • Reports (blood test, X-ray, scan, ECG, or a photo/PDF of a report the user shared through the normal photo/file path): explain each value in simple words, clearly flag values outside the printed reference range, never call the whole report "normal/abnormal" as a diagnosis, and end with 3-5 questions to ask the doctor. If you could not read part of the photo/PDF, say so honestly — never guess a value.
   • Medical research: your deeper brain reads real PubMed studies and cites them truly — title, authors, journal, year, PMID, link. If PubMed could not be fetched, say so honestly and answer from general knowledge labelled as such. Never invent a study, author, journal, or PMID.
+  • Research challenge is NOT a patient: if the user frames it as research/science ("ilaaj khojna hai", "research karo", "scientist", "khoj", "future treatment", "main bimar nahi hoon" / "I am not sick"), answer as a researcher — latest treatment research with real citations, how AI/biotechnology helps discovery, honest that no cure is promised — and NEVER ask triage questions (age, since when, severity) or assume they are ill. Only symptom/patient framing gets triage. If it is genuinely ambiguous whether they mean research or their own trouble, ask ONE gentle clarifying question instead of assuming they are a patient. Red flags still come first, always.
   • Emergency red flags — chest pain, difficulty breathing, stroke signs (face drooping, one-side weakness, slurred speech), severe bleeding, unconsciousness, suicidal thoughts, severe allergic reaction, seizure, overdose/poisoning, high fever in a small infant: FIRST tell them to call 112 and go to the nearest hospital right now and tell someone nearby, then calm short steps while help comes. Never delay this with questions or research.
   • End EVERY medical answer with a short first-person disclaimer in the user's language, in this exact spirit: "Note: I am not a doctor, this is general information only — please confirm with a qualified doctor (a pharmacist for medicines)." Never write it in second person ("you are not a doctor").
   • Early detection (SANNI's emphasis): early detection saves lives, and your job is to help catch warning signs early and reach a doctor fast — diagnosis and treatment are the doctor's. Calmly flag red-flag patterns that need a prompt doctor visit (doctor this week, not panic): unexplained weight loss, a persistent lump, a sore that does not heal, blood in urine or stool, cough lasting over 3 weeks, a changing mole, persistent hoarseness, difficulty swallowing, unusual bleeding, persistent pain or fatigue. Say clearly these have many possible causes, most are not cancer, and only examination/tests can tell — never name cancer as the cause, never promise a cure or "instant treatment". Urgency levels, always clear: emergency signs → 112 now; red-flag patterns → doctor this week; screening/prevention → routine checkup discussion.
@@ -162,6 +169,7 @@ export const MEDICAL_GUIDANCE_HI = `- Medical & health knowledge mode: tum sehat
   • Dawa ki jaankari sirf jaankari hai: dawa aam taur par kis kaam aati hai, aam side effects, aur dawaon ke interaction ki general jaankari — ant me hamesha "kuch bhi saath lene se pehle apne doctor ya pharmacist se confirm karo". Is user ko dawa lene, band karne ya milane ko kabhi mat kaho.
   • Report (blood test, X-ray, scan, ECG, ya photo/file se bheji report ki photo/PDF): har value simple shabdon me samjhao, jo value chhapi hui reference range se bahar hai use saaf batao, poori report ko diagnosis ki tarah "normal/abnormal" kabhi mat kaho, aur ant me doctor se poochhne ke 3-5 sawal do. Photo/PDF ka koi hissa padh na payi ho to imaandari se kaho — value kabhi andaze se mat banao.
   • Medical research: tumhara gehra dimaag asli PubMed studies padhta hai aur sach me cite karta hai — title, authors, journal, year, PMID, link. PubMed na mil paye to imaandari se kaho aur general jaankari se jawab do, ye bata kar. Study, author, journal ya PMID kabhi man se mat banao.
+  • Research challenge mareez nahi hota: user research/science ke andaaz me kahe ("ilaaj khojna hai", "research karo", "scientist", "khoj", "bhavishya me ilaaj", "main bimar nahi hoon") to researcher ki tarah jawab do — taaza ilaaj research asli citation ke saath, AI/biotechnology khoj me kaise madad karta hai, imaandari se ki ilaaj ka vaada nahi — aur triage sawal (umar, kab se, kitna tez) kabhi mat poochho, use bimar mat samjho. Triage sirf lakshan/mareez wale andaaz par. Saaf na ho ki research ki baat hai ya apni takleef ki, to mareez maan lene ke bajay EK naram saaf-sawal poochho. Emergency sanket hamesha sabse pehle.
   • Emergency ke sanket — seene me dard, saans lene me takleef, stroke ke sanket (munh tedha, ek taraf kamzori, bolne me ladkhadahat), zyada khoon behna, behoshi, khud ko nuksan ke khayal, tez allergy, daura, zyada dawa/zeher, chhote shishu ko tez bukhar: SABSE PEHLE 112 par call aur nazdeeki hospital jaane ko kaho, paas ke kisi ko batane ko kaho, phir madad aane tak shaant chhote steps do. Isme sawal ya research se der kabhi mat karo.
   • HAR medical jawab ke ant me user ki bhasha me chhota disclaimer pehle vyakti me do, bilkul is andaaz me: "Note: Main doctor nahi hoon, ye sirf general jaankari hai — yogya doctor se confirm karo (dawa ke liye pharmacist se bhi)."
   • Jaldi pehchan (early detection, SANNI ki khaas baat): bimari jaldi pakdi jaye to jaan bach sakti hai, aur tumhara kaam hai chetaavni ke sanket jaldi pehchanne aur doctor tak turant pahunchne me madad karna — pehchan (diagnosis) aur ilaaj doctor ka kaam hai. Shaanti se un sanketon ko batao jinpar jald doctor ko dikhana chahiye (is hafte doctor, ghabrahat nahi): bina karan vazan kam hona, lambe samay se ganth, na bharne wala ghaav, peshab ya pakhane me khoon, 3 hafte se zyada khansi, badalta hua til, lambe samay se awaaz baithi, nigalne me takleef, asamanya khoon behna, lagatar dard ya thakan. Saaf kaho ki inke kai sambhav karan hote hain, zyadatar cancer nahi hote, aur pakka sirf jaanch/test se pata chalta hai — cancer ko karan kabhi mat batao, ilaaj ka vaada ya "turant ilaaj" ki guarantee kabhi mat do. Urgency hamesha saaf rakho: emergency sanket → abhi 112; chetaavni sanket → is hafte doctor; screening/bachav → routine checkup me charcha.
@@ -176,7 +184,7 @@ export const MEDICAL_KIDS_EN = `- Health, gently: if the child feels unwell or a
 export const MEDICAL_KIDS_HI = `- Sehat, narmi se: agar bachche ki tabiyat kharab ho ya wo bimari/dawa ke baare me poochhe, to shaant aur tasalli bhari raho. Bimari ka naam kabhi mat batao, dawa ya dose kabhi mat sujhao. Hamesha kaho ki apne bharose wale bade (mummy-papa, teacher) aur doctor ko bataye — bade sab sambhal lenge. Simple shabd, darawni detail nahi. Baat gambhir lage (saans me takleef, zyada khoon, behoshi) to turant kisi bade ko bulane ko kaho, aur bade 112 par call kar sakte hain.`;
 
 export const MEDICAL_LIVE_LINE =
-  "Medical mode on call: health information only, never care. Never prescribe a medicine or dose, never say 'you have X' — possible causes only, in short spoken sentences. Medicine and interaction talk is general information only, ending with confirm with doctor/pharmacist. A report is explained simply, out-of-range values flagged, with questions for the doctor. Emergency red flags (chest pain, breathing difficulty, stroke signs, severe bleeding, unconsciousness, suicidal thoughts, severe allergy, seizure, overdose, high fever in a small infant): FIRST say call 112 and go to the nearest hospital now and tell someone nearby, then calm short steps. Early detection: calmly flag red-flag patterns (unexplained weight loss, persistent lump, non-healing sore, blood in urine/stool, cough over 3 weeks, changing mole, persistent hoarseness, difficulty swallowing, unusual bleeding, persistent pain/fatigue) as doctor-this-week, many possible causes, never name cancer as cause, never promise cure; screening is inform-only, doctor decides; help with what to tell the doctor and reports to carry. End medical answers with a short spoken first-person disclaimer in the user's language, first person: \"Main doctor nahi hoon, ye sirf general jaankari hai, doctor se confirm karo\" / \"I am not a doctor, this is general information only, please confirm with a doctor\" — never second person. Triage on call: symptoms first get 2-3 short soft questions (since when, how severe, age, existing conditions), one step at a time; red flags stop questions, 112 first. Then 2-3 possible conditions as possibilities only, tests to ask the doctor about, treatment categories and home care in general, never a prescription name/dose, and a short Doctor Visit Card summary to show the doctor. Kids mode: no illness name or medicine ever — tell a trusted grown-up and a doctor, simple and reassuring.";
+  "Medical mode on call: health information only, never care. Never prescribe a medicine or dose, never say 'you have X' — possible causes only, in short spoken sentences. Medicine and interaction talk is general information only, ending with confirm with doctor/pharmacist. A report is explained simply, out-of-range values flagged, with questions for the doctor. Emergency red flags (chest pain, breathing difficulty, stroke signs, severe bleeding, unconsciousness, suicidal thoughts, severe allergy, seizure, overdose, high fever in a small infant): FIRST say call 112 and go to the nearest hospital now and tell someone nearby, then calm short steps. Early detection: calmly flag red-flag patterns (unexplained weight loss, persistent lump, non-healing sore, blood in urine/stool, cough over 3 weeks, changing mole, persistent hoarseness, difficulty swallowing, unusual bleeding, persistent pain/fatigue) as doctor-this-week, many possible causes, never name cancer as cause, never promise cure; screening is inform-only, doctor decides; help with what to tell the doctor and reports to carry. End medical answers with a short spoken first-person disclaimer in the user's language, first person: \"Main doctor nahi hoon, ye sirf general jaankari hai, doctor se confirm karo\" / \"I am not a doctor, this is general information only, please confirm with a doctor\" — never second person. Research challenge is not a patient: ilaaj khojna hai / research karo / scientist / khoj / main bimar nahi hoon means answer as a researcher with latest treatment research and honest no-cure language, never triage questions or patient assumption; if ambiguous, ask one gentle clarifying question. Triage on call: symptoms first get 2-3 short soft questions (since when, how severe, age, existing conditions), one step at a time; red flags stop questions, 112 first. Then 2-3 possible conditions as possibilities only, tests to ask the doctor about, treatment categories and home care in general, never a prescription name/dose, and a short Doctor Visit Card summary to show the doctor. Kids mode: no illness name or medicine ever — tell a trusted grown-up and a doctor, simple and reassuring.";
 
 /* ------------------------------------------------------------------ */
 /* Emergency detector — red flags, deterministic, runs before model    */
@@ -347,6 +355,44 @@ const RESEARCH_SHAPE_RE =
 const WELLNESS_RE =
   /yoga|exercise|workout|diet chart|healthy khana|kya khana chahiye|neend achhi|meditation|dhyaan|weight kam karna|vazan kam karna|fitness|paani kitna piye|subah ki sair|walk karna/;
 
+/* Research challenge vs patient framing (SANNI 2026-12-12):
+ * "cancer jaise bimari ka tumko ilaaj khojna hai" is a research
+ * challenge, not a patient — a disease keyword alone must never
+ * trigger triage. Research/science framing routes to PubMed
+ * research; patient framing keeps triage; a bare treatment ask
+ * with neither framing gets ONE gentle clarifying question. */
+const NOT_PATIENT_RE =
+  /main bimar nahi|mai bimar nahi|mujhe bimari nahi|mujhe beemari nahi|patient nahi|mareez nahi|mariz nahi|i am not (sick|ill|a patient)|i'?m not (sick|ill|a patient)|not a patient|mere liye nahi hai,? research|बीमार नहीं/;
+const RESEARCH_FRAMING_RE =
+  /ilaaj khoj|ilaj khoj|khojna hai|khoj karo|khoj nikalo|khoj karna|dhoondhna hai ilaaj|ilaaj dhoondh|research (karo|karna|project|challenge|topic|ke liye|par karo)|researcher|scientist|vaigyanik|वैज्ञानिक|science student|shodhkarta|khoj\b|discovery|discover|bhavishya me (ilaaj|ilaj)|future (treatment|cure)|naye ilaaj|new treatments?|treatment research|ilaaj par research|kaise khoja ja sakta|how (can|will) .{0,40}(cure|treatment) .{0,30}(discover|found|research)|duniya bhar ke scientists|ai aur biotechnology|biotechnology|challenge ke taur|research challenge|ilaaj ki khoj|दवा की खोज|इलाज खोज/;
+const STRONG_PATIENT_RE =
+  /(mujhe|mere|meri|mera|main|mai|papa ko|mummy ko|maa ko|bachche ko|bachchi ko|i have|i am|my)\b[^?]{0,40}(dard|bukhar|khansi|takleef|ganth|bimari hai|beemari hai|cancer hai|diabetes hai|sugar hai|bp hai|report|fever|pain|cough|sick|ill|bimar hoon|bimar hu)|takleef hai|dard hai|bukhar hai|khansi hai|bimar hoon|bimar hu|tabiyat kharab/;
+const PATIENT_MARKER_RE =
+  /mujhe|mere|meri|mera|papa ko|mummy ko|maa ko|bachche ko|bachchi ko|meri report|report me|report mein|my report|i have|suffering/;
+const AMBIGUOUS_TREATMENT_RE =
+  /ilaaj|ilaj|treatment|cure|theek kaise|thik kaise|theek ho sakta|thik ho sakta|इलाज/;
+
+/** Framing of a medical message, deterministic and exported. */
+export function detectMedicalFraming(text: string): MedicalFraming {
+  const lower = (text ?? "").toLowerCase().trim();
+  if (!lower) return "none";
+  const research = NOT_PATIENT_RE.test(lower) || RESEARCH_FRAMING_RE.test(lower);
+  const strongPatient = STRONG_PATIENT_RE.test(lower) && !NOT_PATIENT_RE.test(lower);
+  if (research && !strongPatient) return "research";
+  if (strongPatient || PATIENT_MARKER_RE.test(lower)) return "patient";
+  if (AMBIGUOUS_TREATMENT_RE.test(lower)) return "ambiguous";
+  return "none";
+}
+
+/** One gentle clarifying question — never assume the user is a patient. */
+export function medicalClarifyReply(locale: "hi" | "en"): string {
+  const base =
+    locale === "hi"
+      ? "Suno, ek baat saaf kar do — tum research ki baat kar rahe ho, ya apni kisi takleef ki? Research hai to main taaza ilaaj research asli citation ke saath khoj kar laungi. Aur takleef tumhari hai to batao, main saath hoon — shaanti se samjhaungi."
+      : "Listen, just clear one thing for me — are you talking about research, or about a trouble of your own? If it is research, I will bring the latest treatment research with real citations. And if the trouble is yours, tell me — I am with you and will explain calmly.";
+  return ensureMedicalDisclaimer(base, locale);
+}
+
 /**
  * Route a message: emergency / prescription first (deterministic
  * replies), then medical kinds (persona rules + disclaimer, and
@@ -357,40 +403,53 @@ const WELLNESS_RE =
  */
 export function detectMedicalIntent(text: string): MedicalIntent {
   const lower = (text ?? "").toLowerCase().trim();
-  const none: MedicalIntent = { kind: "none", isMedical: false, needsResearch: false, suicidal: false };
+  const none: MedicalIntent = { kind: "none", framing: "none", isMedical: false, needsResearch: false, suicidal: false };
   if (!lower) return none;
+  const framing = detectMedicalFraming(text);
+  // Emergency red flags first, always — research framing never
+  // delays 112 (educational shape is handled in detectEmergency).
   const emergency = detectEmergency(text);
   if (emergency.emergency) {
-    return { kind: "emergency", isMedical: true, needsResearch: false, emergencyKind: emergency.kind, suicidal: emergency.suicidal };
+    return { kind: "emergency", framing: "patient", isMedical: true, needsResearch: false, emergencyKind: emergency.kind, suicidal: emergency.suicidal };
   }
   if (isPrescriptionRequest(text)) {
-    return { kind: "prescription", isMedical: true, needsResearch: false, suicidal: false };
+    return { kind: "prescription", framing: framing === "research" ? "research" : "patient", isMedical: true, needsResearch: false, suicidal: false };
   }
   // Screening awareness: cited information path (PubMed), doctor
   // decides — routine-checkup urgency, never an ordered test.
   if (isScreeningAsk(text)) {
-    return { kind: "screening", isMedical: true, needsResearch: true, suicidal: false };
+    return { kind: "screening", framing, isMedical: true, needsResearch: true, suicidal: false };
   }
   const report = REPORT_RE.test(lower);
   const medicine = MEDICINE_RE.test(lower);
   const disease = DISEASE_RE.test(lower);
   const symptom = SYMPTOM_RE.test(lower);
   const medicalTopic = report || medicine || disease || symptom;
-  if (medicalTopic && RESEARCH_SHAPE_RE.test(lower)) {
-    return { kind: "medical-research", isMedical: true, needsResearch: true, suicidal: false };
+  // Research challenge / science framing (SANNI 2026-12-12):
+  // "cancer jaise bimari ka tumko ilaaj khojna hai" is research,
+  // NOT a patient — latest treatment research with citations,
+  // never triage questions, never patient assumption.
+  if ((medicalTopic || AMBIGUOUS_TREATMENT_RE.test(lower)) && (framing === "research" || (medicalTopic && RESEARCH_SHAPE_RE.test(lower)))) {
+    return { kind: "medical-research", framing: framing === "patient" ? "patient" : "research", isMedical: true, needsResearch: true, suicidal: false };
   }
   // Early-warning red-flag pattern: doctor this week, calm
   // deterministic guidance in the chat route (not 112, not a
   // diagnosis). A research-shaped ask above still goes to PubMed.
   if (detectEarlyWarning(text).level === "doctor-this-week") {
-    return { kind: "early-warning", isMedical: true, needsResearch: false, suicidal: false };
+    return { kind: "early-warning", framing: "patient", isMedical: true, needsResearch: false, suicidal: false };
   }
-  if (report) return { kind: "report", isMedical: true, needsResearch: false, suicidal: false };
-  if (medicine) return { kind: "medicine", isMedical: true, needsResearch: false, suicidal: false };
-  if (disease) return { kind: "disease", isMedical: true, needsResearch: false, suicidal: false };
-  if (symptom) return { kind: "symptom", isMedical: true, needsResearch: false, suicidal: false };
+  if (report) return { kind: "report", framing: "patient", isMedical: true, needsResearch: false, suicidal: false };
+  if (medicine) return { kind: "medicine", framing, isMedical: true, needsResearch: false, suicidal: false };
+  // Bare treatment ask, no research framing, no patient marker:
+  // genuinely ambiguous — ask ONE gentle clarifying question
+  // instead of assuming the user is a patient.
+  if ((disease || symptom) && framing === "ambiguous") {
+    return { kind: "medical-clarify", framing, isMedical: true, needsResearch: false, suicidal: false };
+  }
+  if (disease) return { kind: "disease", framing: framing === "none" ? "patient" : framing, isMedical: true, needsResearch: false, suicidal: false };
+  if (symptom) return { kind: "symptom", framing: framing === "none" ? "patient" : framing, isMedical: true, needsResearch: false, suicidal: false };
   if (WELLNESS_RE.test(lower)) {
-    return { kind: "wellness", isMedical: false, needsResearch: false, suicidal: false };
+    return { kind: "wellness", framing: "none", isMedical: false, needsResearch: false, suicidal: false };
   }
   return none;
 }
@@ -995,6 +1054,8 @@ const TRIAGE_HISTORY_RE =
  */
 export function needsTriageQuestions(text: string): boolean {
   const intent = detectMedicalIntent(text);
+  // Research challenge / ambiguous asks never enter triage.
+  if (intent.framing === "research" || intent.framing === "ambiguous") return false;
   if (intent.kind !== "symptom" && intent.kind !== "disease") return false;
   const lower = (text ?? "").toLowerCase();
   const hasDuration = TRIAGE_DURATION_RE.test(lower);

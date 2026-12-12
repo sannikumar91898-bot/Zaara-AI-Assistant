@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from "react";
 import type { AssistantTone, AvatarState } from "@/lib/types";
 import type { SceneMood } from "@/lib/mood";
 import type { MoodGlowState } from "@/lib/mood-glow";
@@ -585,7 +585,7 @@ const WORLD_LAYERS: Record<WorldSceneId, () => JSX.Element> = {
   dawn: DawnScene,
 };
 
-export default function MoodScene({
+function MoodScene({
   mood,
   state,
   fixed = false,
@@ -629,19 +629,16 @@ export default function MoodScene({
     return () => clearInterval(timer);
   }, [worldEnabled]);
 
-  // A fresh cue/mood should answer at once, not at the next tick.
-  useEffect(() => {
-    setNow(Date.now());
-    setHour(new Date().getHours());
-  }, [cueText, moodGlow, worldEnabled]);
-
+  // PERF round 2: no setNow effect on cueText — that forced an
+  // extra render of both scene trees per caption chunk. A fresh
+  // cue counts as fresh against its own timestamp instead.
   const selected = selectWorldScene({
     mood: moodGlow,
     tone,
     hour,
     cueText,
     cueAt,
-    now,
+    now: Math.max(now, cueAt ?? 0),
     rotationIndex: rotation,
     kids,
   });
@@ -716,3 +713,7 @@ export default function MoodScene({
     </div>
   );
 }
+
+// PERF round 2: memoised — parent caption/timer renders must not
+// re-render the scene SVG trees when scene props are unchanged.
+export default memo(MoodScene);

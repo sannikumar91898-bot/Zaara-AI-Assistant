@@ -191,3 +191,22 @@ export function liveVisionFramePlan(opts: {
   }
   return { send: true, reason: plan.reason, steps: plan.steps, intervalMs };
 }
+
+/**
+ * PERF round 2 (2026-12-12): async twin of pickVisionFrame. The
+ * sync canvas.toDataURL JPEG encode (up to five attempts) ran on
+ * the main thread every ~3s of a camera call — exactly the kind
+ * of long task behind SANNI's 525ms input delay. canvas.toBlob
+ * encodes off the critical path; each step is awaited, so input
+ * is processed between attempts.
+ */
+export async function pickVisionFrameAsync(
+  render: (maxWidth: number, quality: number) => Promise<string | null>,
+  steps: ReadonlyArray<readonly [number, number]> = VISION_FRAME_STEPS,
+): Promise<string | null> {
+  for (const [width, quality] of steps) {
+    const url = await render(width, quality);
+    if (url && visionFrameByteSize(url) < VISION_FRAME_MAX_BYTES) return url;
+  }
+  return null;
+}

@@ -528,12 +528,25 @@ export function setVoiceAmplitude(value: number): void {
   setAmplitudeActive(true);
   if (rafId !== null) return;
   let shown = 0;
-  const tick = () => {
+  let written = -1;
+  let lastTickAt = 0;
+  const tick = (frameAt: number) => {
+    // PERF round 2: ~30fps is plenty for lips; writing a CSS var
+    // on <html> every frame invalidates style document-wide and
+    // competes with tap handling on a slow phone.
+    if (frameAt - lastTickAt < 33) {
+      rafId = requestAnimationFrame(tick);
+      return;
+    }
+    lastTickAt = frameAt;
     const stale = Date.now() - amplitudeAt > 350;
     const target = stale ? 0 : amplitude;
     // Fast attack, softer release — like a real mouth.
     shown += (target - shown) * (target > shown ? 0.55 : 0.28);
-    document.documentElement.style.setProperty("--mouth-open", shown.toFixed(3));
+    if (Math.abs(shown - written) > 0.01) {
+      written = shown;
+      document.documentElement.style.setProperty("--mouth-open", shown.toFixed(3));
+    }
     if (stale && shown < 0.01) {
       document.documentElement.style.setProperty("--mouth-open", "0");
       rafId = null;
@@ -546,8 +559,15 @@ export function setVoiceAmplitude(value: number): void {
 }
 
 /** RMS amplitude of one analyser frame, normalised to 0..1. */
+const analyserBuffers = new WeakMap<AnalyserNode, Uint8Array>();
+
 export function analyserRms(analyser: AnalyserNode): number {
-  const data = new Uint8Array(analyser.fftSize);
+  // PERF round 2: reuse the sample buffer (was alloc per 50ms tick).
+  let data = analyserBuffers.get(analyser);
+  if (!data || data.length !== analyser.fftSize) {
+    data = new Uint8Array(analyser.fftSize);
+    analyserBuffers.set(analyser, data);
+  }
   analyser.getByteTimeDomainData(data);
   let sum = 0;
   for (const sample of data) {

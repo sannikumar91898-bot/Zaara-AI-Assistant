@@ -5,6 +5,10 @@ const chat = read("components/ChatBox.tsx");
 const msg = read("components/Message.tsx");
 const stage = read("components/AvatarStage.tsx");
 const css = read("app/globals.css");
+const scene = read("components/MoodScene.tsx");
+const glow = read("lib/mood-glow.ts");
+const memory = read("lib/memory.ts");
+const vision = read("lib/vision-frame.ts");
 const checks = [
   ["Message row memoised", msg.includes("export default memo(Message)")],
   ["Message text parse memoised", msg.includes("useMemo(() => renderMessageText(message.text)")],
@@ -17,6 +21,17 @@ const checks = [
   ["Voice diagnostics lazy", chat.includes('dynamic(() => import("@/components/VoiceDiagnosticsPanel")')],
   ["Stream persist throttled 2s", chat.includes("streamPersistedAtRef.current > 2000")],
   ["Offscreen rows skip paint", css.includes("content-visibility: auto")],
+  // Round 2 (2026-12-12): 525ms input delay, 0.1ms render — long tasks.
+  ["Caption/interim paints coalesced", chat.includes("paintCallCaption") && chat.includes("paintCallInterim")],
+  ["Call timer isolated", chat.includes("const CallTimer = memo(") && !chat.includes("setCallSeconds")],
+  ["Mood sentiment idle-scheduled", chat.includes("scheduleIdle(") && chat.includes("feedMoodSentiment(callCaption")],
+  ["World cue throttled + stable cueAt", chat.includes("worldCueAtRef") && !chat.includes("const worldCueAt = inCall ? Date.now()")],
+  ["Vision encode async toBlob", chat.includes("canvasToJpegDataUrl") && vision.includes("pickVisionFrameAsync") && !chat.includes(".toDataURL(")],
+  ["MoodScene memoised, no cue setNow", scene.includes("export default memo(MoodScene)") && !scene.includes("setNow(Date.now());\n    setHour")],
+  ["Lip-sync var throttled", glow.includes("frameAt - lastTickAt < 33") && glow.includes("analyserBuffers")],
+  ["Sessions cached + idle write", memory.includes("sessionsCacheRaw") && memory.includes("scheduleIdle")],
+  ["Deletion writes immediately", memory.includes("const shrank") && memory.includes("flushSessionsWrite();")],
+  ["Passive resize listener", chat.includes('addEventListener("resize", update, { passive: true })')],
 ];
 let fail = 0;
 for (const [name, ok] of checks) { console.log(`${ok ? "PASS" : "FAIL"} ${name}`); if (!ok) fail++; }

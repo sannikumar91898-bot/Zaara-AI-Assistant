@@ -68,6 +68,7 @@ import {
   isPrescriptionRequest,
   kidsMedicalReply,
   loadTriageState,
+  medicalClarifyReply,
   medicalEmergencyReply,
   needsTriageQuestions,
   prescriptionRefusalReply,
@@ -96,7 +97,8 @@ import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/pers
 import { firstNameOf } from "@/lib/names";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
-import { liveVisionFramePlan, pickVisionFrame, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
+import { liveVisionFramePlan, pickVisionFrameAsync, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
+import { scheduleIdle } from "@/lib/idle";
 import { FAL_CONFIG } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
@@ -520,6 +522,56 @@ async function pollFalUntilDone(
   return { outcome: "timeout" };
 }
 
+
+/**
+ * PERF round 2 (2026-12-12): the call clock owns its own 1s tick.
+ * It used to live in ChatBox state, so every second re-rendered
+ * the whole chat + call tree — steady main-thread work competing
+ * with taps (SANNI's 525ms input delay on the call caption).
+ */
+const CallTimer = memo(function CallTimer({
+  liveActive,
+  durationLabel,
+}: {
+  liveActive: boolean;
+  durationLabel: string;
+}) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    setSeconds(0);
+    const timer = setInterval(() => setSeconds((v) => v + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const duration = `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
+  return (
+    <p className="mt-1 flex h-4 shrink-0 items-center text-xs leading-none tabular-nums text-[#8a8a8a]" aria-label={durationLabel}>
+      {duration}
+      {liveActive && <span className="ml-2 text-emerald-300">● Live call</span>}
+    </p>
+  );
+});
+
+/** Async JPEG encode: toBlob + FileReader, never blocks input. */
+function canvasToJpegDataUrl(canvas: HTMLCanvasElement, quality: number): Promise<string | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob(
+        (blob) => {
+          if (!blob) return resolve(null);
+          const reader = new FileReader();
+          reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        },
+        "image/jpeg",
+        quality,
+      );
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
 export default function ChatBox() {
   const { locale, t } = useLanguage();
   const router = useRouter();
@@ -605,15 +657,8 @@ export default function ChatBox() {
   const lastSendAtRef = useRef(0);
   // Call controls: speaker on/off (Zaara's voice) and mic muted or live.
   const [speakerOn, setSpeakerOn] = useState(true);
-  // Call duration, shown as MM:SS in the overlay (call ki ghadi).
-  const [callSeconds, setCallSeconds] = useState(0);
-  useEffect(() => {
-    if (!inCall) return;
-    setCallSeconds(0);
-    const timer = setInterval(() => setCallSeconds((s) => s + 1), 1000);
-    return () => clearInterval(timer);
-  }, [inCall]);
-  const callDuration = `${String(Math.floor(callSeconds / 60)).padStart(2, "0")}:${String(callSeconds % 60).padStart(2, "0")}`;
+  // Call duration (MM:SS) lives in <CallTimer> — PERF round 2:
+  // its 1s tick must not re-render the whole chat/call tree.
   const [micMuted, setMicMuted] = useState(false);
   // Mic unavailable: the call still opens (video + greeting + replies)
   // even when the mic is missing, denied or unsupported — only listening
@@ -636,6 +681,58 @@ export default function ChatBox() {
   // Live subtitle in a call: the text of what Zaara just said, like the
   // white subtitles in a video — readable even with the speaker off.
   const [callCaption, setCallCaption] = useState("");
+  // PERF round 2 (2026-12-12): Live transcript chunks can arrive
+  // many times a second; each setState re-rendered the whole
+  // ChatBox tree (chat + call overlay + two MoodScenes). Caption
+  // and interim paints are coalesced to ~8fps with a trailing
+  // flush — subtitles still feel live, taps stop queueing behind
+  // transcript renders. Clears/new turns flush at once.
+  const captionPaintRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; pending: string | null; lastAt: number }>({
+    timer: null,
+    pending: null,
+    lastAt: 0,
+  });
+  const interimPaintRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; pending: string | null; lastAt: number }>({
+    timer: null,
+    pending: null,
+    lastAt: 0,
+  });
+  const paintCallText = useCallback(
+    (
+      slot: typeof captionPaintRef,
+      apply: (text: string) => void,
+      text: string,
+    ) => {
+      const state = slot.current;
+      const now = Date.now();
+      if (!text || now - state.lastAt >= 120) {
+        if (state.timer) clearTimeout(state.timer);
+        state.timer = null;
+        state.pending = null;
+        state.lastAt = now;
+        apply(text);
+        return;
+      }
+      state.pending = text;
+      if (!state.timer) {
+        state.timer = setTimeout(() => {
+          state.timer = null;
+          state.lastAt = Date.now();
+          if (state.pending !== null) apply(state.pending);
+          state.pending = null;
+        }, 120 - (now - state.lastAt));
+      }
+    },
+    [],
+  );
+  const paintCallCaption = useCallback(
+    (text: string) => paintCallText(captionPaintRef, setCallCaption, text),
+    [paintCallText],
+  );
+  const paintCallInterim = useCallback(
+    (text: string) => paintCallText(interimPaintRef, setCallInterim, text),
+    [paintCallText],
+  );
   // ROUND-5: honest note when the server voice (Sulafat) is down and
   // the whole call stays on the browser voice — never silent switching.
   const [callVoiceNote, setCallVoiceNote] = useState(false);
@@ -668,11 +765,22 @@ export default function ChatBox() {
   const moodGlow = useMoodGlow();
   const moodGlowOn = useMoodGlowEnabled();
   const worldScenesOn = useWorldScenesEnabled();
+  // PERF round 2: sentiment classify scans the whole growing
+  // caption — run it in idle time, latest text only, never on
+  // the tap path.
   useEffect(() => {
-    if (callCaption) feedMoodSentiment(callCaption, liveActive ? "live-caption" : "call-caption");
+    if (!callCaption) return;
+    return scheduleIdle(
+      () => feedMoodSentiment(callCaption, liveActive ? "live-caption" : "call-caption"),
+      600,
+    );
   }, [callCaption, liveActive]);
   useEffect(() => {
-    if (callInterim) feedMoodSentiment(callInterim, liveActive ? "live-user" : "call-user");
+    if (!callInterim) return;
+    return scheduleIdle(
+      () => feedMoodSentiment(callInterim, liveActive ? "live-user" : "call-user"),
+      600,
+    );
   }, [callInterim, liveActive]);
   const liveVisionLastSentRef = useRef(0);
   const liveVisionSkipLogRef = useRef<{ reason: string; at: number }>({
@@ -756,7 +864,7 @@ export default function ChatBox() {
     };
     update();
     window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update);
+    window.addEventListener("resize", update, { passive: true });
     return () => {
       window.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
@@ -1271,14 +1379,17 @@ export default function ChatBox() {
    * AND under 40KB — see lib/vision-frame.ts (pickVisionFrame steps
    * the quality down; nothing fits -> null, reply goes without
    * vision, never with an oversized frame). */
+  // PERF round 2: JPEG encode via canvas.toBlob (async, off the
+  // critical path) instead of synchronous toDataURL — up to five
+  // sync encodes every ~3s was a long-task source on call.
   const captureVisionFrame = useCallback(
-    (steps?: ReadonlyArray<readonly [number, number]>): string | null => {
+    async (steps?: ReadonlyArray<readonly [number, number]>): Promise<string | null> => {
       if (!callActiveRef.current) return null;
       const video = cameraVideoRef.current;
       const stream = cameraStreamRef.current;
       if (!video || !stream || !video.videoWidth) return null;
       try {
-        return pickVisionFrame((maxWidth, quality) => {
+        return await pickVisionFrameAsync(async (maxWidth, quality) => {
           const scale = Math.min(1, maxWidth / video.videoWidth);
           const canvas = document.createElement("canvas");
           canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
@@ -1286,7 +1397,7 @@ export default function ChatBox() {
           const ctx = canvas.getContext("2d");
           if (!ctx) return null;
           ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-          return canvas.toDataURL("image/jpeg", quality);
+          return canvasToJpegDataUrl(canvas, quality);
         }, steps);
       } catch {
         return null;
@@ -1331,9 +1442,11 @@ export default function ChatBox() {
       const ctx = canvas.getContext("2d");
       if (!ctx) return null;
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      let url = canvas.toDataURL("image/jpeg", 0.75);
-      if (url.length > 650_000) url = canvas.toDataURL("image/jpeg", 0.5);
-      return url.length > 690_000 ? null : url;
+      // PERF round 2: async encode — a 1024px sync toDataURL on a
+      // slow phone blocks taps for hundreds of ms.
+      let url = await canvasToJpegDataUrl(canvas, 0.75);
+      if (url && url.length > 650_000) url = await canvasToJpegDataUrl(canvas, 0.5);
+      return !url || url.length > 690_000 ? null : url;
     } catch {
       return null;
     }
@@ -1691,7 +1804,7 @@ export default function ChatBox() {
             lastMeasuredDownloadBytesPerSecond(),
             isServerVoiceBusy(),
           );
-          const frame = plan.skip ? null : captureVisionFrame(plan.steps);
+          const frame = plan.skip ? null : await captureVisionFrame(plan.steps);
           if (plan.skip) {
             voiceDiagLog(`vision skipped (${plan.reason}) — audio priority`);
           }
@@ -2293,7 +2406,10 @@ export default function ChatBox() {
       // Mode order, same as the server: emergency FIRST (112 +
       // nearest hospital), self-harm (14416), prescription refusal,
       // kids health (trusted adult + doctor), early-warning pattern
-      // (doctor this week). Other medical questions fall through to
+      // (doctor this week), ambiguous treatment ask (one gentle
+      // clarifying question — research vs own trouble, never
+      // assume patient). Research-framed asks fall through to
+      // the PubMed research path, never triage. Other medical questions fall through to
       // the server (persona safety rules + PubMed research +
       // disclaimer) — they are no longer blanket-refused.
       const medicalLocale = locale === "hi" ? "hi" : "en";
@@ -2311,6 +2427,8 @@ export default function ChatBox() {
               ? kidsMedicalReply(medicalLocale)
               : medicalIntent.kind === "early-warning"
                 ? earlyWarningReply(medicalLocale, detectEarlyWarning(text).signs)
+                : medicalIntent.kind === "medical-clarify"
+                  ? medicalClarifyReply(medicalLocale)
                 : isLegalVerdictRequest(text)
                   ? legalVerdictRefusalReply(medicalLocale)
                   : isFinancialDecisionRequest(text)
@@ -3170,7 +3288,10 @@ export default function ChatBox() {
   const liveVisionKids = normalizeAudienceMode(profile?.audienceMode) === "kids";
   useEffect(() => {
     if (!liveActive || !cameraOn || liveVisionKids) return;
-    const tick = () => {
+    let captureInFlight = false;
+    const tick = async () => {
+      // PERF round 2: async encode must never overlap itself.
+      if (captureInFlight) return;
       const live = liveCallRef.current;
       if (!live || !callActiveRef.current || !cameraStreamRef.current) return;
       // VISION FIX 2026-12-12: sync the engine's camera state with
@@ -3210,7 +3331,10 @@ export default function ChatBox() {
         }
         return;
       }
-      const frame = captureVisionFrame(plan.steps);
+      captureInFlight = true;
+      const frame = await captureVisionFrame(plan.steps).finally(() => {
+        captureInFlight = false;
+      });
       if (!frame) {
         // Throttled + detailed: Copy log must prove WHY capture
         // fails (paused hidden video vs no track vs no size).
@@ -3241,8 +3365,8 @@ export default function ChatBox() {
         }
       }
     };
-    tick();
-    const timer = setInterval(tick, 1000);
+    void tick();
+    const timer = setInterval(() => void tick(), 1000);
     return () => clearInterval(timer);
   }, [liveActive, cameraOn, liveVisionKids, captureVisionFrame]);
 
@@ -3290,10 +3414,10 @@ export default function ChatBox() {
           audienceMode,
           callbacks: {
             onCaption: (text) => {
-              if (callActiveRef.current) setCallCaption(text);
+              if (callActiveRef.current) paintCallCaption(text);
             },
             onInterim: (text) => {
-              if (callActiveRef.current) setCallInterim(text);
+              if (callActiveRef.current) paintCallInterim(text);
             },
             onSpeakingChange: (isSpeaking) => {
               if (!callActiveRef.current) return;
@@ -3412,7 +3536,7 @@ export default function ChatBox() {
       afterGreeting();
     }
     }
-  }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, profile?.voiceRate, session?.messages.length, startCamera]);
+  }, [assistantName, beginListening, clearSpeakVisual, inCall, locale, paintCallCaption, paintCallInterim, profile?.assistantName, profile?.audienceMode, profile?.name, profile?.tone, profile?.voiceRate, session?.messages.length, startCamera]);
 
   /** Speaker toggle: turning it off stops any voice at once; replies are then not read aloud. */
   const toggleSpeaker = useCallback(() => {
@@ -3639,6 +3763,30 @@ export default function ChatBox() {
     [session?.messages, session?.id],
   );
 
+  // PERF round 2: scene cue changes at most every ~1.5s and cueAt
+  // is stable between changes — previously Date.now() + fresh
+  // caption text every render re-ran both MoodScenes constantly.
+  const rawWorldCue = inCall ? callCaption || callInterim : lastChatMessage?.text;
+  const [worldCue, setWorldCue] = useState<{ text?: string; at?: number }>({});
+  const worldCueAtRef = useRef(0);
+  useEffect(() => {
+    const now = Date.now();
+    const wait = 1500 - (now - worldCueAtRef.current);
+    const apply = () => {
+      worldCueAtRef.current = Date.now();
+      setWorldCue({
+        text: rawWorldCue,
+        at: inCall ? Date.now() : lastChatMessage?.createdAt,
+      });
+    };
+    if (wait <= 0) {
+      apply();
+      return;
+    }
+    const timer = setTimeout(apply, wait);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rawWorldCue, inCall]);
   if (!mounted || !session || !profile) return <Loading />;
 
   const avatarState = stateFromConversation({ listening: listening || callListening, thinking, speaking });
@@ -3652,8 +3800,8 @@ export default function ChatBox() {
   // background" OFF restores the abstract mood scenes exactly.
   const worldEnabled = worldScenesOn && profile.moodBackground !== false;
   const worldMood = sceneMoodFromGlow(moodGlow, avatarState, scene === "angry", kidsMode);
-  const worldCueText = inCall ? callCaption || callInterim : lastChatMessage?.text;
-  const worldCueAt = inCall ? Date.now() : lastChatMessage?.createdAt;
+  const worldCueText = worldCue.text;
+  const worldCueAt = worldCue.at;
   const worldSceneProps = {
     worldEnabled,
     moodGlow: worldMood,
@@ -3992,10 +4140,7 @@ export default function ChatBox() {
             <p className="mt-1 flex h-5 shrink-0 items-center text-sm leading-none text-[#b4b4b4]" aria-live="polite">
               {micMuted ? ce("chat.muted") : callStatus}
             </p>
-            <p className="mt-1 flex h-4 shrink-0 items-center text-xs leading-none tabular-nums text-[#8a8a8a]" aria-label={ce("chat.callDuration")}>
-              {callDuration}
-              {liveActive && <span className="ml-2 text-emerald-300">● Live call</span>}
-            </p>
+            <CallTimer liveActive={liveActive} durationLabel={ce("chat.callDuration")} />
             {/* Variable zone — notes, interim text, caption and the
                 speaking bars all live HERE, below the avatar. This
                 zone is the only part that grows/shrinks (flex-1

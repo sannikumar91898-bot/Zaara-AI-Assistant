@@ -159,7 +159,11 @@ export function detectDomain(text: string): DomainDetection {
   if (!lower) {
     return { primary: "daily-life", domains: ["daily-life"], crossDomain: false, highStakes: false, scores };
   }
-  if (detectMedicalIntent(text).isMedical) scores.medical = 3;
+  const medicalIntent = detectMedicalIntent(text);
+  if (medicalIntent.isMedical) scores.medical = 3;
+  // Research-challenge framing ("ilaaj khojna hai", scientist,
+  // khoj) is Medical + Science synthesis, never a patient visit.
+  if (medicalIntent.framing === "research") scores.science = Math.max(scores.science ?? 0, 2);
   // Ancient Wisdom & Heritage Engine: Ayurveda/Yog/
   // Vrikshayurveda/Vastu/Khagol/Gita-granth asks join as the
   // heritage field, so Ayurveda+Medical, Vrikshayurveda+

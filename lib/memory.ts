@@ -6,6 +6,7 @@
 import { STORAGE_KEYS } from "@/lib/config";
 import type { ChatSession, Locale, MemoryEntry, UserProfile } from "@/lib/types";
 import { newId } from "@/lib/utils";
+import { scheduleIdle } from "@/lib/idle";
 
 export const DEFAULT_PROFILE: UserProfile = {
   name: "",
@@ -62,12 +63,80 @@ export function saveProfile(profile: UserProfile): void {
   writeJson(STORAGE_KEYS.profile, profile);
 }
 
+/*
+ * PERF round 2 (2026-12-12): sessions are the biggest blob on the
+ * device. Every persist used to JSON.parse ALL sessions (upsert)
+ * and JSON.stringify ALL sessions (save) synchronously on the
+ * interaction path — a long-task source behind SANNI's 525ms
+ * input delay. Now: parsed cache keyed by the raw string (reads
+ * are a string compare + shallow copy), and writes are coalesced
+ * into idle time with a pagehide/visibility flush. Deletions
+ * (the list shrank) write IMMEDIATELY — true deletion must never
+ * wait for idle time.
+ */
+let sessionsCacheRaw: string | null = null;
+let sessionsCache: ChatSession[] | null = null;
+let sessionsWriteCancel: (() => void) | null = null;
+let sessionsFlushHooked = false;
+
+function flushSessionsWrite(): void {
+  if (sessionsWriteCancel) {
+    sessionsWriteCancel();
+    sessionsWriteCancel = null;
+  }
+  if (sessionsCache === null || typeof window === "undefined") return;
+  const raw = JSON.stringify(sessionsCache);
+  try {
+    window.localStorage.setItem(STORAGE_KEYS.sessions, raw);
+    sessionsCacheRaw = raw;
+  } catch {
+    // Storage full/unavailable — cache stays authoritative this load.
+  }
+}
+
+function hookSessionsFlush(): void {
+  if (sessionsFlushHooked || typeof window === "undefined") return;
+  sessionsFlushHooked = true;
+  window.addEventListener("pagehide", flushSessionsWrite);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushSessionsWrite();
+  });
+}
+
 export function loadSessions(): ChatSession[] {
-  return readJson<ChatSession[]>(STORAGE_KEYS.sessions, []);
+  if (typeof window === "undefined") return [];
+  let raw: string | null = null;
+  try {
+    raw = window.localStorage.getItem(STORAGE_KEYS.sessions);
+  } catch {
+    return sessionsCache ? [...sessionsCache] : [];
+  }
+  // A pending idle write means the cache is NEWER than storage.
+  if (sessionsCache !== null && (sessionsWriteCancel !== null || raw === sessionsCacheRaw)) {
+    return [...sessionsCache];
+  }
+  try {
+    sessionsCache = raw ? (JSON.parse(raw) as ChatSession[]) : [];
+  } catch {
+    sessionsCache = [];
+  }
+  sessionsCacheRaw = raw;
+  return [...sessionsCache];
 }
 
 export function saveSessions(sessions: ChatSession[]): void {
-  writeJson(STORAGE_KEYS.sessions, sessions);
+  const shrank = sessionsCache !== null && sessions.length < sessionsCache.length;
+  sessionsCache = [...sessions];
+  hookSessionsFlush();
+  if (shrank) {
+    flushSessionsWrite();
+    return;
+  }
+  if (sessionsWriteCancel) return; // one idle write already queued
+  sessionsWriteCancel = scheduleIdle(() => {
+    sessionsWriteCancel = null;
+    flushSessionsWrite();
+  }, 800);
 }
 
 export function loadActiveSessionId(): string | null {

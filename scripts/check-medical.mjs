@@ -196,5 +196,21 @@ check("super-brain routes medical research", read("lib/super-brain.ts").includes
 check("swarm critic medical reject + disclaimer", read("lib/super-brain-run.ts").includes("medicalDraftReject") && read("lib/super-brain-run.ts").includes("polishMedicalReply"));
 check("deletion clears health records", read("lib/deletion.ts").includes("clearHealthRecords()") && read("lib/deletion.ts").includes("HEALTH_RECORDS_KEY"));
 
+/* ---- Research challenge vs patient (SANNI 2026-12-12) ---- */
+const sanniPhrase = "bol raha hun ki cancer jaise bimari ka tumko ilaaj khojna hai";
+check("SANNI exact phrase is research framing", M.detectMedicalFraming(sanniPhrase) === "research");
+check("SANNI exact phrase routes medical-research + PubMed", M.detectMedicalIntent(sanniPhrase).kind === "medical-research" && M.detectMedicalIntent(sanniPhrase).needsResearch === true);
+check("SANNI exact phrase never triage", M.needsTriageQuestions(sanniPhrase) === false);
+check("not-patient research ask routes research", M.detectMedicalIntent("main bimar nahi hoon, cancer ke naye ilaaj par research karo").kind === "medical-research");
+check("scientist framing routes research", M.detectMedicalIntent("scientist cancer ka ilaaj kaise khoj rahe hain, bhavishya me ilaaj kaisa hoga?").kind === "medical-research");
+check("symptom phrase stays patient triage", M.detectMedicalIntent("mujhe pet dard hai").framing === "patient" && M.needsTriageQuestions("mujhe pet dard hai") === true);
+check("patient with disease word stays patient", M.detectMedicalIntent("mujhe diabetes hai, takleef hai").framing === "patient");
+check("red flag in research words still 112 emergency", M.detectMedicalIntent("research karo, mujhe seene me dard ho raha hai").kind === "emergency");
+check("ambiguous treatment ask clarifies, no triage", M.detectMedicalIntent("cancer ka ilaaj kya hai?").kind === "medical-clarify" && M.needsTriageQuestions("cancer ka ilaaj kya hai?") === false);
+const clarify = M.medicalClarifyReply("hi");
+check("clarify asks research vs own trouble, one question", clarify.includes("research ki baat kar rahe ho, ya apni kisi takleef ki?") && (clarify.match(/\?/g) ?? []).length === 1 && clarify.includes("doctor nahi"));
+check("guidance research-not-patient EN+HI+Live", M.MEDICAL_GUIDANCE_EN.includes("Research challenge is NOT a patient") && M.MEDICAL_GUIDANCE_HI.includes("Research challenge mareez nahi hota") && M.MEDICAL_LIVE_LINE.includes("Research challenge is not a patient"));
+check("chatbox + route wire clarify branch", read("components/ChatBox.tsx").includes("medicalClarifyReply(medicalLocale)") && read("app/api/chat/route.ts").includes('"medical-clarify"'));
+
 console.log(`\nMedical checks: ${pass} pass, ${fail} fail`);
 process.exit(fail ? 1 : 0);

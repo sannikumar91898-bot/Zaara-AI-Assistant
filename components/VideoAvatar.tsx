@@ -265,8 +265,8 @@ export default function VideoAvatar({
   // interacts, the next tap/touch anywhere retries the active clip.
   useEffect(() => {
     const unlock = () => playVideo(activeRef.current);
-    window.addEventListener("pointerdown", unlock);
-    window.addEventListener("touchstart", unlock);
+    window.addEventListener("pointerdown", unlock, { passive: true });
+    window.addEventListener("touchstart", unlock, { passive: true });
     return () => {
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("touchstart", unlock);
