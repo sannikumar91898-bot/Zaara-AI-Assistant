@@ -26,8 +26,16 @@
  */
 
 import { detectDomain, isDomainId, type DomainId } from "./domain-router";
+import { EXOPLANET_SEED_SKILL } from "./exoplanet";
 
 export const LEARNED_SKILLS_KEY = "zaara.learned-skills.v1";
+/**
+ * Seed-once flag: built-in lessons (currently the exoplanet-vetting
+ * skill) are written into the vault exactly once. The flag stays
+ * after the user deletes a seeded skill, so true deletion holds —
+ * a deleted seed never comes back. It holds no user content.
+ */
+export const LEARNED_SKILLS_SEEDED_KEY = "zaara.learned-skills.seeded.v1";
 const MAX_LEARNED_SKILLS = 30;
 
 export interface LearnedSkill {
@@ -76,7 +84,44 @@ function writeSkills(list: LearnedSkill[]): void {
   }
 }
 
+/**
+ * Write built-in seed skills into the vault once (first load on this
+ * device). Existing skills are kept; a seed whose name is already
+ * present is not duplicated. After seeding, the flag prevents any
+ * re-seed — deleting a seeded skill removes it for good.
+ */
+function ensureSeededSkills(): void {
+  try {
+    if (typeof window === "undefined" || typeof localStorage === "undefined") return;
+    if (localStorage.getItem(LEARNED_SKILLS_SEEDED_KEY)) return;
+    const existing = readSkills();
+    const seeds = [EXOPLANET_SEED_SKILL].filter(
+      (seed) => !existing.some((s) => s.name.toLowerCase() === seed.name.toLowerCase()),
+    );
+    if (seeds.length) {
+      const now = Date.now();
+      writeSkills([
+        ...seeds.map((seed, i) => ({
+          id: `skill_seed_${seed.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+          name: seed.name,
+          description: seed.description,
+          steps: [...seed.steps],
+          keywords: [...seed.keywords],
+          domain: seed.domain,
+          createdAt: now - i,
+          uses: 0,
+        })),
+        ...existing,
+      ]);
+    }
+    localStorage.setItem(LEARNED_SKILLS_SEEDED_KEY, "1");
+  } catch {
+    // Storage blocked — seeds simply do not persist.
+  }
+}
+
 export function loadLearnedSkills(): LearnedSkill[] {
+  ensureSeededSkills();
   return readSkills().sort((a, b) => b.createdAt - a.createdAt);
 }
 
