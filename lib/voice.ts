@@ -429,27 +429,75 @@ const BARGE_IN_WORDS = new Set([
 ]);
 
 /**
+ * Roman ↔ Devanagari twins of the interrupt words. If her reply says
+ * "suno" (Roman) and the mic hears her echo as "सुनो" (Devanagari),
+ * that is still HER word — never an interruption.
+ */
+const BARGE_IN_TWINS: Record<string, string> = {
+  ruk: "रुक", "रुक": "ruk",
+  ruko: "रुको", "रुको": "ruko",
+  bas: "बस", "बस": "bas",
+  chup: "चुप", "चुप": "chup",
+  sun: "सुन", "सुन": "sun",
+  suno: "सुनो", "सुनो": "suno",
+};
+
+/** Which script dominates a text — for the echo guard below. */
+function dominantScript(text: string): "devanagari" | "latin" | "other" {
+  const devanagari = (text.match(/[ऀ-ॿ]/g) ?? []).length;
+  const latin = (text.match(/[a-zA-Z]/g) ?? []).length;
+  if (devanagari === 0 && latin === 0) return "other";
+  return devanagari >= latin ? "devanagari" : "latin";
+}
+
+/**
  * Barge-in decision: is this interim transcript the USER interrupting,
  * or just Zaara's own voice coming back through the mic (echo)?
  * Her own words are a subset of the text currently being spoken, so
  * they are ignored; the user's own words are mostly NOT in it.
  * - One word: only a real interrupt word ("ruk", "bas", "stop" …)
  *   that she is NOT currently saying.
- * - Two or more words: at least 2 fresh words, and at least half the
- *   words fresh — a half-echoed sentence does not interrupt her.
+ * - Two or more words: an interrupt word plus another fresh word
+ *   ("arre ruko"), or at least 3 fresh words making up at least 60%
+ *   of the transcript — a half-echoed sentence does not interrupt her.
+ * - Script mismatch (reply written in Roman Hinglish, recognition
+ *   returning Devanagari, or the reverse): word comparison is blind
+ *   and EVERY echoed word looks fresh — even a long echoed sentence
+ *   is indistinguishable from the user talking over her. Only an
+ *   explicit interrupt word counts then (her own interrupt words,
+ *   heard in the other script, still count as hers — see
+ *   BARGE_IN_TWINS). Call replies are 1–2 sentences, so she finishes
+ *   quickly and listening resumes; that beats her interrupting
+ *   herself on every reply.
+ *
+ * STUTTER FIX 2026-12-12: the old bar (2 fresh words, 50%) tripped on
+ * her own Sulafat voice through the phone speaker — playback stopped
+ * mid-reply, her own words were sent as the user's turn, and the
+ * next reply stuttered the same way ("ruk ruk jaata hai"). The bar
+ * is higher now, and script mismatch no longer counts echo as fresh.
  * Pure function — unit-tested. Honest limit: on a loud speakerphone
- * her voice can be mis-recognised into fresh-looking words and still
- * trip it; headphones make it near-perfect.
+ * her voice can still be mis-recognised into fresh-looking words;
+ * headphones make it near-perfect.
  */
 export function shouldBargeIn(interim: string, spokenText: string): boolean {
   const words = speechWords(interim);
   if (words.length === 0) return false;
   const spoken = new Set(speechWords(spokenText));
-  if (words.length === 1) {
-    return BARGE_IN_WORDS.has(words[0]) && !spoken.has(words[0]);
+  const hasInterruptWord = words.some(
+    (w) =>
+      BARGE_IN_WORDS.has(w) &&
+      !spoken.has(w) &&
+      !(BARGE_IN_TWINS[w] && spoken.has(BARGE_IN_TWINS[w])),
+  );
+  if (words.length === 1) return hasInterruptWord;
+  const heard = dominantScript(interim);
+  const speaking = dominantScript(spokenText);
+  if (heard !== "other" && speaking !== "other" && heard !== speaking) {
+    return hasInterruptWord;
   }
   const fresh = words.filter((w) => !spoken.has(w));
-  return fresh.length >= 2 && fresh.length / words.length >= 0.5;
+  if (hasInterruptWord && fresh.length >= 2) return true;
+  return fresh.length >= 3 && fresh.length / words.length >= 0.6;
 }
 
 /** Names that usually belong to a clear female system voice. No voice is ever cloned. */
@@ -515,120 +563,278 @@ export function isSpeaking(): boolean {
 
 /** Server voice audio (Gemini/ElevenLabs) — at most one plays at a time. */
 let serverAudio: HTMLAudioElement | null = null;
-/** onEnd waiting on the server audio, if one is playing. */
-let serverOnEnd: (() => void) | null = null;
 /** null = unknown yet, true = the voice route answered, false = no key (503). */
 let serverVoiceKnown: boolean | null = null;
 /** Generation counter — a new speak() or stopSpeaking() invalidates any
  *  in-flight server-voice fetch, so a stopped reply never starts playing. */
 let speakGen = 0;
+/** The speak() currently in flight, so a newer speak()/stopSpeaking()
+ *  can abort its fetches, stop its audio and resolve its onEnd once. */
+let activeSpeak: {
+  finish: () => void;
+  abort: AbortController;
+  stopAudio: () => void;
+} | null = null;
 
-function stopServerAudio(): void {
-  if (serverAudio) {
-    serverAudio.pause();
-    serverAudio.src = "";
-    serverAudio = null;
+/**
+ * Split reply text into server-TTS chunks — STUTTER FIX 2026-12-12.
+ * The old path sent the WHOLE reply in one /api/voice call: Gemini
+ * synthesised all of it, then the phone downloaded one big WAV
+ * (24kHz PCM ≈ 48KB per second of speech) before a single word was
+ * heard — seconds of silence on 4G, "pura reply bolne me time lagta
+ * hai". Now the first chunk is short (fast synthesis, small download,
+ * Zaara starts speaking quickly) and later chunks merge sentences up
+ * to ~280 chars; each is prefetched while the previous one plays, so
+ * there is no gap between sentences. Sentence boundaries are kept
+ * for natural prosody; a single very long sentence is hard-split at
+ * a word boundary. Pure function — unit-tested.
+ */
+export function chunkForServerTts(text: string): string[] {
+  const sentences = splitSentences(text);
+  if (sentences.length === 0) return [];
+  const chunks: string[] = [];
+  let current = "";
+  for (const sentence of sentences) {
+    if (!current) {
+      current = sentence;
+      continue;
+    }
+    const limit = chunks.length === 0 ? 110 : 280;
+    if (current.length + 1 + sentence.length <= limit) {
+      current = `${current} ${sentence}`;
+    } else {
+      chunks.push(current);
+      current = sentence;
+    }
   }
-  // Mirror browser speech: stopping still resolves the pending onEnd once.
-  const cb = serverOnEnd;
-  serverOnEnd = null;
-  cb?.();
+  if (current) chunks.push(current);
+  const out: string[] = [];
+  for (const chunk of chunks) {
+    let rest = chunk;
+    while (rest.length > 320) {
+      const cut = rest.lastIndexOf(" ", 320);
+      const at = cut > 120 ? cut : 320;
+      out.push(rest.slice(0, at).trim());
+      rest = rest.slice(at).trim();
+    }
+    if (rest) out.push(rest);
+  }
+  return out.filter(Boolean);
 }
 
 /**
- * Try the server voice (Gemini Sulafat first, ElevenLabs fallback) for this reply. Returns true when the attempt is
- * resolved without a fallback (audio playing, or played-and-ended, or
- * failed after onEnd fired); false means "fall back to the browser voice"
- * (nothing played and onEnd has NOT fired). onEnd fires exactly once.
+ * One /api/voice attempt for one chunk. Returns the audio blob, or
+ * "unavailable" when the route answered 503 (no key / bad key / quota
+ * — remembered for this page load so later replies skip the round
+ * trip), or null on a transient failure. Never throws.
  */
-async function speakViaServer(
+async function fetchServerAudio(
   text: string,
   locale: Locale,
-  rate: number,
-  gen: number,
-  onEnd?: () => void,
-): Promise<boolean> {
-  if (serverVoiceKnown === false) return false;
-  const cleaned = text.replace(/\s+/g, " ").trim();
-  if (!cleaned) return false;
+  signal: AbortSignal,
+): Promise<Blob | "unavailable" | null> {
+  if (serverVoiceKnown === false) return "unavailable";
   let res: Response;
   try {
     res = await fetch("/api/voice", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: cleaned.slice(0, 2000), locale }),
+      body: JSON.stringify({ text, locale }),
+      signal,
     });
   } catch {
-    return false;
+    return null;
   }
-  if (gen !== speakGen) return false;
   if (res.status === 503) {
-    // No key on the server — remember it for this page load, so every
-    // reply does not waste a round trip. (A redeploy + reload retries.)
     serverVoiceKnown = false;
-    return false;
+    return "unavailable";
   }
-  if (!res.ok) return false;
+  if (!res.ok) return null;
   serverVoiceKnown = true;
-  let blob: Blob;
   try {
-    blob = await res.blob();
+    const blob = await res.blob();
+    return blob.size ? blob : null;
   } catch {
-    return false;
+    return null;
   }
-  if (gen !== speakGen || !blob.size) return false;
-  const audio = new Audio(URL.createObjectURL(blob));
-  // The Settings speed slider still controls the pace, as with the browser voice.
-  audio.playbackRate = clamp(rate * ZAARA_VOICE_RATE, 0.5, 1.5);
-  serverAudio = audio;
-  serverOnEnd = onEnd ?? null;
-  let done = false;
-  const finishOnce = () => {
-    if (done) return;
-    done = true;
-    URL.revokeObjectURL(audio.src);
-    if (serverAudio === audio) serverAudio = null;
-    if (serverOnEnd === onEnd) serverOnEnd = null;
-    onEnd?.();
-  };
-  audio.onended = finishOnce;
-  audio.onerror = finishOnce;
-  try {
-    await audio.play();
-  } catch {
-    // Play was blocked — resolve here so the caller does NOT fall back
-    // to the browser voice and speak the same reply twice.
-    finishOnce();
-    return true;
+}
+
+/**
+ * Play one downloaded chunk. Resolves "ended" when it finishes (or is
+ * stopped via the registered stop function), "error" on a decode/
+ * playback error, "blocked" when the browser refuses play() — the
+ * caller then resolves without falling back, so the same reply is
+ * never spoken twice.
+ */
+function playServerBlob(
+  blob: Blob,
+  rate: number,
+  registerStop: (stop: () => void) => void,
+): Promise<"ended" | "error" | "blocked"> {
+  return new Promise((resolve) => {
+    const audio = new Audio(URL.createObjectURL(blob));
+    // The Settings speed slider still controls the pace, as with the browser voice.
+    audio.playbackRate = clamp(rate * ZAARA_VOICE_RATE, 0.5, 1.5);
+    serverAudio = audio;
+    let done = false;
+    const settle = (result: "ended" | "error" | "blocked") => {
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(audio.src);
+      if (serverAudio === audio) serverAudio = null;
+      resolve(result);
+    };
+    audio.onended = () => settle("ended");
+    audio.onerror = () => settle("error");
+    registerStop(() => {
+      audio.pause();
+      settle("ended");
+    });
+    audio.play().catch(() => settle("blocked"));
+  });
+}
+
+/** Injected pieces of the chunk queue — real ones in speak(), stubs in tests. */
+export interface ServerSpeakDeps {
+  fetchAudio: (text: string, signal: AbortSignal) => Promise<Blob | "unavailable" | null>;
+  playAudio: (blob: Blob) => Promise<"ended" | "error" | "blocked">;
+  /** Browser-voice fallback for the unspoken tail; must call done once. */
+  speakBrowser: (text: string, done: () => void) => boolean;
+  /** Fired once, when the first chunk is about to play. */
+  onStart?: () => void;
+  /** Fired once, when everything has been spoken (or resolved). */
+  onEnd?: () => void;
+  /** False once a newer speak()/stopSpeaking() superseded this queue. */
+  isCurrent: () => boolean;
+  signal: AbortSignal;
+}
+
+/**
+ * Play server-TTS chunks back to back, prefetching each next chunk
+ * while the current one plays — no synthesis/download gap between
+ * sentences (STUTTER FIX 2026-12-12). Returns true when handled
+ * (audio played, tail read by the browser voice, or superseded —
+ * the superseder owns onEnd then); false only when NOTHING played,
+ * so the caller can fall back to the browser voice for the whole
+ * reply exactly as before.
+ */
+export async function runServerSpeakQueue(
+  chunks: string[],
+  deps: ServerSpeakDeps,
+): Promise<boolean> {
+  if (chunks.length === 0) return false;
+  let started = false;
+  let nextFetch: Promise<Blob | "unavailable" | null> | null = deps.fetchAudio(
+    chunks[0],
+    deps.signal,
+  );
+  for (let i = 0; i < chunks.length; i++) {
+    const audio = await nextFetch;
+    nextFetch = null;
+    if (!deps.isCurrent()) return true;
+    if (!audio || audio === "unavailable") {
+      if (!started) return false;
+      // Mid-reply failure (quota/network): the browser voice reads
+      // the rest at once — Zaara never stops mid-sentence.
+      const rest = chunks.slice(i).join(" ");
+      const ok = deps.speakBrowser(rest, () => deps.onEnd?.());
+      if (!ok) deps.onEnd?.();
+      return true;
+    }
+    // Prefetch the next chunk while this one plays.
+    if (i + 1 < chunks.length) {
+      nextFetch = deps.fetchAudio(chunks[i + 1], deps.signal);
+    }
+    if (!started) {
+      started = true;
+      deps.onStart?.();
+    }
+    const result = await deps.playAudio(audio);
+    if (!deps.isCurrent()) return true;
+    if (result === "blocked") {
+      // Play was blocked — resolve here so the caller does NOT fall
+      // back to the browser voice and speak the same reply twice.
+      deps.onEnd?.();
+      return true;
+    }
+    // "error" on one chunk: skip it and keep going — the next chunk
+    // is already prefetched, so the reply does not stall.
   }
+  deps.onEnd?.();
   return true;
 }
 
 /**
  * Speak only the given reply text, in the user's language.
- * The server voice is tried first; any failure falls back to the
- * browser voice, and if neither can speak, onEnd still fires once so the
- * call loop never stalls in the "speaking" phase. Returns true when some
- * voice path may speak, false only when nothing can. A new speak() (or
- * stopSpeaking) always wins over anything already speaking.
+ * The server voice is tried first (sentence chunks with prefetch);
+ * any failure falls back to the browser voice, and if neither can
+ * speak, onEnd still fires once so the call loop never stalls in the
+ * "speaking" phase. onStart fires once when sound actually begins —
+ * the call loop uses it to start the barge-in echo guard from the
+ * real audio start, not from the (seconds earlier) speak() call.
+ * Returns true when some voice path may speak, false only when
+ * nothing can. A new speak() (or stopSpeaking) always wins over
+ * anything already speaking — including a sentence speaker still
+ * reading a streamed reply, so two voices never overlap.
  */
-export function speak(text: string, locale: Locale, rate = 1, onEnd?: () => void): boolean {
+export function speak(
+  text: string,
+  locale: Locale,
+  rate = 1,
+  onEnd?: () => void,
+  onStart?: () => void,
+): boolean {
   if (!text.trim()) return false;
   speakGen += 1;
   const gen = speakGen;
-  stopServerAudio();
-  void speakViaServer(text, locale, rate, gen, onEnd).then((handled) => {
+  activeSpeak?.abort.abort();
+  activeSpeak?.stopAudio();
+  activeSpeak?.finish();
+  activeSpeak = null;
+  for (const speaker of [...liveSentenceSpeakers]) speaker.cancel();
+  if (speechSynthesisSupported()) window.speechSynthesis.cancel();
+
+  let endFired = false;
+  const finishOnce = () => {
+    if (endFired) return;
+    endFired = true;
+    onEnd?.();
+  };
+  const abort = new AbortController();
+  let stopCurrentAudio: () => void = () => {};
+  activeSpeak = { finish: finishOnce, abort, stopAudio: () => stopCurrentAudio() };
+
+  // Cap total spoken text to protect the free quotas (the route caps
+  // each chunk request at 2000 chars; chunks are far smaller).
+  const chunks = chunkForServerTts(text.replace(/\s+/g, " ").trim().slice(0, 3000));
+  void runServerSpeakQueue(chunks, {
+    fetchAudio: (chunkText, signal) => fetchServerAudio(chunkText, locale, signal),
+    playAudio: (blob) =>
+      playServerBlob(blob, rate, (stop) => {
+        stopCurrentAudio = stop;
+      }),
+    speakBrowser: (rest, done) => speakViaBrowser(rest, locale, rate, done, onStart),
+    onStart,
+    onEnd: finishOnce,
+    isCurrent: () => gen === speakGen,
+    signal: abort.signal,
+  }).then((handled) => {
     if (gen !== speakGen) return;
+    if (activeSpeak?.finish === finishOnce) activeSpeak = null;
     if (handled) return;
-    const ok = speakViaBrowser(text, locale, rate, onEnd);
-    if (!ok) onEnd?.();
+    const ok = speakViaBrowser(text, locale, rate, finishOnce, onStart);
+    if (!ok) finishOnce();
   });
   return speechSynthesisSupported() || serverVoiceKnown !== false;
 }
 
 export function stopSpeaking(): void {
   speakGen += 1;
-  stopServerAudio();
+  activeSpeak?.abort.abort();
+  activeSpeak?.stopAudio();
+  // Mirror browser speech: stopping still resolves the pending onEnd once.
+  activeSpeak?.finish();
+  activeSpeak = null;
   // A streaming sentence speaker is voice too — stopping cancels it
   // (no onEnd: a stopped reply never resumes listening by itself,
   // the caller decides what happens next).
@@ -661,7 +867,13 @@ function splitForSpeech(text: string): string[] {
  * Same behaviour as before: chunks, female-preferred system voice,
  * slightly higher pitch. Returns false when speech is unavailable.
  */
-function speakViaBrowser(text: string, locale: Locale, rate = 1, onEnd?: () => void): boolean {
+function speakViaBrowser(
+  text: string,
+  locale: Locale,
+  rate = 1,
+  onEnd?: () => void,
+  onStart?: () => void,
+): boolean {
   if (!speechSynthesisSupported() || !text.trim()) return false;
   const chunks = splitForSpeech(text);
   if (chunks.length === 0) return false;
@@ -690,6 +902,9 @@ function speakViaBrowser(text: string, locale: Locale, rate = 1, onEnd?: () => v
     // Slightly higher pitch so the voice suits her — soft, feminine.
     utterance.pitch = 1.15;
     if (voice) utterance.voice = voice;
+    // Real audio start (first chunk only) — the call loop's echo
+    // guard counts from here, not from the speak() call.
+    if (index === 1 && onStart) utterance.onstart = () => onStart();
     utterance.onend = speakNext;
     utterance.onerror = finish;
     window.speechSynthesis.speak(utterance);

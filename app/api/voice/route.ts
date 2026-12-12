@@ -44,6 +44,29 @@ type VoiceAttempt =
   | { ok: true; buf: ArrayBuffer; contentType: string }
   | { ok: false; kind: "unavailable" | "failed"; reason?: string };
 
+/**
+ * Downsample 16-bit mono PCM (linear interpolation) — STUTTER FIX
+ * 2026-12-12. Gemini returns 24kHz PCM = 48KB per second of speech;
+ * at 16kHz it is 32KB/s, a third less to download on a mobile
+ * connection, with no audible loss for a speaking voice. Smaller
+ * audio = Zaara starts sooner and prefetches stay ahead of playback.
+ */
+function downsamplePcm16(pcm: Buffer, fromRate: number, toRate: number): Buffer {
+  if (fromRate <= toRate) return pcm;
+  const inSamples = Math.floor(pcm.length / 2);
+  const outSamples = Math.floor((inSamples * toRate) / fromRate);
+  const out = Buffer.alloc(outSamples * 2);
+  for (let i = 0; i < outSamples; i++) {
+    const pos = (i * fromRate) / toRate;
+    const idx = Math.floor(pos);
+    const frac = pos - idx;
+    const a = pcm.readInt16LE(idx * 2);
+    const b = idx + 1 < inSamples ? pcm.readInt16LE((idx + 1) * 2) : a;
+    out.writeInt16LE(Math.round(a + (b - a) * frac), i * 2);
+  }
+  return out;
+}
+
 /** Wrap raw 16-bit mono PCM in a WAV container the browser can play. */
 function pcmToWav(pcm: Buffer, sampleRate: number): Buffer {
   const header = Buffer.alloc(44);
@@ -132,7 +155,12 @@ async function tryGeminiTts(text: string): Promise<VoiceAttempt> {
       if (!pcm.length) return { ok: false, kind: "failed" };
       const rateMatch = /rate=(\d+)/.exec(part?.inlineData?.mimeType ?? "");
       const sampleRate = rateMatch ? Number(rateMatch[1]) : 24000;
-      const wav = pcmToWav(pcm, sampleRate);
+      // 24kHz → 16kHz: a third less audio to download per chunk
+      // (stutter fix — see downsamplePcm16).
+      const wav =
+        sampleRate > 16000
+          ? pcmToWav(downsamplePcm16(pcm, sampleRate, 16000), 16000)
+          : pcmToWav(pcm, sampleRate);
       return {
         ok: true,
         buf: wav.buffer.slice(wav.byteOffset, wav.byteOffset + wav.byteLength) as ArrayBuffer,

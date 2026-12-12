@@ -2158,13 +2158,21 @@ export default function ChatBox() {
           // Stale session (superseded by a newer watch/listen) — its
           // results must never reach this turn.
           if (bargeListenRef.current !== handle) return;
-          if (Date.now() - speakStartedAtRef.current < 500) return;
+          // Echo guard counts from REAL audio start (speak's onStart
+          // resets speakStartedAtRef) — STUTTER FIX 2026-12-12: the
+          // old 500ms from the speak() call expired during Gemini
+          // synthesis+download, so her own voice tripped barge-in.
+          if (Date.now() - speakStartedAtRef.current < 1000) return;
           if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
           if (shouldBargeIn(transcript, spokenSoFarRef.current)) interruptSpeech(transcript);
         },
         onResult: (transcript) => {
           if (bargeListenRef.current !== handle) return;
-          if (Date.now() - speakStartedAtRef.current < 500) return;
+          // Echo guard counts from REAL audio start (speak's onStart
+          // resets speakStartedAtRef) — STUTTER FIX 2026-12-12: the
+          // old 500ms from the speak() call expired during Gemini
+          // synthesis+download, so her own voice tripped barge-in.
+          if (Date.now() - speakStartedAtRef.current < 1000) return;
           if (!callActiveRef.current || callPhaseRef.current !== "speaking") return;
           if (shouldBargeIn(transcript, spokenSoFarRef.current)) interruptSpeech(transcript);
         },
@@ -2457,7 +2465,9 @@ export default function ChatBox() {
     spokenSoFarRef.current = callGreeting;
     speakStartedAtRef.current = Date.now();
     beginBargeWatch();
-    const started = speak(callGreeting, locale, rate, afterGreeting);
+    const started = speak(callGreeting, locale, rate, afterGreeting, () => {
+      speakStartedAtRef.current = Date.now();
+    });
     if (!started) {
       // P0 FIX 2026-12-11 (QA audit): no voice path at all — no
       // ElevenLabs AND no browser TTS. Say so plainly in the call
@@ -2590,7 +2600,9 @@ export default function ChatBox() {
     spokenSoFarRef.current = last.text;
     speakStartedAtRef.current = Date.now();
     beginBargeWatch();
-    const started = speak(last.text, locale, rate, afterSpeech);
+    const started = speak(last.text, locale, rate, afterSpeech, () => {
+      speakStartedAtRef.current = Date.now();
+    });
     if (!started) {
       stopBargeWatch();
       afterSpeech();
