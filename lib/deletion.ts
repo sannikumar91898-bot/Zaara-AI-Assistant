@@ -36,6 +36,11 @@ import {
 import { clearLearnedSkills, scrubLearnedSkills } from "./learned-skills";
 import { clearDecisionLog, scrubDecisionLog } from "./decision-engine";
 import { clearResearchMemories, scrubResearchMemories } from "./research-memory";
+import {
+  clearResearchTopics,
+  RESEARCH_TOPICS_KEY,
+  scrubResearchTopics,
+} from "./self-research";
 import { STORAGE_KEYS } from "./config";
 import { clearHealthRecords, clearTriageState, HEALTH_RECORDS_KEY, scrubHealthRecords, scrubTriageStates, TRIAGE_STATE_KEY } from "./medical";
 
@@ -50,6 +55,7 @@ const CONTENT_KEYS = [
   "zaara.autonomous-log.v1",
   "zaara.decision-log.v1",
   "zaara.research-memory.v1",
+  RESEARCH_TOPICS_KEY,
   HEALTH_RECORDS_KEY,
   TRIAGE_STATE_KEY,
 ];
@@ -132,6 +138,7 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubSchedules(needle);
     scrubDecisionLog(needle);
     scrubResearchMemories(needle);
+    scrubResearchTopics(needle);
     scrubHealthRecords(needle);
     scrubTriageStates(needle);
     scrubAutonomousLog(needle);
@@ -172,6 +179,7 @@ export function deleteChatEverywhere(sessionId: string): DeletionReport {
     pendingRemoved += scrubPendingSuperBrainTasks(snippet.slice(0, 80));
     skillsRemoved += scrubLearnedSkills(snippet.slice(0, 80));
     scrubResearchMemories(snippet.slice(0, 80));
+    scrubResearchTopics(snippet.slice(0, 80));
   }
   return {
     gone: !loadSessions().some((s) => s.id === sessionId),
@@ -194,6 +202,7 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearLearnedSkills();
   clearDecisionLog();
   clearResearchMemories();
+  clearResearchTopics();
   clearHealthRecords();
   clearTriageState();
   saveSchedules([]);

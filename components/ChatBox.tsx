@@ -40,8 +40,20 @@ import {
 } from "@/lib/super-brain";
 import { learnedSkillAnnouncement, loadLearnedSkills, markLearnedSkillUsed, saveLearnedSkill } from "@/lib/learned-skills";
 import { recallResearchMemories, saveResearchMemory } from "@/lib/research-memory";
+import {
+  addResearchTopic,
+  addTopicReply,
+  detectSelfResearchCommand,
+  dueResearchTopics,
+  loadResearchTopics,
+  recentResearchDigestLines,
+  recordTopicUpdate,
+  topicListReply,
+  whatsNewReply,
+  type ResearchTopic,
+} from "@/lib/self-research";
 import { deleteChatEverywhere } from "@/lib/deletion";
-import { logDecision } from "@/lib/decision-engine";
+import { decide, logDecision } from "@/lib/decision-engine";
 import { AUDIENCE_MODE_INFO, examplesForMode, looksLikeChildMessage, normalizeAudienceMode, type AudienceMode } from "@/lib/audience";
 import type { GmailPendingSend } from "@/lib/gmail";
 import { gmailCancelledReply, isGmailAffirmation, isGmailRefusal } from "@/lib/gmail-intents";
@@ -566,6 +578,8 @@ export default function ChatBox() {
   // Due-schedules check runs once per mount (StrictMode double-mount
   // safe: the ref + markScheduleRun-before-trigger guard it).
   const schedulesCheckedRef = useRef(false);
+  // Self-Research daily due check — once per mount, same guard.
+  const researchCheckedRef = useRef(false);
   // Call mode: a continuous voice conversation — listen, send the
   // transcript through the same send() path, speak the reply aloud,
   // then listen again until the user ends the call.
@@ -878,6 +892,118 @@ export default function ChatBox() {
         } catch {
           // A failed schedule run must never break the chat opening.
         }
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ---- Self-Research: topics she keeps updated herself ---- */
+
+  /** Append her own message (research update results arrive async). */
+  const appendAssistantMessage = useCallback((text: string) => {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const next = { ...prev, messages: [...prev.messages, makeAssistantMessage(text)] };
+      upsertSession(next);
+      return next;
+    });
+  }, []);
+
+  /**
+   * Run one topic's update through the server worker (real APIs,
+   * deduped), then record it on this device: topic stamps, dedupe
+   * memory, and research memory when genuinely new papers came.
+   * Kids mode never saves research — callers gate before this.
+   * Returns the summary text, or null when the worker could not run.
+   */
+  const runResearchTopicUpdate = useCallback(
+    async (topic: ResearchTopic): Promise<string | null> => {
+      try {
+        const res = await fetch("/api/workers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "self-research",
+            input: JSON.stringify({
+              id: topic.id,
+              name: topic.name,
+              query: topic.query,
+              domain: topic.domain,
+              seenPaperKeys: topic.seenPaperKeys.slice(-80),
+            }),
+            locale,
+          }),
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { job?: { id: string } };
+        const jobId = data.job?.id;
+        if (!jobId) return null;
+        let job: WorkerJob | null = null;
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const poll = await fetch(`/api/workers?id=${encodeURIComponent(jobId)}`);
+          if (!poll.ok) break;
+          const pj = (await poll.json()) as { job?: WorkerJob };
+          if (!pj.job) break;
+          job = pj.job;
+          if (job.status === "done" || job.status === "failed" || job.status === "cancelled") break;
+        }
+        if (!job || job.status !== "done" || !job.researchUpdate) return null;
+        saveStoredJobs([job]);
+        const update = job.researchUpdate;
+        if (update.ok) {
+          recordTopicUpdate(topic.id, {
+            newPapers: update.newPapers,
+            summary: update.summary,
+            checkedAt: update.checkedAt,
+          });
+          if (update.newPapers.length > 0) {
+            saveResearchMemory({
+              question: `Research update: ${topic.name}`,
+              summary: update.summary.slice(0, 600),
+              papers: update.newPapers,
+            });
+          }
+          logDecision({
+            action: "background-research",
+            what: `Research update: ${topic.name} (${update.newPapers.length} new)`,
+            why: "Daily self-research check with real citations; saved on this device.",
+            outcome: "acted",
+          });
+        }
+        return update.summary;
+      } catch {
+        return null;
+      }
+    },
+    [locale],
+  );
+
+  // Self-Research daily due check — Tier 1: with Autonomous mode ON
+  // she updates due topics herself when the app opens (max 3 per
+  // open, quota-safe); with it OFF she only updates when asked.
+  // Honest limit: nothing runs while the app is closed (free plan).
+  // Kids mode never saves research topics or findings.
+  useEffect(() => {
+    if (researchCheckedRef.current) return;
+    researchCheckedRef.current = true;
+    if (normalizeAudienceMode(loadProfile().audienceMode) === "kids") return;
+    const verdict = decide("background-research", loadAutonomousSetting());
+    if (!verdict.actNow) return;
+    const due = dueResearchTopics().slice(0, 3);
+    if (due.length === 0) return;
+    void (async () => {
+      const summaries: string[] = [];
+      for (const topic of due) {
+        const summary = await runResearchTopicUpdate(topic);
+        if (summary) summaries.push(summary);
+      }
+      if (summaries.length) {
+        const head =
+          locale === "hi"
+            ? "Subah ki salaam... tumhari research topics ki roz ki jaanch ho gayi."
+            : "Good morning... the daily check on your research topics is done.";
+        appendAssistantMessage(`${head}\n\n${summaries.join("\n\n")}`);
       }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1357,6 +1483,17 @@ export default function ChatBox() {
               const recalled = lastUser ? recallResearchMemories(lastUser.text) : [];
               return recalled.length ? { researchMemories: recalled } : {};
             })(),
+            // Self-Research fresh findings ride along so the
+            // Morning Digest can show them (kids: never).
+            ...(normalizeAudienceMode(profile?.audienceMode) !== "kids"
+              ? (() => {
+                  const lines = recentResearchDigestLines(
+                    loadResearchTopics(),
+                    locale === "hi" ? "hi" : "en",
+                  );
+                  return lines.length ? { researchUpdates: lines } : {};
+                })()
+              : {}),
             // CALL MODE (2026-12-11): the server answers in 1–2 short
             // conversational sentences for this turn only — text chat
             // never sends this flag, so full replies stay full.
@@ -1808,6 +1945,10 @@ export default function ChatBox() {
           researchMemories: recallResearchMemories(
             [...baseMessages].reverse().find((m) => m.role === "user")?.text ?? "",
           ),
+          researchUpdates:
+            normalizeAudienceMode(profile?.audienceMode) !== "kids"
+              ? recentResearchDigestLines(loadResearchTopics(), locale === "hi" ? "hi" : "en")
+              : [],
           // fal.ai server guard — the photo travels ONLY when the last
           // user message asks to make an image/video from it.
           ...(attachedImage ? { attachedImage } : {}),
@@ -2272,6 +2413,92 @@ export default function ChatBox() {
         }
       }
 
+      // Self-Research commands (2026-12-12) — typed chat only:
+      // "antariksh par research karo aur yaad rakho" saves a topic
+      // and runs its first update; "meri research update karo"
+      // checks every topic now; "kya naya mila?" answers from saved
+      // findings. Topics live on this device, so this is handled
+      // here like autonomous/remember commands. Kids mode never
+      // saves research topics or findings. Simple/emotional talk
+      // never matches the detector, so it never spawns work.
+      if (!callActiveRef.current) {
+        const researchCmd = detectSelfResearchCommand(text);
+        if (researchCmd) {
+          const replyLocale = locale === "hi" ? "hi" : "en";
+          if (kidsTurn) {
+            const reply =
+              replyLocale === "hi"
+                ? "Wah, kitni achhi jigyasa hai! Main bachchon ke liye research save nahi karti — bas saath me hairan hote hain. Batao, is baare me kya jaanna hai?"
+                : "What lovely curiosity! I do not save research for children — we just wonder together. Tell me, what would you like to know about it?";
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            return;
+          }
+          if (researchCmd.kind === "list-topics") {
+            const reply = topicListReply(loadResearchTopics(), replyLocale);
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            return;
+          }
+          if (researchCmd.kind === "whats-new") {
+            const reply = whatsNewReply(loadResearchTopics(), replyLocale);
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            return;
+          }
+          if (researchCmd.kind === "add-topic") {
+            const added = addResearchTopic(researchCmd.topic);
+            const reply = added
+              ? addTopicReply(added.topic, replyLocale, {
+                  existed: added.existed,
+                  autonomousOn: loadAutonomousSetting(),
+                })
+              : replyLocale === "hi"
+                ? "Topic save nahi ho paya — research list bhari hui hai ya naam bahut chhota hai. Workers page par purana topic delete karke phir kaho."
+                : "That topic could not be saved — the research list is full or the name is too short. Delete an old topic on the Workers page and ask again.";
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            if (added && !added.existed) {
+              logDecision({
+                action: "background-research",
+                what: `Research topic added: ${added.topic.name}`,
+                why: "User asked her to research it and remember; daily updates saved on this device.",
+                outcome: "acted",
+              });
+              // First update right away — "research karo aur yaad rakho".
+              void runResearchTopicUpdate(added.topic).then((summary) => {
+                if (summary) appendAssistantMessage(summary);
+              });
+            }
+            return;
+          }
+          // update-all — explicit ask is the consent (Tier 1 work,
+          // user-triggered), autonomous setting does not gate it.
+          const topics = loadResearchTopics();
+          const reply =
+            topics.length === 0
+              ? replyLocale === "hi"
+                ? "Abhi koi research topic save nahi hai. Kaho \"antariksh par research karo aur yaad rakho\" — main shuru kar dungi."
+                : "No research topic is saved yet. Say \"research space and remember it\" — I will start right away."
+              : replyLocale === "hi"
+                ? `Theek hai, ${topics.length} topics ki taaza research jaanch rahi hoon — nayi khoj mili to karke yaad rakhungi aur bata dungi.`
+                : `Alright, checking the latest research on ${topics.length} topics — anything genuinely new will be saved and I will tell you.`;
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          if (topics.length) {
+            void (async () => {
+              const summaries: string[] = [];
+              for (const topic of topics.slice(0, 5)) {
+                const summary = await runResearchTopicUpdate(topic);
+                if (summary) summaries.push(summary);
+              }
+              if (summaries.length) appendAssistantMessage(summaries.join("\n\n"));
+            })();
+          }
+          return;
+        }
+      }
+
       // A message that looks like it comes from a child — SUGGEST Kids
       // mode once (a banner above the composer). Never switches the
       // mode by itself; the user (or parent) taps to switch.
@@ -2326,7 +2553,7 @@ export default function ChatBox() {
 
       await fetchReply(withUser.messages);
     },
-    [clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, runFalGeneration, session, showSpeakingFor, thinking],
+    [appendAssistantMessage, clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, profile?.audienceMode, runFalGeneration, runResearchTopicUpdate, session, showSpeakingFor, thinking],
   );
 
   // The call loop calls send() from recognition callbacks, which must

@@ -179,6 +179,12 @@ export interface DigestInput {
   locale: Locale;
   /** Long-term memories from earlier chats (this device only). */
   memories?: { key: string; value: string }[];
+  /**
+   * Self-Research update lines from this device (recent topic
+   * findings, already formatted — lib/self-research.ts). Shown
+   * only when fresh updates really exist; never invented here.
+   */
+  researchUpdates?: string[];
   now?: Date;
 }
 
@@ -237,6 +243,13 @@ export function buildMorningDigest(input: DigestInput): string {
   if (others.length > 0) {
     lines.push(hi ? `Yaad rakhne wali baatein:` : `Things to remember:`);
     for (const o of others) lines.push(`- ${o.value}`);
+  }
+  const researchLines = (input.researchUpdates ?? [])
+    .map((l) => l.trim().slice(0, 300))
+    .filter(Boolean)
+    .slice(0, 4);
+  if (researchLines.length > 0) {
+    lines.push(...researchLines);
   }
   lines.push(
     hi

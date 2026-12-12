@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 /** Background swarm needs the full window — ack already returned. */
 export const maxDuration = 60;
 
-const WORKER_TYPES: WorkerType[] = ["research", "content", "monitor", "posting", "digest", "analytics", "superbrain"];
+const WORKER_TYPES: WorkerType[] = ["research", "content", "monitor", "posting", "digest", "analytics", "superbrain", "self-research"];
 
 /**
  * GET /api/workers — list jobs in this server session's registry.

@@ -52,7 +52,7 @@ import type { DomainId } from "./domain-router";
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-export type WorkerType = "research" | "content" | "monitor" | "posting" | "digest" | "analytics" | "superbrain";
+export type WorkerType = "research" | "content" | "monitor" | "posting" | "digest" | "analytics" | "superbrain" | "self-research";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -101,6 +101,22 @@ export interface WorkerJob {
     summary: string;
     papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
   };
+  /**
+   * Self-Research only: one topic's daily update outcome. The
+   * client records it on the device (topic stamps + dedupe memory
+   * + research memory) — the server never writes device storage.
+   * ok:false means every source failed; nothing is marked checked.
+   */
+  researchUpdate?: {
+    ok: boolean;
+    topicId: string;
+    topicName: string;
+    newPapers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
+    summary: string;
+    answered: string[];
+    failed: string[];
+    checkedAt: number;
+  };
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
@@ -146,7 +162,9 @@ export function createJob(type: WorkerType, title: string, input: string): Worke
     title: title.slice(0, 120) || type,
     status: "queued",
     progress: 0,
-    input: input.slice(0, 1000),
+    // Self-research input is JSON carrying the dedupe memory
+    // (seen paper titles) — it needs more room than a chat ask.
+    input: input.slice(0, type === "self-research" ? 6000 : 1000),
     createdAt: new Date().toISOString(),
   };
   registry.set(job.id, job);
@@ -363,6 +381,7 @@ export function buildResearchCallModel(temperature = 0.3): ((messages: ModelMess
 
 const WORKER_LABELS: Record<WorkerType, string> = {
   superbrain: "Deep think",
+  "self-research": "Research update",
   research: "Research",
   content: "Content",
   monitor: "Monitor",
@@ -398,6 +417,55 @@ async function executeWorkerJob(job: WorkerJob, ctx: WorkerContext): Promise<voi
       // so this module stays light for the other worker types.
       const { runSuperBrain } = await import("./super-brain-run");
       await runSuperBrain(job, ctx, setJob);
+      return;
+    }
+
+    if (job.type === "self-research") {
+      // Self-Research daily update (2026-12-12): newest real papers
+      // for one saved topic, deduped against what the device has
+      // already seen. No model call — citations come only from the
+      // APIs (PubMed / arXiv / Semantic Scholar). Input is JSON
+      // from the device ({topicId,name,query,domain,seenPaperKeys});
+      // a plain topic name still works as a one-off check.
+      setJob(job, { progress: 30 });
+      const { runTopicUpdate, queryForTopicName, domainForTopicName } =
+        await import("./self-research");
+      let topic: {
+        id: string;
+        name: string;
+        query: string;
+        domain: DomainId;
+        seenPaperKeys: string[];
+      };
+      try {
+        const parsed = JSON.parse(job.input) as Partial<typeof topic>;
+        topic = {
+          id: String(parsed.id ?? "topic_adhoc"),
+          name: String(parsed.name ?? job.input).slice(0, 80),
+          query: String(parsed.query ?? queryForTopicName(String(parsed.name ?? job.input))).slice(0, 120),
+          domain: (parsed.domain ?? domainForTopicName(String(parsed.name ?? job.input))) as DomainId,
+          seenPaperKeys: Array.isArray(parsed.seenPaperKeys)
+            ? parsed.seenPaperKeys.map(String).slice(0, 200)
+            : [],
+        };
+      } catch {
+        topic = {
+          id: "topic_adhoc",
+          name: job.input.slice(0, 80),
+          query: queryForTopicName(job.input),
+          domain: domainForTopicName(job.input),
+          seenPaperKeys: [],
+        };
+      }
+      const update = await runTopicUpdate(topic, { locale: hi ? "hi" : "en" });
+      setJob(job, {
+        status: "done",
+        progress: 100,
+        result: update.summary,
+        sources: update.newPapers.map((p) => ({ title: p.title, url: p.url })),
+        researchUpdate: update,
+        finishedAt: new Date().toISOString(),
+      });
       return;
     }
 

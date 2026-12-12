@@ -18,7 +18,17 @@ import {
 import { SKILLS } from "@/lib/skills";
 import { deleteLearnedSkill, loadLearnedSkills, type LearnedSkill } from "@/lib/learned-skills";
 import { deleteDecisionLogEntry, loadDecisionLog, type DecisionLogEntry } from "@/lib/decision-engine";
-import { deleteResearchMemory, loadResearchMemories, type ResearchMemory } from "@/lib/research-memory";
+import { deleteResearchMemory, loadResearchMemories, saveResearchMemory, type ResearchMemory } from "@/lib/research-memory";
+import {
+  addResearchTopic,
+  deleteResearchTopic,
+  loadResearchTopics,
+  recordTopicUpdate,
+  SELF_RESEARCH_BACKGROUND_NOTE,
+  type ResearchTopic,
+} from "@/lib/self-research";
+import { loadProfile } from "@/lib/memory";
+import { normalizeAudienceMode } from "@/lib/audience";
 import { BACKGROUND_LOOP_NOTE } from "@/lib/super-brain";
 
 /**
@@ -45,6 +55,10 @@ export default function WorkersPage() {
   const [confirmDeleteSkill, setConfirmDeleteSkill] = useState<string | null>(null);
   const [researchMemories, setResearchMemories] = useState<ResearchMemory[]>([]);
   const [confirmDeleteResearch, setConfirmDeleteResearch] = useState<string | null>(null);
+  const [researchTopics, setResearchTopics] = useState<ResearchTopic[]>([]);
+  const [newTopic, setNewTopic] = useState("");
+  const [confirmDeleteTopic, setConfirmDeleteTopic] = useState<string | null>(null);
+  const [updatingTopic, setUpdatingTopic] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const stored = loadStoredJobs();
@@ -53,6 +67,7 @@ export default function WorkersPage() {
     setLearnedSkills(loadLearnedSkills());
     setDecisionLog(loadDecisionLog());
     setResearchMemories(loadResearchMemories());
+    setResearchTopics(loadResearchTopics());
     try {
       const res = await fetch("/api/workers");
       if (!res.ok) return;
@@ -162,6 +177,103 @@ export default function WorkersPage() {
     // Cancel the server copy too, or the daily cron would keep
     // running a schedule the user just deleted.
     void cancelServerScheduleJobs(id);
+  };
+
+  /* ---- Knowledge vault: research topics she keeps updated ---- */
+  const kidsMode = normalizeAudienceMode(loadProfile().audienceMode) === "kids";
+
+  const addTopic = () => {
+    if (kidsMode) {
+      setNotice("Research topics are not saved in Kids mode.");
+      return;
+    }
+    const clean = newTopic.trim();
+    if (!clean) return;
+    const added = addResearchTopic(clean);
+    if (!added) {
+      setNotice("That topic could not be saved — the list is full or the name is too short.");
+      return;
+    }
+    setResearchTopics(loadResearchTopics());
+    setNewTopic("");
+    setNotice(
+      added.existed
+        ? `Already in the vault: "${added.topic.name}".`
+        : `Topic saved: "${added.topic.name}" — Zaara will research it and keep it updated.`,
+    );
+  };
+
+  const updateTopicNow = async (topic: ResearchTopic) => {
+    if (kidsMode) {
+      setNotice("Research updates are not saved in Kids mode.");
+      return;
+    }
+    setUpdatingTopic(topic.id);
+    setNotice(`Checking the latest research on "${topic.name}"…`);
+    try {
+      const res = await fetch("/api/workers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "self-research",
+          input: JSON.stringify({
+            id: topic.id,
+            name: topic.name,
+            query: topic.query,
+            domain: topic.domain,
+            seenPaperKeys: topic.seenPaperKeys.slice(-80),
+          }),
+          locale: loadProfile().locale === "hi" ? "hi" : "en",
+        }),
+      });
+      if (!res.ok) throw new Error("start failed");
+      const data = (await res.json()) as { job?: { id: string } };
+      const jobId = data.job?.id;
+      if (!jobId) throw new Error("no job");
+      let job: WorkerJob | null = null;
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const poll = await fetch(`/api/workers?id=${encodeURIComponent(jobId)}`);
+        if (!poll.ok) break;
+        const pj = (await poll.json()) as { job?: WorkerJob };
+        if (!pj.job) break;
+        job = pj.job;
+        if (job.status === "done" || job.status === "failed" || job.status === "cancelled") break;
+      }
+      if (!job || job.status !== "done" || !job.researchUpdate) {
+        setNotice("The update could not finish — try again in a moment.");
+        return;
+      }
+      saveStoredJobs([job]);
+      const update = job.researchUpdate;
+      if (update.ok) {
+        recordTopicUpdate(topic.id, {
+          newPapers: update.newPapers,
+          summary: update.summary,
+          checkedAt: update.checkedAt,
+        });
+        if (update.newPapers.length > 0) {
+          saveResearchMemory({
+            question: `Research update: ${topic.name}`,
+            summary: update.summary.slice(0, 600),
+            papers: update.newPapers,
+          });
+          setResearchMemories(loadResearchMemories());
+        }
+        setNotice(
+          update.newPapers.length > 0
+            ? `${update.newPapers.length} new research saved on "${topic.name}".`
+            : `Checked "${topic.name}" — nothing genuinely new today.`,
+        );
+      } else {
+        setNotice("Research sources did not answer — nothing was marked as checked.");
+      }
+      setResearchTopics(loadResearchTopics());
+    } catch {
+      setNotice("Could not reach the server for the research update.");
+    } finally {
+      setUpdatingTopic(null);
+    }
   };
 
   const statusColor =
@@ -283,6 +395,87 @@ export default function WorkersPage() {
                     >
                       {t("common.delete")}
                     </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </section>
+
+        {/* Knowledge vault — research topics she updates herself */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-2 text-sm text-[#9a9a9a]">{`Knowledge vault — research topics Zaara keeps updated (${researchTopics.length})`}</h2>
+          <div className="rounded-3xl bg-[#262626] px-4 py-3">
+            <p className="text-sm leading-relaxed text-[#b4b4b4]">{SELF_RESEARCH_BACKGROUND_NOTE}</p>
+            <div className="mt-3 flex gap-2">
+              <input
+                value={newTopic}
+                onChange={(e) => setNewTopic(e.target.value)}
+                placeholder="Add a research topic (e.g. Antariksh)"
+                aria-label="New research topic"
+                className="min-h-[44px] flex-1 rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
+              />
+              <button
+                type="button"
+                onClick={addTopic}
+                className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+              >
+                Add topic
+              </button>
+            </div>
+            {researchTopics.length === 0 && (
+              <p className="mt-3 text-sm text-[#9a9a9a]">
+                {"No research topics yet. Add one above, or say in chat: 'antariksh par research karo aur yaad rakho'."}
+              </p>
+            )}
+            {researchTopics.length > 0 && (
+              <ul className="mt-2 divide-y divide-white/10">
+                {researchTopics.map((topic) => (
+                  <li key={topic.id} className="py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="min-w-0 flex-1 text-[15px] font-medium">{topic.name}</p>
+                      <span className="shrink-0 rounded-full border border-white/15 px-2 py-0.5 text-xs text-[#9a9a9a]">
+                        {topic.domain}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[#9a9a9a]">
+                      {topic.lastUpdateDate
+                        ? `Last updated ${topic.lastUpdateDate}`
+                        : "Not checked yet"}
+                      {` · ${topic.findingsCount} new findings saved`}
+                    </p>
+                    {topic.lastSummary && (
+                      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#b4b4b4]">
+                        {topic.lastSummary.slice(0, 500)}
+                        {topic.lastSummary.length > 500 ? "…" : ""}
+                      </p>
+                    )}
+                    <div className="mt-2 flex gap-2">
+                      <button
+                        type="button"
+                        disabled={updatingTopic === topic.id}
+                        onClick={() => void updateTopicNow(topic)}
+                        className="flex min-h-[44px] items-center rounded-2xl border border-white/20 px-3 text-sm font-medium text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                      >
+                        {updatingTopic === topic.id ? "Checking…" : "Update now"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirmDeleteTopic !== topic.id) {
+                            setConfirmDeleteTopic(topic.id);
+                            return;
+                          }
+                          deleteResearchTopic(topic.id);
+                          setConfirmDeleteTopic(null);
+                          setResearchTopics(loadResearchTopics());
+                          setNotice("Topic deleted — gone from this device completely.");
+                        }}
+                        className="flex min-h-[44px] items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                      >
+                        {confirmDeleteTopic === topic.id ? "Tap again to delete" : "Delete topic"}
+                      </button>
+                    </div>
                   </li>
                 ))}
               </ul>

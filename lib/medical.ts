@@ -548,12 +548,20 @@ export function medicalQuery(text: string): string {
 
 const EUTILS_BASE = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils";
 
-/** esearch URL: PubMed IDs for a query, relevance order, small page. */
-export function pubmedEsearchUrl(query: string, retmax = 5): string {
+/**
+ * esearch URL: PubMed IDs for a query, small page. Default
+ * relevance order (medical answers); Self-Research daily updates
+ * ask for "pub_date" so genuinely new papers surface first.
+ */
+export function pubmedEsearchUrl(
+  query: string,
+  retmax = 5,
+  sort: "relevance" | "pub_date" = "relevance",
+): string {
   const term = encodeURIComponent((query ?? "").trim().slice(0, 200));
   return (
     `${EUTILS_BASE}/esearch.fcgi?db=pubmed&term=${term}` +
-    `&retmax=${Math.min(Math.max(retmax, 1), 10)}&retmode=json&sort=relevance&tool=zaara`
+    `&retmax=${Math.min(Math.max(retmax, 1), 10)}&retmode=json&sort=${sort}&tool=zaara`
   );
 }
 
@@ -739,7 +747,7 @@ async function fetchWithTimeout(url: string, ms: number, accept: string): Promis
  */
 export async function searchPubMed(
   question: string,
-  opts: { maxSources?: number; fetchFn?: typeof fetch } = {},
+  opts: { maxSources?: number; fetchFn?: typeof fetch; sort?: "relevance" | "pub_date" } = {},
 ): Promise<PubMedSearchResult> {
   const query = medicalQuery(question);
   const maxSources = Math.min(Math.max(opts.maxSources ?? 5, 1), 10);
@@ -747,7 +755,10 @@ export async function searchPubMed(
   const get = async (url: string, accept: string): Promise<Response> =>
     opts.fetchFn ? opts.fetchFn(url) : fetchWithTimeout(url, 9000, accept);
   try {
-    const searchRes = await get(pubmedEsearchUrl(query, maxSources), "application/json");
+    const searchRes = await get(
+      pubmedEsearchUrl(query, maxSources, opts.sort ?? "relevance"),
+      "application/json",
+    );
     if (!searchRes.ok) throw new Error(`pubmed-esearch:${searchRes.status}`);
     const pmids = parsePubMedEsearch(await searchRes.json());
     if (pmids.length === 0) return { sources: [], answered: ["PubMed"], failed: [] };

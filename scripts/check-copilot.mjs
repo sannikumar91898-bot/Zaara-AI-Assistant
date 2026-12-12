@@ -14,7 +14,7 @@ import ts from "typescript";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const dir = mkdtempSync(join(tmpdir(), "zaara-copilot-check-"));
-for (const name of ["ancient-wisdom", "medical", "domain-router", "learned-skills", "visual-knowledge"]) {
+for (const name of ["ancient-wisdom", "medical", "domain-router", "exoplanet", "learned-skills", "visual-knowledge"]) {
   const source = readFileSync(join(ROOT, `lib/${name}.ts`), "utf-8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },

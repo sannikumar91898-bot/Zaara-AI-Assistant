@@ -39,7 +39,8 @@
     "check:medical": "node scripts/check-medical.mjs",
     "check:copilot": "node scripts/check-copilot.mjs",
     "check:ancient": "node scripts/check-ancient.mjs",
-    "check:exoplanet": "node scripts/check-exoplanet.mjs"
+    "check:exoplanet": "node scripts/check-exoplanet.mjs",
+    "check:self-research": "node scripts/check-self-research.mjs"
   },
   "version": "1.0.0"
 }

@@ -122,6 +122,8 @@ export interface SendChatOptions {
     summary: string;
     papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
   }[];
+  /** Self-Research fresh update lines — Morning Digest shows them. */
+  researchUpdates?: string[];
   /**
    * Stream Zaara's reply token-by-token: called with each text chunk
    * and the full text so far, as the server streams it. Only simple
@@ -183,7 +185,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode, learnedSkills, researchMemories }: SendChatOptions): Promise<SendChatResult> {
+export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode, learnedSkills, researchMemories, researchUpdates }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -212,6 +214,7 @@ export async function sendChat({ messages, locale, name, assistantName, memories
         ...(callMode ? { callMode: true } : {}),
         ...(learnedSkills?.length ? { learnedSkills } : {}),
         ...(researchMemories?.length ? { researchMemories } : {}),
+        ...(researchUpdates?.length ? { researchUpdates } : {}),
         ...(onToken ? { stream: true } : {}),
       }),
       signal,

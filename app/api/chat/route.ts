@@ -170,6 +170,11 @@ interface ChatRequestBody {
     summary: string;
     papers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
   }[];
+  /**
+   * Self-Research update lines from this device (fresh topic
+   * findings) — shown in the Morning Digest only when they exist.
+   */
+  researchUpdates?: string[];
 }
 
 function offlineReply(locale: Locale): string {
@@ -1668,6 +1673,13 @@ export async function POST(req: NextRequest) {
       memories: (body.memories ?? [])
         .filter((m) => m?.key && m?.value)
         .map((m) => ({ key: m.key as string, value: m.value as string })),
+      // Self-Research: fresh topic findings from this device ride
+      // into the digest; kids mode never carries research updates.
+      ...(normalizeAudienceMode(body.audienceMode) !== "kids" &&
+      Array.isArray(body.researchUpdates) &&
+      body.researchUpdates.length
+        ? { researchUpdates: body.researchUpdates.slice(0, 4).map(String) }
+        : {}),
     });
     return NextResponse.json({ reply: digest, offline: false, model: "digest", mode: "digest" });
   }
