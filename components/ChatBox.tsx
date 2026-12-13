@@ -134,6 +134,7 @@ import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/pers
 import { firstNameOf } from "@/lib/names";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
+import { detectNasaCommand } from "@/lib/nasa-intent";
 import { falProgressText, falRetryText, falTimeoutText } from "@/lib/fal-progress";
 import { liveVisionFramePlan, pickVisionFrameAsync, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
 import { scheduleIdle } from "@/lib/idle";
@@ -3136,7 +3137,7 @@ falTimeoutText(kind, hi),
       // text reply (vision describing the photo) and fal.ai never ran.
       const falPhoto = attachedPhoto ?? resolveFalPhoto(withUser.messages, session?.id, text);
       const falKind: FalKind | null =
-        !isKids && falPhoto ? detectFalIntent(text) : null;
+        !isKids && falPhoto && !detectNasaCommand(text) ? detectFalIntent(text) : null;
       if (falKind && falPhoto) {
         await runFalGeneration(withUser, falPhoto, text, falKind);
         return;
@@ -3144,7 +3145,7 @@ falTimeoutText(kind, hi),
       // The words ask to make a photo/video but NO photo exists in
       // this chat at all — ask for the photo instead of a normal
       // reply (which would wrongly say she cannot make videos).
-      if (!isKids && detectFalIntent(text)) {
+      if (!isKids && !detectNasaCommand(text) && detectFalIntent(text)) {
         const reply =
           locale === "hi"
             ? "Video banane ke liye pehle apni photo bhejo — '+' se Photo upload karo, phir 'video banao' likho. Sirf apni khud ki photo se banati hun, aur video banane me thoda waqt lagta hai."

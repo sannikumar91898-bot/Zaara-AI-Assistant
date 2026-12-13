@@ -36,7 +36,7 @@ t("wake lock honest unsupported note", mobile.includes("WAKE_LOCK_UNSUPPORTED_NO
 t("wake lock released", chat.includes("handle?.release()"));
 
 // 4 offline
-t("sw shell resilient per-file", sw.includes("Promise.allSettled") && sw.includes("zaara-shell-v2"));
+t("sw shell resilient per-file", sw.includes("Promise.allSettled") && sw.includes("zaara-shell-v3"));
 t("sw never caches api", sw.includes('startsWith("/api/")'));
 t("offline banner honest", chat.includes("You are offline. Old chats, notes and trackers"));
 t("online/offline listeners", chat.includes('addEventListener("offline"'));

@@ -25,9 +25,26 @@ type BeforeInstallPromptEvent = Event & {
  *  otherwise, notification permission door with no fake push. */
 export function useServiceWorker() {
   useEffect(() => {
-    if ("serviceWorker" in navigator) {
-      navigator.serviceWorker.register(SW_URL).catch(() => {});
-    }
+    if (!("serviceWorker" in navigator)) return;
+    // updateViaCache none + explicit update(): a new deploy's SW is
+    // fetched fresh, never from HTTP cache (stale-bundle root cause
+    // 2026-12-13 NASA routing). One guarded reload on controller
+    // change so the page runs the new bundle, never a loop.
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    const onController = () => {
+      if (!hadController) return;
+      try {
+        if (sessionStorage.getItem("zaara.swReloaded")) return;
+        sessionStorage.setItem("zaara.swReloaded", "1");
+      } catch { return; }
+      window.location.reload();
+    };
+    navigator.serviceWorker.addEventListener("controllerchange", onController);
+    navigator.serviceWorker
+      .register(SW_URL, { updateViaCache: "none" })
+      .then((reg) => reg.update())
+      .catch(() => {});
+    return () => navigator.serviceWorker.removeEventListener("controllerchange", onController);
   }, []);
 }
 
@@ -43,7 +60,7 @@ export default function PwaInstall() {
   const [promptEvent, setPromptEvent] = useState<BeforeInstallPromptEvent | null>(null);
 
   useEffect(() => {
-    if ("serviceWorker" in navigator) navigator.serviceWorker.register(SW_URL).catch(() => {});
+    if ("serviceWorker" in navigator) navigator.serviceWorker.register(SW_URL, { updateViaCache: "none" }).then((r) => r.update()).catch(() => {});
     const standalone = isStandaloneDisplay(
       (q) => window.matchMedia(q),
       (navigator as Navigator & { standalone?: boolean }).standalone,
