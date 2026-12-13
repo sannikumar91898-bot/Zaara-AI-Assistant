@@ -79,3 +79,6 @@ Persona, voice, face, pricing untouched. English UI chrome kept.
 3. Lambi call me screen soi nahi (agar browser support kare); nahi to imaandaar note dikhega.
 4. Internet band karke Zaara kholo — purani chat khulegi, offline banner dikhega.
 5. Settings → Clear all memory ek baar dabao, 6 second ruko — button wapas normal ho jayega.
+
+
+Pushed: commit 7fbf9605 (parent 30fc42cf), 2026-12-13. Stamp rides next push.

@@ -23,6 +23,8 @@
  * to the content-pack branch, not to image/video generation.
  */
 
+import { detectNasaCommand } from "./nasa-intent";
+
 export type FalKind = "image" | "video";
 
 const VIDEO_NOUNS = [
@@ -102,6 +104,10 @@ const QUESTION_WORDS = [
  * only reads the words, never the attachment.
  */
 export function detectFalIntent(text: string): FalKind | null {
+  // ROUTING FIX 2026-12-13: NASA intent wins over fal/video.
+  // "aaj ki NASA photo dikhao" is APOD, not "make media from my
+  // photo" — never ask for an upload, never spend fal credit.
+  if (detectNasaCommand(text ?? "")) return null;
   const lower = (text ?? "").toLowerCase();
   const tokens = lower.split(/[\s,!.?;:'"()]+/).filter(Boolean);
   // Content packs are a different feature — "Reel pack banao" must go

@@ -5,6 +5,7 @@
  * show inline. Nothing is stored on the server.
  */
 import { GEMINI_CONFIG, IMAGE_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
+import { detectNasaCommand } from "@/lib/nasa-intent";
 
 export type ImageGenResult = { ok: true; image: string } | { ok: false; detail: string };
 
@@ -128,6 +129,9 @@ const IMAGE_VERBS = [
  * creation verb, so "meri photo kaisi hai" (a question) does not trigger it.
  */
 export function wantsImage(text: string): boolean {
+  // ROUTING FIX 2026-12-13: "aaj ki NASA photo dikhao" asks for
+  // NASA's real APOD, not a generated image — NASA intent wins.
+  if (detectNasaCommand(text)) return false;
   const lower = text.toLowerCase();
   const tokens = lower.split(/[\s,!.?;:'"()]+/).filter(Boolean);
   const hasNoun = tokens.some((t) => IMAGE_NOUNS.includes(t));

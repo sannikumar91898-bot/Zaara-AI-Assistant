@@ -14,7 +14,7 @@ import ts from "typescript";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const dir = mkdtempSync(join(tmpdir(), "zaara-nasa-"));
-for (const name of ["nasa", "types"]) {
+for (const name of ["nasa-intent", "fal-intent", "nasa", "types"]) {
   const source = readFileSync(join(ROOT, `lib/${name}.ts`), "utf-8");
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
@@ -23,6 +23,7 @@ for (const name of ["nasa", "types"]) {
 }
 const require = createRequire(import.meta.url);
 const N = require(join(dir, "nasa.cjs"));
+const F = require(join(dir, "fal-intent.cjs"));
 
 let pass = 0, fail = 0;
 const check = (name, cond) => { if (cond) { pass++; console.log(`PASS ${name}`); } else { fail++; console.log(`FAIL ${name}`); } };
@@ -36,6 +37,21 @@ check("eonet", N.detectNasaCommand("earth events dikhao")?.kind === "eonet");
 check("explain-only not hijacked", N.detectNasaCommand("asteroid kya hota hai samjhao") === null);
 check("emotional not hijacked", N.detectNasaCommand("aaj man udaas hai") === null);
 check("toi still exoplanet, not nasa", N.detectNasaCommand("latest TOI dikhao") === null);
+
+/* ---- routing priority: NASA wins over fal/video + image gen ---- */
+check("fal veto: NASA photo is not fal", F.detectFalIntent("aaj ki NASA photo dikhao") === null);
+check("fal veto: APOD dikhao", F.detectFalIntent("APOD photo dikhao") === null);
+check("fal veto: asteroid video dikhao", F.detectFalIntent("asteroid paas aa raha hai, video dikhao") === null);
+check("fal veto: space weather photo", F.detectFalIntent("space weather ki photo dikhao") === null);
+check("fal veto: earth events photo", F.detectFalIntent("earth events ki photo dikhao") === null);
+check("own photo video still fal", F.detectFalIntent("meri is photo se video banao") === "video");
+check("own photo avatar still fal", F.detectFalIntent("mera avatar banao") === "video");
+check("own photo image still fal", F.detectFalIntent("meri photo se ek achhi image banao") === "image");
+check("bare video banao still fal", F.detectFalIntent("video banao") === "video");
+const routeSrc = readFileSync(join(ROOT, "app/api/chat/route.ts"), "utf-8");
+check("route: NASA branch before fal guard", routeSrc.indexOf("detectNasaCommand(lastUser.content)") > -1 && routeSrc.indexOf("detectNasaCommand(lastUser.content)") < routeSrc.indexOf("detectFalIntent(lastUser.content)"));
+check("route: NASA branch before image gen", routeSrc.indexOf("detectNasaCommand(lastUser.content)") < routeSrc.indexOf("wantsImage(lastUser.content)"));
+check("wantsImage vetoes NASA", readFileSync(join(ROOT, "lib/image-gen.ts"), "utf-8").includes("if (detectNasaCommand(text)) return false;"));
 
 /* ---- key handling ---- */
 const KEY = "TESTKEY-not-real-1234567890";

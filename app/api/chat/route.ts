@@ -1550,6 +1550,33 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // ROUTING FIX 2026-12-13: NASA branch runs BEFORE the fal guard
+  // and image generation below. "aaj ki NASA photo dikhao" matches
+  // the fal image words (photo + dikhao) and used to ask SANNI to
+  // upload his own photo even with NASA_API_KEY live. NASA intent
+  // (APOD/asteroid/space weather/earth events) always wins here;
+  // detectFalIntent/wantsImage also veto NASA text client-side.
+  // NASA live data (2026-12-13, SANNI's own NASA key): APOD photo,
+  // NeoWs asteroids, DONKI space weather, EONET earth events — fetched
+  // server-side with NASA_API_KEY from Vercel env; the key never
+  // reaches the browser or a reply. Missing key / failed fetch is
+  // honest, never invented data. Kids get the same facts, calm frame.
+  if (lastUser) {
+    const nasaCmd = detectNasaCommand(lastUser.content);
+    if (nasaCmd) {
+      const result = await fetchNasa(nasaCmd.kind);
+      return NextResponse.json({
+        reply: formatNasaReply(result, locale, {
+          kids: normalizeAudienceMode(body.audienceMode) === "kids",
+        }),
+        offline: !result.ok,
+        model: `nasa-${nasaCmd.kind}`,
+        mode: "nasa",
+        toolsUsed: [`nasa_${nasaCmd.kind}`],
+      });
+    }
+  }
+
   // fal.ai photo/video — SERVER-SIDE GUARD (live fix 2026-12-10).
   // SANNI uploaded his photo and asked for a video, but Zaara answered
   // in text that she cannot make videos — the chat UI's own trigger
@@ -1691,27 +1718,6 @@ export async function POST(req: NextRequest) {
         offline: false,
         model: "transit-sandbox",
         mode: "exoplanet",
-      });
-    }
-  }
-
-  // NASA live data (2026-12-13, SANNI's own NASA key): APOD photo,
-  // NeoWs asteroids, DONKI space weather, EONET earth events — fetched
-  // server-side with NASA_API_KEY from Vercel env; the key never
-  // reaches the browser or a reply. Missing key / failed fetch is
-  // honest, never invented data. Kids get the same facts, calm frame.
-  if (lastUser) {
-    const nasaCmd = detectNasaCommand(lastUser.content);
-    if (nasaCmd) {
-      const result = await fetchNasa(nasaCmd.kind);
-      return NextResponse.json({
-        reply: formatNasaReply(result, locale, {
-          kids: normalizeAudienceMode(body.audienceMode) === "kids",
-        }),
-        offline: !result.ok,
-        model: `nasa-${nasaCmd.kind}`,
-        mode: "nasa",
-        toolsUsed: [`nasa_${nasaCmd.kind}`],
       });
     }
   }
