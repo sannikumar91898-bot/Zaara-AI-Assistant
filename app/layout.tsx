@@ -3,6 +3,7 @@ import LanguageProvider from "@/components/LanguageProvider";
 import ThemeProvider from "@/components/ThemeProvider";
 import Header from "@/components/Header";
 import Footer from "@/components/Footer";
+import { ServiceWorkerRegistrar } from "@/components/PwaInstall";
 import { APP_NAME, APP_TAGLINE, SITE_URL } from "@/lib/config";
 import "./globals.css";
 
@@ -42,6 +43,9 @@ export const metadata: Metadata = {
     "chat with AI",
     "voice assistant",
   ],
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Zaara" },
+  icons: { icon: "/icons/192", apple: "/icons/180" },
   alternates: {
     canonical: SITE_URL,
   },
@@ -112,6 +116,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <Header />
             <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8">{children}</main>
             <Footer />
+          <ServiceWorkerRegistrar />
           </LanguageProvider>
         </ThemeProvider>
       </body>

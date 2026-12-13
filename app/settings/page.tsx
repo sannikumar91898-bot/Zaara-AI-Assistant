@@ -22,6 +22,7 @@ import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
 import { ACCOUNT_NOTE, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
 import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE } from "@/lib/avatar-clips";
+import PwaInstall from "@/components/PwaInstall";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
 function Switch({
@@ -853,6 +854,14 @@ export default function SettingsPage() {
             <ul className="mt-1 divide-y divide-white/10">
               {AVATAR_CLIP_SLOTS.map((c) => (<li key={c.id} className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>{c.label}</span><span className="text-[#9a9a9a]">{c.file}</span></li>))}
             </ul>
+          </div>
+        </div>
+
+        {/* Install app — Phase 8 PWA, honest states. */}
+        <div data-search-group className="flex flex-col gap-2.5">
+          <SectionLabel>Install app</SectionLabel>
+          <div data-search="install app pwa home screen notification offline phone" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <PwaInstall />
           </div>
         </div>
 
