@@ -100,3 +100,6 @@ or button fix first alone if he wants the colour live sooner.
 2. "simulated transit test chalao" — labelled demo scan + graph.
 3. "TIC 25155310 ke liye lightkurve script banao" — Colab script.
 4. Code-run the old buggy snippet — repaired, output shown.
+
+## Push stamp (local, rides next push)
+Pushed 2026-12-13 with call button colours, commit `42b396c25026ced5907f20794398d0a0cf695947` (parent `ef4beccb`), 12 files, blob SHA 3/3 verified, sync record 97 entries.

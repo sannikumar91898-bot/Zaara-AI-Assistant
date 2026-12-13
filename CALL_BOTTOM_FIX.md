@@ -12,3 +12,6 @@ Changed (components/ChatBox.tsx only):
 
 Verify: check-call-bottom 7/7, tsc, build, UI-English, smoke.
 Phone test after push: hard-refresh, call kholo, button colours saaf dikhne chahiye.
+
+## Push stamp (local, rides next push)
+Pushed 2026-12-13 with exoplanet upgrade, commit `42b396c25026ced5907f20794398d0a0cf695947` (parent `ef4beccb`), 12 files, blob SHA 3/3 verified, sync record 97 entries.

@@ -38,6 +38,10 @@ import { CONNECTORS_GUIDANCE_EN, CONNECTORS_GUIDANCE_HI } from "./connectors-cat
 import { SCREEN_GUIDANCE_EN, SCREEN_GUIDANCE_HI } from "./screen-share";
 import { COMPANION_GUIDANCE_EN, COMPANION_GUIDANCE_HI } from "./daily-companion";
 import { LIFE_MODES_GUIDANCE_EN, LIFE_MODES_GUIDANCE_HI } from "./life-modes";
+import { LONG_MEMORY_GUIDANCE_EN, LONG_MEMORY_GUIDANCE_HI } from "./long-memory";
+import { DOCUMENTS_GUIDANCE_EN, DOCUMENTS_GUIDANCE_HI } from "./documents";
+import { CODING_GUIDANCE_EN, CODING_GUIDANCE_HI } from "./coding-sandbox";
+import { FUTURE_DOORS_GUIDANCE_EN, FUTURE_DOORS_GUIDANCE_HI } from "./future-doors";
 
 /** Persona base language: Hindi persona for hi/mr, English for the rest. The reply language itself is decided per-turn by the orchestrator's language detection, so a Bengali/Tamil/Telugu/Gujarati/Punjabi user still gets replies in their own language. */
 export function personaLocale(locale: Locale): "hi" | "en" {
@@ -141,6 +145,10 @@ ${CONNECTORS_GUIDANCE_EN}
 ${SCREEN_GUIDANCE_EN}
 ${COMPANION_GUIDANCE_EN}
 ${LIFE_MODES_GUIDANCE_EN}
+${LONG_MEMORY_GUIDANCE_EN}
+${DOCUMENTS_GUIDANCE_EN}
+${CODING_GUIDANCE_EN}
+${FUTURE_DOORS_GUIDANCE_EN}
 - Short by default: for a simple question, give a short, clear answer — one or two short paragraphs at most.
 - When the user asks for detail, research, or an explanation ("in detail", "explain", "detail me"),
   give a structured answer: a one-line summary first, then clear headings, short points under each,
@@ -248,6 +256,10 @@ ${CONNECTORS_GUIDANCE_HI}
 ${SCREEN_GUIDANCE_HI}
 ${COMPANION_GUIDANCE_HI}
 ${LIFE_MODES_GUIDANCE_HI}
+${LONG_MEMORY_GUIDANCE_HI}
+${DOCUMENTS_GUIDANCE_HI}
+${CODING_GUIDANCE_HI}
+${FUTURE_DOORS_GUIDANCE_HI}
 - Chhota jawab pehle: aasan sawal ka jawab chhota aur saaf do — zyada se zyada ek-do chhote paragraph.
 - Jab user detail, research ya samjhane ko kahe ("detail me", "vistaar se", "explain"), to vyavasthit jawab do:
   pehle ek line me saar, phir saaf headings, har heading ke neeche chhote points, aur ant me ek chhoti si closing line.

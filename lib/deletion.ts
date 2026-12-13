@@ -54,6 +54,8 @@ import { clearConlang, scrubConlangWords, CONLANG_DICT_KEY, CONLANG_MODE_KEY } f
 import { clearSensorReadings, scrubSensorReadings, SENSOR_READINGS_KEY } from "./sensors";
 import { clearAccount, scrubAccount, ACCOUNT_KEY } from "./account-transfer";
 import { clearCompanionState, clearReminders, scrubReminders, COMPANION_STATE_KEY, REMINDERS_KEY } from "./daily-companion";
+import { clearLongMemory, scrubLongMemory, removeLongMemoryForSession, LONG_MEMORY_KEY } from "./long-memory";
+import { clearDocuments, scrubDocuments, DOCUMENTS_KEY } from "./documents";
 
 /** Storage keys that can hold user content (never tokens/settings). */
 const CONTENT_KEYS = [
@@ -78,6 +80,8 @@ const CONTENT_KEYS = [
   ACCOUNT_KEY,
   REMINDERS_KEY,
   COMPANION_STATE_KEY,
+  LONG_MEMORY_KEY,
+  DOCUMENTS_KEY,
 ];
 
 /**
@@ -167,6 +171,8 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubSensorReadings(needle);
     scrubAccount(needle);
     scrubReminders(needle);
+    scrubLongMemory(needle);
+    scrubDocuments(needle);
     scrubAutonomousLog(needle);
   }
   return {
@@ -189,6 +195,7 @@ export function deleteChatEverywhere(sessionId: string): DeletionReport {
     .filter((t) => t.length >= 24)
     .slice(0, 12);
   deleteSessionById(sessionId);
+  removeLongMemoryForSession(sessionId);
   clearLastPhoto(sessionId);
   clearTriageState(sessionId);
   let pendingRemoved = 0;
@@ -241,6 +248,8 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearAccount();
   clearReminders();
   clearCompanionState();
+  clearLongMemory();
+  clearDocuments();
   saveSchedules([]);
   try {
     if (typeof window !== "undefined") {

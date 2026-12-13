@@ -19,6 +19,11 @@ export async function GET() {
       falConfigured: Boolean(process.env.FAL_KEY || process.env.FAL_API_KEY),
       sendTokenConfigured: sendTokenConfigured(process.env),
       cronSecretConfigured: cronSecretConfigured(process.env),
+      // Phases 23/24/29 honest doors — booleans only.
+      pushConfigured: Boolean(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY),
+      emailLoginBackendConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY),
+      deepseekConfigured: Boolean(process.env.DEEPSEEK_API_KEY),
+      qwenConfigured: Boolean(process.env.QWEN_API_KEY),
     },
     time: new Date().toISOString(),
   });

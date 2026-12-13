@@ -67,3 +67,14 @@ self.addEventListener("notificationclick", (event) => {
     })
   );
 });
+
+/* Phase 23 Web Push door: shows a notification ONLY if a real push
+   arrives (server VAPID + backend store set up by owner). No push
+   is claimed or faked while that setup is missing. */
+self.addEventListener("push", (event) => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch { data = {}; }
+  const title = typeof data.title === "string" ? data.title : "Zaara";
+  const body = typeof data.body === "string" ? data.body : "";
+  event.waitUntil(self.registration.showNotification(title, { body, icon: "/icons/192" }));
+});

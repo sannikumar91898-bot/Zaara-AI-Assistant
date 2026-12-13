@@ -8,6 +8,7 @@
  */
 import { loadMemoryEntries, saveMemoryEntries, saveMemoryEntry } from "@/lib/memory";
 import type { MemoryEntry } from "@/lib/types";
+import { longMemoryForPrompt } from "@/lib/long-memory";
 
 /** Long-term memory: at most 50 facts per device. */
 export const MAX_FACTS = 50;
@@ -67,8 +68,10 @@ export function recallFactsForPrompt(now = new Date()): { key: string; value: st
       !e.key.startsWith(`plan:${tomorrow}`) &&
       !e.key.startsWith("routine:"),
   );
+  const longMemory = longMemoryForPrompt(3);
   return [...upcomingPlans, ...routines, ...others]
-    .slice(0, MAX_RECALL_FACTS)
+    .slice(0, Math.max(0, MAX_RECALL_FACTS - longMemory.length))
+    .concat(longMemory as unknown as MemoryEntry[])
     .map((e) => ({ key: e.key, value: e.value.slice(0, 200) }));
 }
 

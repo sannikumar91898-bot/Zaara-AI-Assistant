@@ -75,7 +75,11 @@ import { memoryHealthReply } from "@/lib/memory-strength";
 import { captureScreenFrame, detectScreenCommand, screenGuideReply, screenKidsReply, screenShareSupported } from "@/lib/screen-share";
 import { appOpenCompanionMessage, detectReminderCommand, reminderDigestLines, reminderReply } from "@/lib/daily-companion";
 import { detectLifeModeCommand, lifeModeReply } from "@/lib/life-modes";
-import { loadMemoryEntries } from "@/lib/memory";
+import { loadMemoryEntries, loadSessions } from "@/lib/memory";
+import { buildLongMemory, clearLongMemory, detectLongMemoryCommand, loadLongMemory, longMemoryBuildReply, longMemoryRecallReply, longMemoryStatusReply, recallLongMemory } from "@/lib/long-memory";
+import { buildDocument, clearDocuments, detectDocumentCommand, documentFromChat, documentReply, downloadDocument, loadDocuments, saveDocument } from "@/lib/documents";
+import { codingReply, detectCodingCommand } from "@/lib/coding-sandbox";
+import { buildTravelPlan, cheapEngineReply, connectorStatusReply, detectFutureDoorCommand, emailLoginReply, extensionReply, playStoreReply, pushReadiness, pushReply, travelReply, videoUnderstandReply } from "@/lib/future-doors";
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
 import {
   ancientLanguageReply,
@@ -2718,6 +2722,58 @@ falTimeoutText(kind, hi),
         if (isAncientLanguageQuestion(text)) {
           const replyLocale = locale === "hi" ? "hi" : "en";
           const reply = ancientLanguageReply(replyLocale);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+      }
+
+      // Phases 21-30 commands (2026-12-13) — lambi yaad, document,
+      // coding sandbox, honest doors. Typed chat only; kids never
+      // save long memory/documents; nothing fake-live is claimed.
+      if (!callActiveRef.current) {
+        const replyLocale = locale === "hi" ? "hi" : "en";
+        const lmCmd = detectLongMemoryCommand(text);
+        const docCmd = !lmCmd ? detectDocumentCommand(text) : null;
+        const codeCmd = !lmCmd && !docCmd ? detectCodingCommand(text) : null;
+        const doorCmd = !lmCmd && !docCmd && !codeCmd ? detectFutureDoorCommand(text) : null;
+        if (lmCmd || docCmd || codeCmd || doorCmd) {
+          let reply: string;
+          if (lmCmd) {
+            if (kidsTurn) reply = replyLocale === "hi" ? "Main bachchon ki purani baatein save nahi karti — hum bas saath me seekhte hain. Batao, aaj kya jaanna hai?" : "I do not save children's old chats — we just learn together. Tell me, what shall we explore today?";
+            else if (lmCmd.kind === "build") reply = longMemoryBuildReply(buildLongMemory(loadSessions()), replyLocale);
+            else if (lmCmd.kind === "status") reply = longMemoryStatusReply(loadLongMemory(), replyLocale);
+            else if (lmCmd.kind === "delete-all") { clearLongMemory(); reply = replyLocale === "hi" ? "Lambi yaad delete ho gayi — is device se poori tarah mit gayi, koi chhupi copy nahi." : "Long memory deleted — gone from this device completely, no hidden copy."; }
+            else reply = longMemoryRecallReply(recallLongMemory(lmCmd.query), replyLocale);
+          } else if (docCmd) {
+            if (docCmd.kind === "delete-all") { clearDocuments(); reply = replyLocale === "hi" ? "Saare document is device se delete ho gaye." : "All documents deleted from this device."; }
+            else if (docCmd.kind === "list") {
+              const docs = loadDocuments();
+              reply = docs.length ? docs.map((d) => `• ${d.title} (${d.kind})`).join("\n") : replyLocale === "hi" ? "Abhi koi document save nahi hai. Kaho \"report banao: topic\"." : "No documents saved yet. Say \"make a report: topic\".";
+            } else if (docCmd.kind === "download-last") {
+              const last = loadDocuments()[0];
+              const file = last ? downloadDocument(last, docCmd.format) : null;
+              reply = last ? documentReply(last, replyLocale, file) : replyLocale === "hi" ? "Download ke liye koi document nahi hai — pehle \"report banao\" kaho." : "No document to download — say \"make a report\" first.";
+            } else {
+              const doc = docCmd.kind === "from-chat" ? documentFromChat(withUser, replyLocale) : buildDocument({ kind: docCmd.docKind, title: docCmd.title, body: docCmd.body, locale: replyLocale });
+              saveDocument(doc, { kids: kidsTurn });
+              reply = documentReply(doc, replyLocale, downloadDocument(doc, "md"));
+            }
+          } else if (codeCmd) reply = codingReply(codeCmd, replyLocale);
+          else if (doorCmd!.kind === "travel") reply = travelReply(buildTravelPlan(doorCmd!.from, doorCmd!.to), replyLocale);
+          else if (doorCmd!.kind === "extension") reply = extensionReply(replyLocale);
+          else if (doorCmd!.kind === "video") reply = videoUnderstandReply(replyLocale);
+          else if (doorCmd!.kind === "connectors") reply = connectorStatusReply(replyLocale);
+          else if (doorCmd!.kind === "playstore") reply = playStoreReply(replyLocale);
+          else {
+            // push / email-login / engines: ask the server door state.
+            let doors: Record<string, boolean> | null = null;
+            let engineMap: Record<string, boolean> | null = null;
+            try { const r = await fetch("/api/health"); const j = await r.json(); doors = j?.doors ?? null; engineMap = Object.fromEntries((j?.engines ?? []).map((e: { id: string; connected: boolean }) => [e.id, e.connected])); } catch { doors = null; }
+            if (doorCmd!.kind === "push") reply = pushReply(pushReadiness(doors ? Boolean(doors.pushConfigured) : null), replyLocale);
+            else if (doorCmd!.kind === "email-login") reply = emailLoginReply(doors ? Boolean(doors.emailLoginBackendConfigured) : null, replyLocale);
+            else reply = cheapEngineReply(doors ? { gemini: Boolean(engineMap?.gemini), groq: Boolean(engineMap?.groq), openrouter: Boolean(engineMap?.openrouter), deepseek: Boolean(doors.deepseekConfigured), qwen: Boolean(doors.qwenConfigured) } : null, replyLocale);
+          }
           persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
           showSpeakingFor(reply);
           return;

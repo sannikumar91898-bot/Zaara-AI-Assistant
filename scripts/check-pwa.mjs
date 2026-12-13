@@ -15,7 +15,7 @@ const sw = read("public/sw.js");
 ok("sw shell pages", sw.includes("/chat") && sw.includes("/offline"));
 ok("sw never caches api", sw.includes('startsWith("/api/")'));
 ok("sw network-first nav", sw.includes('mode === "navigate"'));
-ok("sw no push claim", !sw.includes('addEventListener("push"'));
+ok("sw push door honest", sw.includes('addEventListener("push"') && sw.includes("No push"));
 ok("offline page honest", read("app/offline/page.tsx").includes("OFFLINE_NOTE"));
 const pwa = read("lib/pwa.ts");
 ok("push not claimed", pwa.includes("Server push is not set up yet"));
