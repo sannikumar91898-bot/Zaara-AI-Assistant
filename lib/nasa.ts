@@ -8,7 +8,9 @@
  * himself in Vercel — never in chat.
  *
  * Live doors (all real NASA data, honest failure, nothing invented):
- *  - APOD   "aaj ki NASA photo"      api.nasa.gov/planetary/apod
+ *  - APOD   "aaj ki NASA photo"      api.nasa.gov/planetary/apod, with
+ *           retry/backoff and the public science.nasa.gov APOD feed
+ *           as fallback when api.nasa.gov is down (503/timeout)
  *  - NeoWs  "asteroid paas aa raha"  api.nasa.gov/neo/rest/v1/feed
  *  - DONKI  "space weather"          api.nasa.gov/DONKI/notifications
  *  - EONET  "earth events"           eonet.gsfc.nasa.gov (no key sent)
@@ -99,9 +101,99 @@ export function sanitiseNasaError(message: string, key?: string): string {
   return out;
 }
 
+/** Public APOD feed on science.nasa.gov — no key needed or sent. */
+export const APOD_FALLBACK_URL = "https://science.nasa.gov/wp-json/wp/v2/apod-basic";
+
+function stripHtml(html: string): string {
+  return html
+    .replace(/<br\s*\/?>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0?39;|&apos;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * Normalise one science.nasa.gov apod-basic item (array, newest
+ * first; explanation/credit carry HTML; url is the article page and
+ * hdurl the image) into the same shape api.nasa.gov APOD returns,
+ * so the reply formatter needs no special case. Returns null when
+ * the payload has no usable picture — never invent one.
+ */
+export function normalizeApodBasic(json: unknown): Record<string, unknown> | null {
+  const item = (Array.isArray(json) ? json[0] : json) as Record<string, unknown> | null;
+  if (!item || typeof item !== "object") return null;
+  const title = typeof item.title === "string" ? stripHtml(item.title) : "";
+  const hdurl = typeof item.hdurl === "string" ? item.hdurl.trim() : "";
+  const permalink = typeof item.permalink === "string" ? item.permalink.trim() : "";
+  const pageUrl = typeof item.url === "string" ? item.url.trim() : "";
+  if (!title || (!hdurl && !pageUrl)) return null;
+  let explanation = stripHtml(typeof item.explanation === "string" ? item.explanation : "");
+  explanation = explanation.replace(/^Explanation:\s*/i, "");
+  const tomorrow = explanation.search(/Tomorrow'?s picture:/i);
+  if (tomorrow > 0) explanation = explanation.slice(0, tomorrow).trim();
+  const creditRaw = typeof item.copyright === "string" && item.copyright ? item.copyright : item.credit;
+  return {
+    title,
+    date: typeof item.date === "string" ? item.date : "",
+    media_type: typeof item.media_type === "string" ? item.media_type : "image",
+    url: hdurl || pageUrl,
+    hdurl,
+    permalink: permalink || pageUrl,
+    explanation,
+    copyright: stripHtml(typeof creditRaw === "string" ? creditRaw : ""),
+  };
+}
+
+type SleepFn = (ms: number) => Promise<void>;
+const defaultSleep: SleepFn = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * One upstream door with retry + backoff on transient failure
+ * (network error, timeout, HTTP 502/503/504). 429 and other 4xx are
+ * NOT retried — quota/permission answers will not change in a second.
+ * Returns the last response, or throws the last network error.
+ */
+async function fetchWithRetry(
+  url: string,
+  fetchFn: FetchFn,
+  opts: { attempts: number; timeoutMs: number; sleep: SleepFn },
+): Promise<Response> {
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= opts.attempts; attempt++) {
+    try {
+      const res = await fetchFn(url, {
+        headers: { accept: "application/json" },
+        signal: AbortSignal.timeout(opts.timeoutMs),
+      });
+      const remaining = Number(res.headers?.get?.("x-ratelimit-remaining"));
+      if (Number.isFinite(remaining)) rateRemaining = remaining;
+      const transient = res.status === 502 || res.status === 503 || res.status === 504;
+      if (!transient || attempt === opts.attempts) return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt === opts.attempts) throw err;
+    }
+    await opts.sleep(400 * 3 ** (attempt - 1)); // 400ms, then 1200ms
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("network error");
+}
+
 export async function fetchNasa(
   kind: NasaKind,
-  opts: { fetchFn?: FetchFn; env?: Record<string, string | undefined>; now?: Date } = {},
+  opts: {
+    fetchFn?: FetchFn;
+    env?: Record<string, string | undefined>;
+    now?: Date;
+    /** Test seams: instant backoff / short timeout. Production defaults apply otherwise. */
+    sleepFn?: SleepFn;
+    timeoutMs?: number;
+  } = {},
 ): Promise<NasaResult> {
   const now = opts.now ?? new Date();
   const meta = SOURCE[kind];
@@ -126,33 +218,61 @@ export async function fetchNasa(
     return { ...hit.result, cached: true };
   }
   const fetchFn = opts.fetchFn ?? fetch;
+  const sleep = opts.sleepFn ?? defaultSleep;
+  // APOD upstream is the flaky one (503/timeout seen live): give it
+  // three tries and a longer wait; other doors get two tries.
+  const timeoutMs = opts.timeoutMs ?? (kind === "apod" ? 20_000 : 12_000);
+  let primaryError = "";
   try {
-    const res = await fetchFn(buildNasaUrl(kind, key, now), {
-      headers: { accept: "application/json" },
-      signal: AbortSignal.timeout(12_000),
+    const res = await fetchWithRetry(buildNasaUrl(kind, key, now), fetchFn, {
+      attempts: kind === "apod" ? 3 : 2,
+      timeoutMs,
+      sleep,
     });
-    const remaining = Number(res.headers?.get?.("x-ratelimit-remaining"));
-    if (Number.isFinite(remaining)) rateRemaining = remaining;
     if (res.status === 429) {
-      if (hit) return { ...hit.result, cached: true };
-      return { ...base, ok: false, data: null, error: "NASA rate limit reached for this hour — try again later" };
+      primaryError = "NASA rate limit reached for this hour";
+    } else if (!res.ok) {
+      primaryError = `NASA replied HTTP ${res.status}`;
+    } else {
+      const json = (await res.json()) as Record<string, unknown>;
+      const result: NasaResult = { ...base, ok: true, data: json };
+      cache.set(kind, { at: now.getTime(), result });
+      return result;
     }
-    if (!res.ok) {
-      return { ...base, ok: false, data: null, error: `NASA replied HTTP ${res.status}` };
-    }
-    const json = (await res.json()) as Record<string, unknown>;
-    const result: NasaResult = { ...base, ok: true, data: json };
-    cache.set(kind, { at: now.getTime(), result });
-    return result;
   } catch (err) {
-    if (hit) return { ...hit.result, cached: true };
-    return {
-      ...base,
-      ok: false,
-      data: null,
-      error: sanitiseNasaError(err instanceof Error ? err.message : "network error", key),
-    };
+    primaryError = sanitiseNasaError(err instanceof Error ? err.message : "network error", key);
   }
+
+  // APOD second door: the public science.nasa.gov feed (no key sent).
+  // Only real NASA data from there — normalised, never invented.
+  if (kind === "apod") {
+    try {
+      const res = await fetchWithRetry(APOD_FALLBACK_URL, fetchFn, { attempts: 2, timeoutMs, sleep });
+      if (res.ok) {
+        const data = normalizeApodBasic(await res.json());
+        if (data) {
+          const result: NasaResult = {
+            ...base,
+            ok: true,
+            data,
+            source: "NASA APOD (science.nasa.gov)",
+            sourceUrl: "https://science.nasa.gov/apod/",
+          };
+          cache.set(kind, { at: now.getTime(), result });
+          return result;
+        }
+      }
+      primaryError = `${primaryError}; science.nasa.gov APOD feed replied HTTP ${res.status}`;
+    } catch (err) {
+      const fb = sanitiseNasaError(err instanceof Error ? err.message : "network error", key);
+      primaryError = `${primaryError}; science.nasa.gov APOD feed: ${fb}`;
+    }
+  }
+
+  // Stale cache beats an honest failure: yesterday's real NASA copy,
+  // clearly marked cached in the reply, over no answer at all.
+  if (hit) return { ...hit.result, cached: true };
+  return { ...base, ok: false, data: null, error: sanitiseNasaError(primaryError, key) };
 }
 
 /** Test helper — clears the in-memory cache and quota memory. */
@@ -206,6 +326,8 @@ export function formatNasaReply(result: NasaResult, locale: Locale, opts: { kids
     if (explanation) lines.push(explanation);
     if (url) lines.push(media === "video" ? `${hi ? "Video" : "Video"}: ${url}` : `${hi ? "Photo" : "Photo"}: ${url}`);
     if (hd && hd !== url) lines.push(`HD: ${hd}`);
+    const permalink = str(d.permalink);
+    if (permalink && permalink !== url) lines.push(`${hi ? "Poora page" : "Full page"}: ${permalink}`);
     if (copyright) lines.push(`${hi ? "Photo credit" : "Photo credit"}: ${copyright}`);
   } else if (result.kind === "neows") {
     const byDate = (d.near_earth_objects ?? {}) as Record<string, unknown[]>;

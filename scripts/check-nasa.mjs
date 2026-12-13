@@ -107,6 +107,51 @@ const netFail = await N.fetchNasa("apod", { env: { NASA_API_KEY: KEY }, fetchFn:
 check("network error sanitised, no key", netFail.ok === false && !netFail.error.includes(KEY));
 check("failure reply invents nothing", N.formatNasaReply(netFail, "hi").includes("Andaza nahi"));
 
+/* ---- APOD resilience: retry/backoff, science.nasa.gov fallback, stale cache ---- */
+const noSleep = async () => {};
+const apodBasic = [{ date: "2026-12-13", title: "Fallback Nebula", permalink: "https://science.nasa.gov/image-article/apod-fallback/", media_type: "image", explanation: "<strong>Explanation:</strong> Ek <a href=\"https://example.com\">sundar</a> nebula &amp; taare.<br><br><strong>Tomorrow's picture: </strong>kal", credit: "<a href=\"https://example.com\">Test Photographer</a>", copyright: "<a href=\"https://example.com\">Test Photographer</a>", url: "https://science.nasa.gov/image-article/apod-fallback/", hdurl: "https://assets.science.nasa.gov/fallback.jpg" }];
+
+// 503 twice, then primary success: retry with growing backoff
+N.clearNasaCache();
+let tries = 0; const delays = [];
+const retried = await N.fetchNasa("apod", { env: { NASA_API_KEY: KEY }, sleepFn: async (ms) => { delays.push(ms); }, fetchFn: async () => { tries++; return tries < 3 ? mockRes({}, 503) : mockRes({ title: "Retry Nebula", date: "2026-12-13", media_type: "image", url: "https://apod.nasa.gov/r.jpg", explanation: "Retry ke baad." }); } });
+check("apod 503 retried then success", retried.ok === true && tries === 3 && N.formatNasaReply(retried, "hi").includes("Retry Nebula"));
+check("backoff grows 400 then 1200", delays.length === 2 && delays[0] === 400 && delays[1] === 1200);
+
+// primary down (503 all tries) -> science.nasa.gov fallback, no key sent there
+N.clearNasaCache();
+const fbUrls = [];
+const fb = await N.fetchNasa("apod", { env: { NASA_API_KEY: KEY }, sleepFn: noSleep, fetchFn: async (url) => { fbUrls.push(String(url)); return String(url).startsWith("https://science.nasa.gov/") ? mockRes(apodBasic) : mockRes({}, 503); } });
+const fbReply = N.formatNasaReply(fb, "hi");
+check("apod fallback succeeds when api.nasa.gov 503", fb.ok === true && fbReply.includes("Fallback Nebula"));
+check("fallback photo is hdurl image + permalink page", fbReply.includes("assets.science.nasa.gov/fallback.jpg") && fbReply.includes("science.nasa.gov/image-article/apod-fallback/"));
+check("fallback explanation HTML stripped, tomorrow cut", fbReply.includes("sundar nebula & taare") && !fbReply.includes("<a href") && !fbReply.includes("Tomorrow"));
+check("fallback credit plain text", fbReply.includes("Test Photographer") && !fbReply.includes("example.com"));
+check("fallback URL carries NO key", fbUrls.some((u) => u === N.APOD_FALLBACK_URL) && fbUrls.filter((u) => u.includes("science.nasa.gov")).every((u) => !u.includes(KEY) && !u.includes("api_key")));
+check("fallback reply has NO key + science source", !fbReply.includes(KEY) && fbReply.includes("science.nasa.gov"));
+
+// primary timeout (network throw) -> fallback too
+N.clearNasaCache();
+const fb2 = await N.fetchNasa("apod", { env: { NASA_API_KEY: KEY }, sleepFn: noSleep, fetchFn: async (url) => { if (String(url).includes("science.nasa.gov")) return mockRes(apodBasic); const e = new Error("The operation was aborted due to timeout"); e.name = "TimeoutError"; throw e; } });
+check("apod timeout falls back", fb2.ok === true && N.formatNasaReply(fb2, "en").includes("Fallback Nebula"));
+
+// both doors down: honest fail, both named, no key, nothing invented
+N.clearNasaCache();
+const bothDown = await N.fetchNasa("apod", { env: { NASA_API_KEY: KEY }, sleepFn: noSleep, fetchFn: async (url) => String(url).includes("science.nasa.gov") ? mockRes({}, 503) : mockRes({}, 503) });
+check("both down honest fail", bothDown.ok === false && bothDown.data === null && /HTTP 503/.test(bothDown.error) && bothDown.error.includes("science.nasa.gov"));
+check("both down reply invents nothing, no key", N.formatNasaReply(bothDown, "hi").includes("Andaza nahi") && !N.formatNasaReply(bothDown, "hi").includes(KEY) && !bothDown.error.includes(KEY));
+
+// stale cache: prime, expire TTL, both doors down -> yesterday's real copy, marked cached
+N.clearNasaCache();
+const t0 = new Date("2026-12-13T10:00:00Z");
+await N.fetchNasa("apod", { env: { NASA_API_KEY: KEY }, now: t0, sleepFn: noSleep, fetchFn: async () => mockRes({ title: "Stale Nebula", date: "2026-12-13", media_type: "image", url: "https://apod.nasa.gov/s.jpg", explanation: "Purani asli copy." }) });
+const stale = await N.fetchNasa("apod", { env: { NASA_API_KEY: KEY }, now: new Date(t0.getTime() + 7 * 3600_000), sleepFn: noSleep, fetchFn: async () => mockRes({}, 503) });
+check("stale cache served when both down", stale.ok === true && stale.cached === true && N.formatNasaReply(stale, "hi").includes("Stale Nebula"));
+check("stale reply marked cached", N.formatNasaReply(stale, "hi").includes("quota bachane"));
+
+// normalize guard: empty/garbage payload -> null, never invented picture
+check("normalize garbage null", N.normalizeApodBasic([]) === null && N.normalizeApodBasic(null) === null && N.normalizeApodBasic([{ title: "" }]) === null);
+
 /* ---- source hygiene: key read server-side only ---- */
 const chatBox = readFileSync(join(ROOT, "components/ChatBox.tsx"), "utf-8");
 check("ChatBox never touches NASA_API_KEY", !chatBox.includes("NASA_API_KEY"));
