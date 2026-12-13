@@ -6,6 +6,7 @@
  */
 import { GEMINI_CONFIG, IMAGE_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 import { detectNasaCommand } from "@/lib/nasa-intent";
+import { mediaTokens } from "@/lib/fal-intent";
 
 export type ImageGenResult = { ok: true; image: string } | { ok: false; detail: string };
 
@@ -132,11 +133,17 @@ export function wantsImage(text: string): boolean {
   // ROUTING FIX 2026-12-13: "aaj ki NASA photo dikhao" asks for
   // NASA's real APOD, not a generated image — NASA intent wins.
   if (detectNasaCommand(text)) return false;
-  const lower = text.toLowerCase();
-  const tokens = lower.split(/[\s,!.?;:'"()]+/).filter(Boolean);
-  const hasNoun = tokens.some((t) => IMAGE_NOUNS.includes(t));
-  if (!hasNoun) return false;
-  if (IMAGE_VERBS.some((v) => tokens.includes(v))) return true;
+  // LIVE FIX 2026-12-13: pasted/explanatory text mentioning a photo
+  // and, many words later, a make-word is a statement, not a
+  // request — quoted orders are reported speech, and the verb must
+  // sit near the image noun, same guard as fal intent.
+  const tokens = mediaTokens(text);
+  const nounPos = tokens.flatMap((t, i) => (IMAGE_NOUNS.includes(t) ? [i] : []));
+  if (nounPos.length === 0) return false;
+  const verbPos = tokens.flatMap((t, i) => (IMAGE_VERBS.includes(t) ? [i] : []));
   // Phrases split across tokens: "bana do", "bana kar", "bana ke".
-  return lower.includes("bana do") || lower.includes("bana kar") || lower.includes("bana ke");
+  for (let i = 0; i + 1 < tokens.length; i++) {
+    if (tokens[i] === "bana" && ["do", "kar", "ke"].includes(tokens[i + 1])) verbPos.push(i);
+  }
+  return verbPos.some((v) => nounPos.some((n) => Math.abs(v - n) <= 12));
 }

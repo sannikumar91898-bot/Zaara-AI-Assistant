@@ -11,7 +11,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
-  "description": "Zaara — Your smart personal AI assistant",
+  "description": "Zaara \u2014 Your smart personal AI assistant",
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
     "@types/node": "20.14.12",
@@ -61,7 +61,8 @@
     "check:phase3150": "node scripts/check-phase3150.mjs",
     "check:phase51100": "node scripts/check-phase51100.mjs",
     "check:mobile-audit": "node scripts/check-mobile-audit.mjs",
-    "check:nasa": "node scripts/check-nasa.mjs"
+    "check:nasa": "node scripts/check-nasa.mjs",
+    "check:live-knowledge": "node scripts/check-live-knowledge.mjs"
   },
   "version": "1.0.0"
 }

@@ -64,6 +64,62 @@ const GEN_PHRASES = [
   "bana ke do", "bna do", "bna de",
 ];
 
+
+/**
+ * LIVE FIX 2026-12-13 (pasted assistant text false trigger): SANNI
+ * pasted an explanation — "NASA key daalte hi Zaara satellite ka
+ * data padhegi: space photo, asteroid... Par satellite ko chalana
+ * ya control karna nahi hoga" — and because a photo existed in the
+ * chat, the distant soft verb "karna" plus the noun "photo" fired
+ * fal generation, which failed with "Sorry, that couldn't be
+ * made". A statement ABOUT making is not a request TO make. Three
+ * guards now apply:
+ * 1. Quoted words are reported speech, not orders — "'video banao'
+ *    bolo" pasted into chat never generates.
+ * 2. The make-word must sit NEAR the media noun (a real request
+ *    says "photo se video banao", noun and verb together); a verb
+ *    many words away in an explanation does not count.
+ * 3. Soft want-words ("karna", "chahiye", "banega") only count in
+ *    short direct asks; long pasted/explanatory text needs a real
+ *    imperative near the noun.
+ */
+export function stripQuotedSpeech(text: string): string {
+  return (text ?? "")
+    .replace(/"[^"\n]{1,200}"/g, " ")
+    .replace(/'[^'\n]{1,200}'/g, " ")
+    .replace(/\u201c[^\u201d\n]{1,200}\u201d/g, " ")
+    .replace(/\u2018[^\u2019\n]{1,200}\u2019/g, " ");
+}
+
+export function mediaTokens(text: string): string[] {
+  return stripQuotedSpeech(text)
+    .toLowerCase()
+    .split(/[\s,!.?;:'"()\u2014\u2013-]+/)
+    .filter(Boolean);
+}
+
+function positionsOf(tokens: string[], words: string[]): number[] {
+  const out: number[] = [];
+  tokens.forEach((t, i) => { if (words.includes(t)) out.push(i); });
+  return out;
+}
+
+function phrasePositions(tokens: string[], phrases: string[]): number[] {
+  const out: number[] = [];
+  for (const phrase of phrases) {
+    const parts = phrase.split(" ");
+    for (let i = 0; i + parts.length <= tokens.length; i++) {
+      if (parts.every((part, j) => tokens[i + j] === part)) out.push(i);
+    }
+  }
+  return out;
+}
+
+/** True when any verb position sits within `window` tokens of a noun. */
+function nearNoun(nounPos: number[], verbPos: number[], window: number): boolean {
+  return verbPos.some((v) => nounPos.some((n) => Math.abs(v - n) <= window));
+}
+
 /**
  * Direct orders — "banao", "bana do", "make". These ALWAYS win, even
  * when the text also has a question word. Soft forms ("banega",
@@ -108,34 +164,47 @@ export function detectFalIntent(text: string): FalKind | null {
   // "aaj ki NASA photo dikhao" is APOD, not "make media from my
   // photo" — never ask for an upload, never spend fal credit.
   if (detectNasaCommand(text ?? "")) return null;
-  const lower = (text ?? "").toLowerCase();
-  const tokens = lower.split(/[\s,!.?;:'"()]+/).filter(Boolean);
+  const tokens = mediaTokens(text ?? "");
   // Content packs are a different feature — "Reel pack banao" must go
   // to the content-pack branch, never to image/video generation.
   if (tokens.includes("pack")) return null;
-  const hasVideoNoun = VIDEO_NOUNS.some((n) => tokens.includes(n));
-  const hasImageNoun = IMAGE_NOUNS.some((n) => tokens.includes(n));
-  if (!hasVideoNoun && !hasImageNoun) return null;
+  const videoPos = positionsOf(tokens, VIDEO_NOUNS);
+  const imagePos = positionsOf(tokens, IMAGE_NOUNS);
+  const nounPos = [...videoPos, ...imagePos];
+  if (nounPos.length === 0) return null;
   const isQuestion = QUESTION_WORDS.some((q) => tokens.includes(q));
-  const hasImperative =
-    IMPERATIVE_VERBS.some((v) => tokens.includes(v)) ||
-    IMPERATIVE_PHRASES.some((p) => lower.includes(p));
-  const hasVerb =
-    GEN_VERBS.some((v) => tokens.includes(v)) ||
-    GEN_PHRASES.some((p) => lower.includes(p));
-  if (hasVerb) {
+  const imperativePos = [
+    ...positionsOf(tokens, IMPERATIVE_VERBS),
+    ...phrasePositions(tokens, IMPERATIVE_PHRASES),
+  ];
+  const verbPos = [
+    ...positionsOf(tokens, GEN_VERBS),
+    ...phrasePositions(tokens, GEN_PHRASES),
+  ];
+  // A direct order counts when it sits near the media noun — a real
+  // request keeps them together ("meri photo se video banao",
+  // "banao ek video meri photo se"). An imperative quoted or buried
+  // in a long explanation about something else does not.
+  const hasImperative = nearNoun(nounPos, imperativePos, 12);
+  // Soft want-words ("video chahiye", "video banane", "photo karna")
+  // only count in a SHORT direct ask with the verb right next to
+  // the noun. In long pasted/explanatory text they are just words
+  // in a sentence — the 2026-12-13 satellite explanation proved it.
+  const isShortAsk = (text ?? "").trim().length <= 160;
+  const hasSoftVerb = isShortAsk && nearNoun(nounPos, verbPos, 4);
+  if (hasImperative || hasSoftVerb) {
     // A question vetoes soft verb forms ("kaisa banega batao" asks,
     // it does not order) — but a direct order ("banao", "bana do")
     // always wins, question word or not.
     if (isQuestion && !hasImperative) return null;
-    if (hasVideoNoun) return "video";
+    if (videoPos.length > 0) return "video";
     return "image";
   }
   // No make-word: a bare video noun only fires when the photo is named
   // too ("is photo ka video") and it is not a question. "video upload
   // karo youtube par" has no photo word, so it stays a publish
   // request, never a generation.
-  if (hasVideoNoun && hasImageNoun && !isQuestion) return "video";
+  if (videoPos.length > 0 && imagePos.length > 0 && !isQuestion && isShortAsk) return "video";
   return null;
 }
 
@@ -147,6 +216,6 @@ export function detectFalIntent(text: string): FalKind | null {
  * so it never triggers that fallback (it asks for the photo instead).
  */
 export function mentionsPhoto(text: string): boolean {
-  const tokens = (text ?? "").toLowerCase().split(/[\s,!.?;:'"()]+/).filter(Boolean);
+  const tokens = mediaTokens(text ?? "");
   return IMAGE_NOUNS.some((n) => tokens.includes(n));
 }

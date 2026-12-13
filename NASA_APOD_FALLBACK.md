@@ -44,3 +44,5 @@ Local only, NOT pushed — waiting SANNI approval:
 "Haan, NASA APOD fallback push karo" (base HEAD 3e64da50).
 Phone test after push: hard-refresh, "aaj ki NASA photo dikhao"
 → real APOD title + photo even if api.nasa.gov is down.
+
+Pushed: commit 131e3c71 (parent 3e64da50), 2026-12-13. Stamp rides next push.
