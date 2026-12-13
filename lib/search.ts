@@ -54,9 +54,9 @@ const URL_RE = /(https?:\/\/[^\s)"\]]+)/g;
 const WEB_SEARCH_TRIGGERS: RegExp[] = [
   /\bresearch\b/,
   /khoj karke|search karke|search karo|shodh|pata karo|pata lagao/,
-  /\bnews\b|khabar batao|aaj ki khabar|taaza khabar|taza khabar/,
+  /\bnews\b|khabar batao|khabar kya|aaj ki khabar|taaza khabar|taza khabar|headline/,
   /aaj ka (mausam|score|match|rate|bhav|rashifal)|aaj ki (khabar|date|keemat|kimat)|aaj ke (score|rate|bhav)/,
-  /\bweather\b|mausam kaisa|mausam batao|aaj ka mausam|barish hogi kya/,
+  /\bweather\b|mausam|मौसम|barish hogi kya|baarish hogi kya|temperature kitna|garmi kitni|thand kitni/,
   /\bprice\b|kimat|keemat|daam kya|rate kya/,
   /\bscore\b|kaun jeeta|kaun jita|match ka|aaj ka match|cricket match|football match/,
   /aaj ki date|date kya hai|today'?s date|samay kya|abhi samay|time kya hua/,

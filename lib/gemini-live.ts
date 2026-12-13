@@ -33,6 +33,7 @@ import {
   buildLiveAudioFrame,
   buildLiveCameraStateTurn,
   buildLiveGreetingTurn,
+  buildLiveToolResponse,
   buildLiveSuperBrainDoneTurn,
   buildLiveSetup,
   buildLiveSystemInstruction,
@@ -147,6 +148,7 @@ export class GeminiLiveCall {
   private interimBuffer = "";
   private resumptionHandle: string | null = null;
   private reconnects = 0;
+  private cancelledToolIds = new Set<string>();
   private dropAudioUntil = 0;
   private startedAt = 0;
   private firstAudioLogged = false;
@@ -463,6 +465,12 @@ export class GeminiLiveCall {
             this.opts.callbacks.onListening();
           }
           break;
+        case "toolCall":
+          for (const call of event.calls) void this.runLiveTool(call);
+          break;
+        case "toolCallCancellation":
+          for (const id of event.ids) this.cancelledToolIds.add(id);
+          break;
         case "goAway":
           voiceDiagLog(`live goAway timeLeft=${event.timeLeftMs ?? "?"}ms`);
           break;
@@ -473,6 +481,51 @@ export class GeminiLiveCall {
           break;
       }
     }
+  }
+
+  /**
+   * LIVE WEATHER/SEARCH FIX 2026-12-13: execute one model tool
+   * call on our server (/api/live-tools — weather/search, keys
+   * server-side) and return the result as toolResponse so she
+   * answers from real data on the call itself. Cancelled calls
+   * (barge-in) drop their result; failures return an honest
+   * summary, never silence that hangs the turn.
+   */
+  private async runLiveTool(call: {
+    id: string;
+    name: string;
+    args: Record<string, unknown>;
+  }): Promise<void> {
+    let result: Record<string, unknown>;
+    try {
+      const res = await fetch("/api/live-tools", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: call.name, args: call.args }),
+      });
+      const json = (await res.json().catch(() => null)) as Record<
+        string,
+        unknown
+      > | null;
+      result = json ?? {
+        ok: false,
+        summary:
+          "Live jaankari abhi nahi mili — imaandaari se kaho aur chat me wahi sawal likhne ko kaho, andaza mat lagao.",
+      };
+    } catch {
+      result = {
+        ok: false,
+        summary:
+          "Live jaankari abhi nahi mili — imaandaari se kaho aur chat me wahi sawal likhne ko kaho, andaza mat lagao.",
+      };
+    }
+    if (this.cancelledToolIds.has(call.id)) {
+      this.cancelledToolIds.delete(call.id);
+      return;
+    }
+    if (this.closed || !this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    voiceDiagLog(`live tool ${call.name} ok=${String(result.ok)}`);
+    this.ws.send(JSON.stringify(buildLiveToolResponse(call, result)));
   }
 
   private async startCapture(): Promise<void> {

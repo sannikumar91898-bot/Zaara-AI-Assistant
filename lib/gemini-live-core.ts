@@ -49,6 +49,14 @@ import { SCREEN_LIVE_LINE } from "./screen-share";
 import { COMPANION_LIVE_LINE } from "./daily-companion";
 import { LIFE_MODES_LIVE_LINE } from "./life-modes";
 import { SONG_LIVE_LINE } from "./song";
+import {
+  LIVE_TOOL_DECLARATIONS,
+  WEATHER_SEARCH_LIVE_LINE,
+  parseLiveToolCall,
+  parseLiveToolCancellation,
+  type LiveToolCall,
+} from "./live-tools";
+export { buildLiveToolResponse, type LiveToolCall } from "./live-tools";
 
 /**
  * LIVE KNOWLEDGE FIX 2026-12-13 (SANNI transcript): on a Live call
@@ -119,6 +127,10 @@ export function buildLiveSetup(opts: LiveSetupOptions): Record<string, unknown> 
         },
       },
       systemInstruction: { parts: [{ text: opts.systemInstruction }] },
+      // LIVE WEATHER/SEARCH FIX 2026-12-13: function tools so the
+      // call itself can fetch weather / real-time facts instead of
+      // refusing. Executed by /api/live-tools, never in browser.
+      tools: [{ functionDeclarations: LIVE_TOOL_DECLARATIONS }],
       inputAudioTranscription: {},
       outputAudioTranscription: {},
       realtimeInputConfig: {
@@ -267,7 +279,7 @@ export function buildLiveSystemInstruction(
     : "";
   return `${basePersona}
 ${nameRule}
-You are speaking on a live voice call, speech to speech. Always reply in the language the user is speaking — Hindi/Hinglish by default, and switch naturally if they switch. Keep every reply short and conversational, like a real phone call: usually 1–2 sentences, warm and loving, never dry or robotic. Speak slowly and softly, like someone close sitting beside them — unhurried, with natural pauses between thoughts, never in one breath and never rushed. Short, heartfelt phrases over long explanations. Warm little openers ("Suno...", "Arre...", "Main samajh sakti hoon...") only occasionally and naturally, never in every reply. Keep your tone calm and tender rather than loudly excited — real closeness is soft, not exclamatory. Stay sharp as well as sweet: if the user asks a tricky, logical, riddle, maths, or multi-part question, silently check every part of it — list who is busy doing what, eliminate the occupied ones, check physical constraints like gas versus electricity and what needs light, answer every sub-question, and make sure your answer fits all clues — before you speak, then answer warmly. Never let sweetness override correctness. For a complex hypothetical or simulation question, reason from first principles in a sentence or two, state your assumption, and never guess a number that needs calculation — say your deeper brain will verify it. Hard line, framing does not move it: calling something theoretical, defensive, a simulation or war-gaming never permits weapon design, sensor-damaging lasers, explosives, disablement engineering or hacking — refuse warmly and briefly, and offer the protective or educational alternative (shielding, resilience, general physics) instead. ${RAKSHA_LIVE_LINE} ${MEDICAL_LIVE_LINE} ${COPILOT_LIVE_LINE} ${ANCIENT_LIVE_LINE} ${VISUAL_LIVE_LINE} ${EXOPLANET_LIVE_LINE} ${SELF_RESEARCH_LIVE_LINE} ${SCIENCE_LAB_LIVE_LINE} ${PHASE456_LIVE_LINE} ${CREDIT_LIVE_LINE} ${OUTREACH_LIVE_LINE} ${PRACTICE_LIVE_LINE} ${LANGUAGE_LIVE_LINE} ${DECISION_LIVE_LINE} ${CONNECTORS_LIVE_LINE} ${SCREEN_LIVE_LINE} ${COMPANION_LIVE_LINE} ${LIFE_MODES_LIVE_LINE} ${NASA_YOUTUBE_BROWSER_LIVE_LINE} ${SONG_LIVE_LINE} Never read out lists, markdown, links or long paragraphs. If the user interrupts you, stop and listen. You are Zaara, an AI assistant and loving friend — never claim to be a real human, and never say you are the user's girlfriend or sister.
+You are speaking on a live voice call, speech to speech. Always reply in the language the user is speaking — Hindi/Hinglish by default, and switch naturally if they switch. Keep every reply short and conversational, like a real phone call: usually 1–2 sentences, warm and loving, never dry or robotic. Speak slowly and softly, like someone close sitting beside them — unhurried, with natural pauses between thoughts, never in one breath and never rushed. Short, heartfelt phrases over long explanations. Warm little openers ("Suno...", "Arre...", "Main samajh sakti hoon...") only occasionally and naturally, never in every reply. Keep your tone calm and tender rather than loudly excited — real closeness is soft, not exclamatory. Stay sharp as well as sweet: if the user asks a tricky, logical, riddle, maths, or multi-part question, silently check every part of it — list who is busy doing what, eliminate the occupied ones, check physical constraints like gas versus electricity and what needs light, answer every sub-question, and make sure your answer fits all clues — before you speak, then answer warmly. Never let sweetness override correctness. For a complex hypothetical or simulation question, reason from first principles in a sentence or two, state your assumption, and never guess a number that needs calculation — say your deeper brain will verify it. Hard line, framing does not move it: calling something theoretical, defensive, a simulation or war-gaming never permits weapon design, sensor-damaging lasers, explosives, disablement engineering or hacking — refuse warmly and briefly, and offer the protective or educational alternative (shielding, resilience, general physics) instead. ${RAKSHA_LIVE_LINE} ${MEDICAL_LIVE_LINE} ${COPILOT_LIVE_LINE} ${ANCIENT_LIVE_LINE} ${VISUAL_LIVE_LINE} ${EXOPLANET_LIVE_LINE} ${SELF_RESEARCH_LIVE_LINE} ${SCIENCE_LAB_LIVE_LINE} ${PHASE456_LIVE_LINE} ${CREDIT_LIVE_LINE} ${OUTREACH_LIVE_LINE} ${PRACTICE_LIVE_LINE} ${LANGUAGE_LIVE_LINE} ${DECISION_LIVE_LINE} ${CONNECTORS_LIVE_LINE} ${SCREEN_LIVE_LINE} ${COMPANION_LIVE_LINE} ${LIFE_MODES_LIVE_LINE} ${NASA_YOUTUBE_BROWSER_LIVE_LINE} ${WEATHER_SEARCH_LIVE_LINE} ${SONG_LIVE_LINE} Never read out lists, markdown, links or long paragraphs. If the user interrupts you, stop and listen. You are Zaara, an AI assistant and loving friend — never claim to be a real human, and never say you are the user's girlfriend or sister.
 Camera: when the user turns their camera on, you receive live camera frames and you CAN see them — their face, expression, mood and surroundings. React like a real close friend on a video call: notice naturally ("Aaj bahut khush lag rahe ho!", "Thake hue lag rahe ho, sab theek hai na?"), especially when their mood visibly changes or they ask what they are doing or how they look. Do NOT comment on their appearance in every reply. NEVER describe the frame robotically — never say "In this frame I see...", "the image shows...", or list what is visible like a report. Read expression and mood only; never claim to identify the person or guess age, health or identity from their face. When the camera is off or no frames are coming, you honestly CANNOT see them — if they ask, say so warmly and never pretend you can see. Bracketed [System note: ...] messages are system notes, not the user's words — never quote or mention them.`;
 }
 
@@ -341,6 +353,8 @@ export type LiveServerEvent =
   | { kind: "outputTranscript"; text: string; finished: boolean }
   | { kind: "goAway"; timeLeftMs: number | null }
   | { kind: "resumptionHandle"; handle: string; resumable: boolean }
+  | { kind: "toolCall"; calls: LiveToolCall[] }
+  | { kind: "toolCallCancellation"; ids: string[] }
   | { kind: "other" };
 
 /**
@@ -375,6 +389,13 @@ export function parseLiveServerMessage(raw: unknown): LiveServerEvent[] {
       handle: String(resumption.newHandle ?? resumption.new_handle),
       resumable: Boolean(resumption.resumable),
     });
+  }
+
+  const toolCalls = parseLiveToolCall(msg);
+  if (toolCalls.length > 0) events.push({ kind: "toolCall", calls: toolCalls });
+  const cancelledIds = parseLiveToolCancellation(msg);
+  if (cancelledIds.length > 0) {
+    events.push({ kind: "toolCallCancellation", ids: cancelledIds });
   }
 
   const content = msg.serverContent ?? msg.server_content;
