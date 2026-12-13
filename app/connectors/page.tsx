@@ -20,6 +20,12 @@ import {
   type CustomWebhook,
 } from "@/lib/webhooks";
 import { useLanguage } from "@/lib/i18n";
+import {
+  CONNECTOR_CATALOG,
+  CONNECTOR_GROUPS,
+  CONNECTORS_NOTE_EN,
+  catalogById,
+} from "@/lib/connectors-catalog";
 import type { PublishStatus } from "@/lib/publish";
 
 /**
@@ -39,17 +45,9 @@ import type { PublishStatus } from "@/lib/publish";
  * Meta / GitHub screens himself; tokens go in Vercel env only.
  */
 
-type ConnectorState = "connected" | "not-connected" | "coming-soon";
-type DetailId =
-  | "google-account"
-  | "gmail"
-  | "drive"
-  | "youtube"
-  | "instagram"
-  | "github"
-  | "telegram"
-  | "whatsapp"
-  | "webhooks";
+type ConnectorState = "connected" | "not-connected" | "coming-soon" | "not-applicable";
+/** Detail panel id: a built-in panel, or a catalog id (guide panel). */
+type DetailId = string;
 
 interface ConnectorItem {
   id: string;
@@ -79,6 +77,8 @@ interface ServerStatus {
   instagram: PublishStatus | null;
   telegram: { configured: boolean; connected: boolean; username: string | null };
   whatsapp: { configured: boolean; connected: boolean; number: string | null };
+  /** Coming-soon env-key presence (booleans only — never Connected). */
+  envConfigured?: Record<string, boolean>;
 }
 
 interface CalendarEventRow {
@@ -179,6 +179,9 @@ export default function ConnectorsPage() {
   const [whName, setWhName] = useState("");
   const [whUrl, setWhUrl] = useState("");
   const [whResult, setWhResult] = useState("");
+  const [sheetInput, setSheetInput] = useState("");
+  const [sheetResult, setSheetResult] = useState<{ title: string; rows: string[][] } | null>(null);
+  const [sheetMsg, setSheetMsg] = useState("");
 
   useEffect(() => {
     setMounted(true);
@@ -222,6 +225,7 @@ export default function ConnectorsPage() {
     else if (gh === "not-configured") setNotice(t("connectors.githubNotConfigured"));
     const f = params.get("for");
     if (f === "calendar") setDetail("google-account");
+    else if (f === "sheets") setDetail("google-sheets");
     else if (f === "drive") setDetail("drive");
     else if (f === "youtube") setDetail("youtube");
     if (g || gh) window.history.replaceState(null, "", window.location.pathname);
@@ -232,6 +236,7 @@ export default function ConnectorsPage() {
   const driveConnected = hasGoogleScope(gmail, GMAIL_SCOPES.drive);
   const calendarConnected = hasGoogleScope(gmail, GMAIL_SCOPES.calendar);
   const youtubeScopeOn = hasGoogleScope(gmail, GMAIL_SCOPES.youtube);
+  const sheetsConnected = hasGoogleScope(gmail, GMAIL_SCOPES.sheets);
   const youtubeConnected = Boolean(serverStatus?.youtube?.connected) || youtubeScopeOn;
   const instagramConnected = Boolean(serverStatus?.instagram?.connected);
   const telegramConnected = Boolean(serverStatus?.telegram?.connected);
@@ -265,7 +270,7 @@ export default function ConnectorsPage() {
    * showing. Now EVERY Google connect tap opens its own detail panel
    * when blocked, so the tap always has a visible effect.
    */
-  const goGoogleConnect = (forConnector?: "calendar" | "drive" | "youtube" | "gmail") => {
+  const goGoogleConnect = (forConnector?: "calendar" | "drive" | "youtube" | "gmail" | "sheets") => {
     if (serverStatus && !serverStatus.gmailConfigured) {
       setConnectBlocked("google");
       setNotice(t("connectors.gmailNotConfigured"));
@@ -273,10 +278,15 @@ export default function ConnectorsPage() {
       else if (forConnector === "drive") setDetail("drive");
       else if (forConnector === "youtube") setDetail("youtube");
       else if (forConnector === "gmail") setDetail("gmail");
+      else if (forConnector === "sheets") setDetail("google-sheets");
       else setDetail("google-account");
       return;
     }
-    window.location.assign(forConnector ? `/api/gmail/auth?for=${forConnector}` : "/api/gmail/auth");
+    window.location.assign(
+      forConnector && forConnector !== "gmail"
+        ? `/api/gmail/auth?for=${forConnector}`
+        : "/api/gmail/auth",
+    );
   };
 
   const goGithubConnect = () => {
@@ -294,7 +304,8 @@ export default function ConnectorsPage() {
     if (id === "drive") return () => goGoogleConnect("drive");
     if (id === "youtube") return () => goGoogleConnect("youtube");
     if (id === "github") return goGithubConnect;
-    if (id === "google-account") return () => goGoogleConnect("calendar");
+    if (id === "google-calendar") return () => goGoogleConnect("calendar");
+    if (id === "google-sheets") return () => goGoogleConnect("sheets");
     if (id === "gmail") return () => goGoogleConnect("gmail");
     return null;
   };
@@ -356,6 +367,21 @@ export default function ConnectorsPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail, mounted]);
+
+  const readSheet = async () => {
+    if (!gmail?.accessToken || !sheetInput.trim()) return;
+    setSheetMsg("");
+    setSheetResult(null);
+    const { ok, data } = await authedJson(
+      `/api/sheets/read?id=${encodeURIComponent(sheetInput.trim())}`,
+      gmail.accessToken,
+    );
+    if (ok && data && "sheet" in data) {
+      setSheetResult((data as { sheet: { title: string; rows: string[][] } }).sheet);
+    } else {
+      setSheetMsg((data as { message?: string } | null)?.message ?? "Sheet could not be read — please try again.");
+    }
+  };
 
   const sendTest = async (platform: "telegram" | "whatsapp") => {
     setTestResult("");
@@ -419,136 +445,73 @@ export default function ConnectorsPage() {
 
   const q = query.trim().toLowerCase();
   const visibleSections = useMemo(() => {
-    const sections: ConnectorSection[] = [
-      {
-        title: t("connectors.googleServices"),
-        items: [
-          {
-            id: "google-account",
-            icon: "G",
-            name: t("connectors.googleAccount"),
-            desc: t("connectors.googleAccountText"),
-            state: googleConnected ? "connected" : "not-connected",
-            googleAuth: true,
-            authHref: "/api/gmail/auth",
-            viewDetail: "google-account",
-          },
-          {
-            id: "gmail",
-            icon: "📧",
-            name: t("connectors.gmail"),
-            desc: t("connectors.gmailText"),
-            state: googleConnected ? "connected" : "not-connected",
-            googleAuth: true,
-            authHref: "/api/gmail/auth",
-            viewDetail: "gmail",
-          },
-          {
-            id: "drive",
-            icon: "📁",
-            name: t("connectors.drive"),
-            desc: t("connectors.driveText"),
-            state: driveConnected ? "connected" : "not-connected",
-            authHref: "/api/gmail/auth?for=drive",
-            viewDetail: "drive",
-          },
-        ],
-      },
-      {
-        title: t("connectors.mediaContent"),
-        items: [
-          {
-            id: "youtube",
-            icon: "▶️",
-            name: t("connectors.youtube"),
-            desc: t("connectors.youtubeText"),
-            state: youtubeConnected ? "connected" : "not-connected",
-            authHref: "/api/gmail/auth?for=youtube",
-            viewDetail: "youtube",
-          },
-          {
-            id: "instagram",
-            icon: "📸",
-            name: t("connectors.instagram"),
-            // Instagram has NO OAuth client in Zaara yet (no login
-            // button, no callback URL — only the server token check).
-            // Honest state: "Coming Soon" with the pending Meta setup
-            // in the description, never a fake Connect that pretends
-            // to work. When the token IS in server env, it shows
-            // Connected like everything else.
-            desc: instagramConnected
-              ? t("connectors.instagramText")
-              : t("connectors.instagramComingSoon"),
-            state: instagramConnected ? "connected" : "coming-soon",
-            detailId: "instagram",
-            viewDetail: "instagram",
-          },
-        ],
-      },
-      {
-        title: t("connectors.developerWork"),
-        items: [
-          {
-            id: "github",
-            icon: "🐙",
-            name: t("connectors.github"),
-            desc: t("connectors.githubText"),
-            state: github ? "connected" : "not-connected",
-            authHref: "/api/github/auth",
-            viewDetail: "github",
-          },
-        ],
-      },
-      {
-        title: t("connectors.messaging"),
-        items: [
-          {
-            id: "telegram",
-            icon: "✈️",
-            name: t("connectors.telegram"),
-            desc: t("connectors.telegramText"),
-            state: telegramConnected ? "connected" : "not-connected",
-            detailId: "telegram",
-            viewDetail: "telegram",
-          },
-          {
-            id: "whatsapp",
-            icon: "💬",
-            name: t("connectors.whatsapp"),
-            desc: t("connectors.whatsappText"),
-            state: whatsappConnected ? "connected" : "not-connected",
-            detailId: "whatsapp",
-            viewDetail: "whatsapp",
-          },
-        ],
-      },
-      {
-        title: t("connectors.customIntegrations"),
-        items: [
-          {
-            id: "webhooks",
-            icon: "🧩",
-            name: t("connectors.customWebhooks"),
-            desc: t("connectors.customWebhooksText"),
-            state: webhooks.length > 0 ? "connected" : "not-connected",
-            detailId: "webhooks",
-            viewDetail: "webhooks",
-          },
-        ],
-      },
-    ];
+    // Rows come from lib/connectors-catalog.ts (SANNI's full list).
+    // State is computed ONLY from real proof: a stored Google/GitHub
+    // connection with the right scope, a live server token check, or
+    // a saved webhook. Coming-soon / not-applicable rows can never
+    // show Connected — env keys alone do not count.
+    const detailFor = (id: string): DetailId =>
+      id === "google-calendar" ? "google-account" : id;
+    const stateFor = (id: string, kind: string): ConnectorState => {
+      if (kind === "not-applicable") return "not-applicable";
+      if (kind === "coming-soon") return "coming-soon";
+      switch (id) {
+        case "gmail":
+          return googleConnected ? "connected" : "not-connected";
+        case "google-calendar":
+          return calendarConnected ? "connected" : "not-connected";
+        case "drive":
+          return driveConnected ? "connected" : "not-connected";
+        case "google-sheets":
+          return sheetsConnected ? "connected" : "not-connected";
+        case "youtube":
+          return youtubeConnected ? "connected" : "not-connected";
+        case "instagram":
+          return instagramConnected ? "connected" : "coming-soon";
+        case "github":
+          return github ? "connected" : "not-connected";
+        case "telegram":
+          return telegramConnected ? "connected" : "not-connected";
+        case "whatsapp":
+          return whatsappConnected ? "connected" : "not-connected";
+        case "webhooks":
+          return webhooks.length > 0 ? "connected" : "not-connected";
+        default:
+          return "coming-soon";
+      }
+    };
+    const sections: ConnectorSection[] = CONNECTOR_GROUPS.map((group) => ({
+      title: group,
+      items: CONNECTOR_CATALOG.filter((c) => c.group === group).map((c) => ({
+        id: c.id,
+        icon: c.icon,
+        name: c.name,
+        desc:
+          c.id === "instagram" && !instagramConnected
+            ? t("connectors.instagramComingSoon")
+            : c.desc,
+        state: stateFor(c.id, c.kind),
+        googleAuth: c.id === "gmail",
+        detailId: detailFor(c.id),
+        viewDetail: detailFor(c.id),
+      })),
+    }));
     return sections
       .map((section) => ({
         ...section,
         items: section.items.filter(
-          (item) => !q || `${item.name} ${item.desc}`.toLowerCase().includes(q),
+          (item) =>
+            !q ||
+            `${item.name} ${item.desc} ${section.title}`.toLowerCase().includes(q),
         ),
       }))
       .filter((section) => section.items.length > 0);
   }, [
     q,
     googleConnected,
+    calendarConnected,
     driveConnected,
+    sheetsConnected,
     youtubeConnected,
     instagramConnected,
     github,
@@ -595,7 +558,7 @@ export default function ConnectorsPage() {
       return panel(
         <>
           <p className="font-medium">
-            {t("connectors.googleAccount")} —{" "}
+            Google Calendar —{" "}
             {googleConnected ? t("connectors.connected") : t("connectors.notConnected")}
           </p>
           {gmail && <p className="mt-1 text-xs text-[#9a9a9a]">{gmail.email}</p>}
@@ -923,6 +886,113 @@ export default function ConnectorsPage() {
       );
     }
 
+    if (detail === "google-sheets") {
+      return panel(
+        <>
+          <p className="font-medium">
+            Google Sheets — {sheetsConnected ? t("connectors.connected") : t("connectors.notConnected")}
+          </p>
+          {blockedBox("google")}
+          {sheetsConnected ? (
+            <>
+              <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
+                Paste a spreadsheet link or ID — Zaara reads its first rows (read-only, she never edits your sheet).
+              </p>
+              <span className="mt-2 flex gap-2">
+                <input
+                  type="text"
+                  value={sheetInput}
+                  onChange={(e) => setSheetInput(e.target.value)}
+                  placeholder="Spreadsheet link or ID"
+                  aria-label="Spreadsheet link or ID"
+                  className="min-w-0 flex-1 rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                />
+                <button
+                  type="button"
+                  onClick={readSheet}
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
+                >
+                  Read sheet
+                </button>
+              </span>
+              {sheetMsg && <p className="mt-2 text-[#b4b4b4]">{sheetMsg}</p>}
+              {sheetResult && (
+                <div className="mt-2 overflow-x-auto">
+                  <p className="font-medium">{sheetResult.title}</p>
+                  {sheetResult.rows.length === 0 ? (
+                    <p className="mt-1 text-[#b4b4b4]">This sheet looks empty.</p>
+                  ) : (
+                    <table className="mt-1.5 border-collapse text-xs text-[#b4b4b4]">
+                      <tbody>
+                        {sheetResult.rows.map((row, i) => (
+                          <tr key={i}>
+                            {row.map((cell, j) => (
+                              <td key={j} className="border border-white/10 px-2 py-1 align-top">
+                                {cell}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">
+                Same Google sign-in as Gmail — also enable the Google Sheets API in Google Cloud, then tap Connect and Allow on Google&apos;s own screen (read-only).
+              </p>
+              <span className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => goGoogleConnect("sheets")}
+                  className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
+                >
+                  {t("connectors.connect")}
+                </button>
+              </span>
+            </>
+          )}
+        </>,
+      );
+    }
+
+    // Coming-soon / not-applicable catalog guide panel — honest steps,
+    // env var NAMES only, never a fake Connect button.
+    const catalog = catalogById(detail);
+    if (catalog && catalog.kind !== "real") {
+      const keysDetected = Boolean(serverStatus?.envConfigured?.[catalog.id]);
+      return panel(
+        <>
+          <p className="font-medium">
+            {catalog.name} —{" "}
+            {catalog.kind === "not-applicable" ? "Not available in India" : t("connectors.comingSoon")}
+          </p>
+          <p className="mt-1.5 leading-relaxed text-[#b4b4b4]">{catalog.willDo}</p>
+          <p className="mt-2 font-medium">Owner steps</p>
+          <ol className="mt-1 flex list-decimal flex-col gap-1.5 pl-5 leading-relaxed text-[#b4b4b4]">
+            {catalog.ownerSteps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          {catalog.envVars.length > 0 && (
+            <p className="mt-2 text-xs leading-relaxed text-[#9a9a9a]">
+              Vercel env names: {catalog.envVars.join(", ")} — values are added by the owner in Vercel only, never in chat.
+              {keysDetected
+                ? " Keys detected on the server — the connect flow itself is still Coming Soon, so this is not Connected yet."
+                : ""}
+            </p>
+          )}
+          <p className="mt-2 text-xs leading-relaxed text-[#9a9a9a]">{catalog.kidsNote}</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-[#9a9a9a]">
+            Each user connects their own account — the owner never accesses users&apos; accounts. Sending, posting or deleting always needs explicit confirmation first.
+          </p>
+        </>,
+      );
+    }
+
     // webhooks
     return panel(
       <>
@@ -1024,6 +1094,8 @@ export default function ConnectorsPage() {
           />
         )}
 
+        <p className="px-2 text-xs leading-relaxed text-[#9a9a9a]">{CONNECTORS_NOTE_EN}</p>
+
         {notice && (
           <p role="status" className="rounded-2xl border border-white/10 bg-[#262626] px-4 py-3 text-sm text-[#ececec]">
             {notice}
@@ -1050,9 +1122,6 @@ export default function ConnectorsPage() {
                     <span className="min-w-0 flex-1">
                       <span className="block text-[16px] font-medium">{item.name}</span>
                       <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">{item.desc}</span>
-                      {item.state === "connected" && item.id === "google-account" && gmail && (
-                        <span className="mt-0.5 block truncate text-xs text-[#9a9a9a]">{gmail.email}</span>
-                      )}
                       {item.state === "connected" && item.id === "gmail" && gmail && (
                         <span className="mt-0.5 block truncate text-xs text-[#9a9a9a]">{gmail.email}</span>
                       )}
@@ -1108,7 +1177,9 @@ export default function ConnectorsPage() {
                     ) : (
                       <span className="flex shrink-0 items-center gap-2">
                         <span className="rounded-full bg-white/10 px-2.5 py-1 text-xs font-medium text-[#b4b4b4]">
-                          {t("connectors.comingSoon")}
+                          {item.state === "not-applicable"
+                            ? "Not in India"
+                            : t("connectors.comingSoon")}
                         </span>
                         {item.viewDetail && (
                           <button
@@ -1116,7 +1187,7 @@ export default function ConnectorsPage() {
                             onClick={() => setDetail(item.viewDetail ?? null)}
                             className="flex min-h-[44px] items-center rounded-full bg-white/10 px-3.5 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                           >
-                            {t("connectors.view")}
+                            Details
                           </button>
                         )}
                       </span>

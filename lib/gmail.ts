@@ -65,10 +65,12 @@ export const GMAIL_SCOPES = {
   drive: "https://www.googleapis.com/auth/drive.readonly",
   /** Upload to the user's own YouTube channel. */
   youtube: "https://www.googleapis.com/auth/youtube.upload",
+  /** Read-only Sheets — Google Sheets row (read a chosen spreadsheet). */
+  sheets: "https://www.googleapis.com/auth/spreadsheets.readonly",
 } as const;
 
 /** Which extra Google scope a connector needs beyond Gmail. */
-export type GoogleConnectorKind = "calendar" | "drive" | "youtube";
+export type GoogleConnectorKind = "calendar" | "drive" | "youtube" | "sheets";
 
 /** Space-joined scopes sent to Google at connect time. */
 export const GMAIL_AUTH_SCOPES = [GMAIL_SCOPES.read, GMAIL_SCOPES.send].join(" ");
@@ -83,6 +85,7 @@ export function googleAuthScopes(forConnector?: GoogleConnectorKind | null): str
   if (forConnector === "calendar") scopes.push(GMAIL_SCOPES.calendar);
   if (forConnector === "drive") scopes.push(GMAIL_SCOPES.drive);
   if (forConnector === "youtube") scopes.push(GMAIL_SCOPES.youtube);
+  if (forConnector === "sheets") scopes.push(GMAIL_SCOPES.sheets);
   return scopes.join(" ");
 }
 

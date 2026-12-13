@@ -7,7 +7,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 /**
- * GET /api/gmail/auth[?for=calendar|drive|youtube] — start Google OAuth.
+ * GET /api/gmail/auth[?for=calendar|drive|youtube|sheets] — start Google OAuth.
  * Redirects the user to Google's consent screen (scopes: gmail.readonly
  * + gmail.send, plus the extra scope the connector asked for, so one
  * token can cover Gmail + Calendar + Drive + YouTube after re-consent).
@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  * by the callback (CSRF protection). The `for` value rides in a second
  * short-lived cookie so the callback knows which scopes were granted.
  */
-const FOR_VALUES: GoogleConnectorKind[] = ["calendar", "drive", "youtube"];
+const FOR_VALUES: GoogleConnectorKind[] = ["calendar", "drive", "youtube", "sheets"];
 
 export async function GET(req: NextRequest) {
   const state = randomUUID();

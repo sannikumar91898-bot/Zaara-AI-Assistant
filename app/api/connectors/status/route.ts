@@ -26,6 +26,21 @@ export async function GET() {
       connected: telegram.ok,
       username: telegram.username ?? null,
     },
+    // Coming-soon connectors: env-key PRESENCE only (booleans). Even
+    // when keys exist the state stays Coming Soon in the UI until the
+    // OAuth flow itself is built — keys alone never mean Connected.
+    envConfigured: {
+      facebook: Boolean(process.env.FACEBOOK_PAGE_ACCESS_TOKEN && process.env.FACEBOOK_PAGE_ID),
+      messenger: Boolean(process.env.MESSENGER_PAGE_ACCESS_TOKEN),
+      threads: Boolean(process.env.THREADS_ACCESS_TOKEN && process.env.THREADS_USER_ID),
+      spotify: Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET),
+      canva: Boolean(process.env.CANVA_CLIENT_ID && process.env.CANVA_CLIENT_SECRET),
+      dropbox: Boolean(process.env.DROPBOX_APP_KEY && process.env.DROPBOX_APP_SECRET),
+      zoom: Boolean(process.env.ZOOM_CLIENT_ID && process.env.ZOOM_CLIENT_SECRET),
+      "meta-business": Boolean(process.env.META_BUSINESS_ACCESS_TOKEN && process.env.META_BUSINESS_ID),
+      peloton: Boolean(process.env.PELOTON_ACCESS_TOKEN),
+      "eight-sleep": Boolean(process.env.EIGHT_SLEEP_ACCESS_TOKEN),
+    },
     whatsapp: {
       configured: Boolean(process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID),
       connected: whatsapp.ok,

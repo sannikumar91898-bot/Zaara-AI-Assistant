@@ -109,3 +109,51 @@ export async function listDriveFiles(
     })),
   };
 }
+
+/** Extract a spreadsheet ID from a Sheets URL or a raw ID; null if invalid. */
+export function parseSpreadsheetId(input: string): string | null {
+  const raw = (input ?? "").trim();
+  const fromUrl = /\/spreadsheets\/d\/([a-zA-Z0-9_-]{20,})/.exec(raw);
+  if (fromUrl) return fromUrl[1];
+  if (/^[a-zA-Z0-9_-]{20,}$/.test(raw)) return raw;
+  return null;
+}
+
+export interface SheetReadResult {
+  title: string;
+  rows: string[][];
+}
+
+/**
+ * Read the first rows of ONE spreadsheet the user chose (read-only,
+ * spreadsheets.readonly scope via /api/gmail/auth?for=sheets).
+ * Caps: 20 rows × 10 columns, cell text trimmed — enough to explain
+ * or total, never a bulk export. Token is the user's own; the server
+ * stores nothing.
+ */
+export async function readSpreadsheet(
+  token: string,
+  spreadsheetId: string,
+): Promise<{ ok: true; sheet: SheetReadResult } | { ok: false; status: number }> {
+  const meta = await googleFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}?fields=properties.title`,
+    token,
+  );
+  if (!meta.ok) return { ok: false, status: meta.status };
+  const title =
+    ((meta.data.properties as { title?: string } | undefined)?.title ?? "").trim() ||
+    "Spreadsheet";
+  const range = encodeURIComponent("A1:J20");
+  const values = await googleFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(spreadsheetId)}/values/${range}`,
+    token,
+  );
+  if (!values.ok) return { ok: false, status: values.status };
+  const rawRows = Array.isArray(values.data.values) ? values.data.values : [];
+  const rows = rawRows.slice(0, 20).map((row) =>
+    (Array.isArray(row) ? row : [])
+      .slice(0, 10)
+      .map((cell) => String(cell ?? "").slice(0, 200)),
+  );
+  return { ok: true, sheet: { title, rows } };
+}

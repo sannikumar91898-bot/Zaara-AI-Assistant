@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   // is now on the token, so the Connectors page can show it connected.
   const rawFor = req.cookies.get("zaara_oauth_for")?.value;
   const forConnector: GoogleConnectorKind | null =
-    rawFor === "calendar" || rawFor === "drive" || rawFor === "youtube"
+    rawFor === "calendar" || rawFor === "drive" || rawFor === "youtube" || rawFor === "sheets"
       ? rawFor
       : null;
 
@@ -48,7 +48,7 @@ export async function GET(req: NextRequest) {
     refreshToken: tokens.refresh_token,
     email,
     expiresAt: Date.now() + tokens.expires_in * 1000,
-    scopes: googleAuthScopes(forConnector),
+    scopes: tokens.scope || googleAuthScopes(forConnector),
   };
   // Escape "<" so no token value can break out of the inline script.
   const payload = JSON.stringify(connection).replace(/</g, "\\u003c");

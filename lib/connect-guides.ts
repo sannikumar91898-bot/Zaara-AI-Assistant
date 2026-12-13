@@ -25,7 +25,22 @@ export type ConnectGuideKind =
   | "github"
   | "telegram"
   | "whatsapp"
-  | "webhooks";
+  | "webhooks"
+  | "sheets"
+  | "facebook"
+  | "messenger"
+  | "threads"
+  | "instagram-messages"
+  | "spotify"
+  | "canva"
+  | "dropbox"
+  | "zoom"
+  | "meta-business"
+  | "peloton"
+  | "eight-sleep"
+  | "debenhams"
+  | "argos"
+  | "justpark";
 
 const NEVER_SHARE_HI =
   "⚠️ Kabhi mat do: password, OTP, bank detail, ya Client Secret — ye sab chat me ya kisi ko mat bhejo. Google/Meta/GitHub ki apni screen par tum khud sign in karoge.";
@@ -135,8 +150,244 @@ function joinGuide(
   return `${titleEn}\n\n${stepsEn.join("\n")}\n\n${NEVER_SHARE_EN}`;
 }
 
+/**
+ * Coming-soon / not-applicable guides (2026-12-13 expansion).
+ * Honest: no flow exists yet for these — the guide says what the
+ * owner must create and which Vercel env NAMES to set. UK services
+ * are plainly not available in India.
+ */
+const COMING_SOON_GUIDES: Partial<
+  Record<ConnectGuideKind, { name: string; hi: string[]; en: string[] }>
+> = {
+  sheets: {
+    name: "Google Sheets",
+    hi: [
+      "1. Google setup wahi hai jo Gmail ka hai — Google Cloud Library me Google Sheets API bhi enable karo.",
+      "2. Zaara me Connectors → Google Sheets → Connect dabao, Google ki screen par Allow karo (read-only).",
+      "3. Phir Details me spreadsheet ka link paste karo — main pehli rows padh kar samjha dungi. Sheet edit kabhi nahi karungi.",
+    ],
+    en: [
+      "1. Same Google setup as Gmail — also enable the Google Sheets API in Google Cloud Library.",
+      "2. In Zaara go to Connectors → Google Sheets → Connect, and Allow on Google's screen (read-only).",
+      "3. Then paste a spreadsheet link in Details — I read its first rows and explain them. I never edit your sheet.",
+    ],
+  },
+  facebook: {
+    name: "Facebook",
+    hi: [
+      "Sach ye hai: Facebook connect abhi Coming Soon hai — flow bana nahi hai, isliye Connected ka daava nahi karungi.",
+      "1. Meta app (developers.facebook.com) me Facebook Pages product jodo — wahi app jo Instagram ke liye hai.",
+      "2. Apne Page ka access token Meta ki screen par khud banao.",
+      "3. FACEBOOK_PAGE_ACCESS_TOKEN aur FACEBOOK_PAGE_ID Vercel env me khud dalo, redeploy karo — chat me kabhi mat dalo.",
+      "Flow banne par: Page post ka draft banaungi, post sirf tumhari manzoori se hoga.",
+    ],
+    en: [
+      "Honestly: Facebook connect is Coming Soon — the flow is not built yet, so I will not claim it is connected.",
+      "1. Add the Facebook Pages product to your Meta app (developers.facebook.com) — the same app as Instagram.",
+      "2. Create a Page access token for your own Page on Meta's screen yourself.",
+      "3. Put FACEBOOK_PAGE_ACCESS_TOKEN and FACEBOOK_PAGE_ID in Vercel env yourself and redeploy — never paste them in chat.",
+      "Once built: I draft Page posts, and posting happens only with your approval.",
+    ],
+  },
+  messenger: {
+    name: "Messenger",
+    hi: [
+      "Sach ye hai: Messenger connect abhi Coming Soon hai — flow bana nahi hai.",
+      "1. Meta app me Messenger product jodo aur apna Facebook Page link karo.",
+      "2. MESSENGER_PAGE_ACCESS_TOKEN Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "3. Test users ke bahar message ke liye Meta review chahiye — tab tak saaf bolungi ki ye seema hai.",
+      "Flow banne par: Page messages dikhaungi, jawab ka draft banaungi, bhejna tumhari 'haan' ke baad hi.",
+    ],
+    en: [
+      "Honestly: Messenger connect is Coming Soon — the flow is not built yet.",
+      "1. Add the Messenger product to your Meta app and link your Facebook Page.",
+      "2. Put MESSENGER_PAGE_ACCESS_TOKEN in Vercel env yourself — never paste it in chat.",
+      "3. Messaging beyond test users needs Meta review — until then I will state that limit plainly.",
+      "Once built: I show Page messages and draft replies; sending waits for your yes.",
+    ],
+  },
+  threads: {
+    name: "Threads",
+    hi: [
+      "Sach ye hai: Threads connect abhi Coming Soon hai — flow bana nahi hai.",
+      "1. Meta app me Threads API product jodo, apna Threads account Meta ki screen par authorize karo.",
+      "2. THREADS_ACCESS_TOKEN aur THREADS_USER_ID Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "Flow banne par: post ka draft banaungi, publish sirf tumhari manzoori se.",
+    ],
+    en: [
+      "Honestly: Threads connect is Coming Soon — the flow is not built yet.",
+      "1. Add the Threads API product to your Meta app and authorise your Threads account on Meta's screen.",
+      "2. Put THREADS_ACCESS_TOKEN and THREADS_USER_ID in Vercel env yourself — never paste them in chat.",
+      "Once built: I draft posts and publish only with your approval.",
+    ],
+  },
+  "instagram-messages": {
+    name: "Instagram Messages",
+    hi: [
+      "Sach ye hai: Instagram DM abhi Coming Soon hai — Meta ki messaging permission (app review) ke bina DM padhna ya jawab dena mumkin nahi, koi shortcut nahi hai.",
+      "1. Wahi Meta app jo Instagram ke liye hai, usme messaging permission ke liye review bhejo.",
+      "2. Manzoori mile to token Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "Uske baad: DM dikhaungi, jawab draft karungi, bhejna tumhari 'haan' ke baad hi.",
+    ],
+    en: [
+      "Honestly: Instagram DMs are Coming Soon — without Meta messaging permission (app review) reading or replying to DMs is not possible, and there is no shortcut.",
+      "1. Submit the same Meta app used for Instagram for messaging permission review.",
+      "2. If approved, put the token in Vercel env yourself — never paste it in chat.",
+      "After that: I show DMs and draft replies; sending waits for your yes.",
+    ],
+  },
+  spotify: {
+    name: "Spotify",
+    hi: [
+      "Sach ye hai: Spotify connect abhi Coming Soon hai — flow bana nahi hai.",
+      "1. developer.spotify.com/dashboard par free app banao.",
+      "2. SPOTIFY_CLIENT_ID aur SPOTIFY_CLIENT_SECRET Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "3. Dhyaan do: Spotify development mode me sirf kuch test users chalte hain, jab tak Spotify app approve na kare.",
+      "Flow banne par: playlist aur pasandeeda gaane dikhaungi, badlav tumhari manzoori se.",
+    ],
+    en: [
+      "Honestly: Spotify connect is Coming Soon — the flow is not built yet.",
+      "1. Create a free app at developer.spotify.com/dashboard.",
+      "2. Put SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET in Vercel env yourself — never paste them in chat.",
+      "3. Note: Spotify development mode allows only a few test users until Spotify approves the app.",
+      "Once built: I show playlists and top songs; changes ask first.",
+    ],
+  },
+  canva: {
+    name: "Canva",
+    hi: [
+      "Sach ye hai: Canva connect abhi Coming Soon hai — flow bana nahi hai.",
+      "1. canva.com/developers par free developer account bana kar app register karo.",
+      "2. CANVA_CLIENT_ID aur CANVA_CLIENT_SECRET Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "Flow banne par: designs dikhaungi, thumbnail/poster me madad karungi; export/share tumhari manzoori se.",
+    ],
+    en: [
+      "Honestly: Canva connect is Coming Soon — the flow is not built yet.",
+      "1. Create a free developer account at canva.com/developers and register an app.",
+      "2. Put CANVA_CLIENT_ID and CANVA_CLIENT_SECRET in Vercel env yourself — never paste them in chat.",
+      "Once built: I list designs and help with thumbnails/posters; exporting or sharing asks first.",
+    ],
+  },
+  dropbox: {
+    name: "Dropbox",
+    hi: [
+      "Sach ye hai: Dropbox connect abhi Coming Soon hai — flow bana nahi hai.",
+      "1. dropbox.com/developers/apps par free app banao (scoped access, pehle read-only).",
+      "2. DROPBOX_APP_KEY aur DROPBOX_APP_SECRET Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "Flow banne par: files search karke dikhaungi; delete/move tumhari manzoori se.",
+    ],
+    en: [
+      "Honestly: Dropbox connect is Coming Soon — the flow is not built yet.",
+      "1. Create a free app at dropbox.com/developers/apps (scoped access, read-only first).",
+      "2. Put DROPBOX_APP_KEY and DROPBOX_APP_SECRET in Vercel env yourself — never paste them in chat.",
+      "Once built: I search and list files; deleting or moving asks first.",
+    ],
+  },
+  zoom: {
+    name: "Zoom",
+    hi: [
+      "Sach ye hai: Zoom connect abhi Coming Soon hai — flow bana nahi hai.",
+      "1. marketplace.zoom.us par free developer account se OAuth app banao.",
+      "2. ZOOM_CLIENT_ID aur ZOOM_CLIENT_SECRET Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "Flow banne par: meetings dikhaungi, link banane me madad karungi; start/delete tumhari manzoori se.",
+    ],
+    en: [
+      "Honestly: Zoom connect is Coming Soon — the flow is not built yet.",
+      "1. Create an OAuth app with a free developer account at marketplace.zoom.us.",
+      "2. Put ZOOM_CLIENT_ID and ZOOM_CLIENT_SECRET in Vercel env yourself — never paste them in chat.",
+      "Once built: I list meetings and help create links; starting or deleting asks first.",
+    ],
+  },
+  "meta-business": {
+    name: "Meta Business Manager",
+    hi: [
+      "Sach ye hai: Meta Business Manager connect abhi Coming Soon hai — flow bana nahi hai.",
+      "1. Meta app me apne business ke liye Business Manager permissions lo.",
+      "2. META_BUSINESS_ACCESS_TOKEN aur META_BUSINESS_ID Vercel env me khud dalo — chat me kabhi mat dalo.",
+      "3. Ads par paisa kabhi khud nahi lagega — ads ka faisla alag se tumhara hoga.",
+      "Flow banne par: Page/Instagram insights ek jagah dikhaungi; post tumhari manzoori se.",
+    ],
+    en: [
+      "Honestly: Meta Business Manager connect is Coming Soon — the flow is not built yet.",
+      "1. Get Business Manager permissions for your own business in your Meta app.",
+      "2. Put META_BUSINESS_ACCESS_TOKEN and META_BUSINESS_ID in Vercel env yourself — never paste them in chat.",
+      "3. Ad money is never spent automatically — ads are a separate decision, always yours.",
+      "Once built: I show Page/Instagram insights in one place; posting asks first.",
+    ],
+  },
+  peloton: {
+    name: "Peloton",
+    hi: [
+      "Sach ye hai: Peloton connect abhi mumkin nahi — unka koi simple public API nahi hai, aur Peloton India me officially bikta bhi nahi.",
+      "Aaj ka imaandaar raasta: workout mujhe chat me bata do, ya Workers → Sensors & memory me khud note karo.",
+      "Kabhi official API khule to token Vercel env me PELOTON_ACCESS_TOKEN naam se dalega — chat me kabhi nahi.",
+    ],
+    en: [
+      "Honestly: Peloton connect is not possible yet — there is no simple public API, and Peloton is not officially sold in India.",
+      "Today's honest path: tell me your workout in chat, or note it manually in Workers → Sensors & memory.",
+      "If an official API opens, the token would go in Vercel env as PELOTON_ACCESS_TOKEN — never in chat.",
+    ],
+  },
+  "eight-sleep": {
+    name: "Eight Sleep",
+    hi: [
+      "Sach ye hai: Eight Sleep connect abhi mumkin nahi — third-party apps ke liye public API nahi hai, aur product India me officially bikta bhi nahi.",
+      "Aaj ka imaandaar raasta: neend ke ghante Workers → Sensors & memory me khud note karo, ya chat me bata do. Main neend ki reading kabhi invent nahi karungi.",
+      "Kabhi official API khule to token Vercel env me EIGHT_SLEEP_ACCESS_TOKEN naam se dalega — chat me kabhi nahi.",
+    ],
+    en: [
+      "Honestly: Eight Sleep connect is not possible yet — there is no public API for third-party apps, and the product is not officially sold in India.",
+      "Today's honest path: note sleep hours manually in Workers → Sensors & memory, or tell me in chat. I never invent sleep readings.",
+      "If an official API opens, the token would go in Vercel env as EIGHT_SLEEP_ACCESS_TOKEN — never in chat.",
+    ],
+  },
+  debenhams: {
+    name: "Debenhams",
+    hi: [
+      "Sach ye hai: Debenhams UK ki dukaan hai — India me service nahi hai aur Zaara ke liye koi connector API bhi nahi.",
+      "Connect karne ko kuch nahi hai. Haan, koi product research karke Indian stores se compare karne me main madad kar sakti hoon — khareedna hamesha tumhare haath me rahega.",
+    ],
+    en: [
+      "Honestly: Debenhams is a UK store — no India service, and no connector API for Zaara.",
+      "There is nothing to connect. I can still research a product and compare Indian stores — buying always stays with you.",
+    ],
+  },
+  argos: {
+    name: "Argos",
+    hi: [
+      "Sach ye hai: Argos UK ki dukaan hai — India me service nahi hai aur Zaara ke liye koi connector API bhi nahi.",
+      "Connect karne ko kuch nahi hai. Haan, koi product research karke Indian stores se compare karne me main madad kar sakti hoon — khareedna hamesha tumhare haath me rahega.",
+    ],
+    en: [
+      "Honestly: Argos is a UK store — no India service, and no connector API for Zaara.",
+      "There is nothing to connect. I can still research a product and compare Indian stores — buying always stays with you.",
+    ],
+  },
+  justpark: {
+    name: "JustPark",
+    hi: [
+      "Sach ye hai: JustPark UK ki parking service hai — India me coverage nahi hai aur Zaara ke liye koi connector API bhi nahi.",
+      "Connect karne ko kuch nahi hai. Haan, tumhari manzil ke paas parking ki salah chat me de sakti hoon.",
+    ],
+    en: [
+      "Honestly: JustPark is a UK parking service — no India coverage, and no connector API for Zaara.",
+      "There is nothing to connect. I can still help with parking guidance near your destination in chat.",
+    ],
+  },
+};
+
 /** Full guide text for one connector, in the user's language. */
 export function formatConnectGuide(kind: ConnectGuideKind, locale: Locale): string {
+  const soon = COMING_SOON_GUIDES[kind];
+  if (soon) {
+    return joinGuide(
+      `🔌 ${soon.name} connect — step by step:`,
+      `🔌 ${soon.name} connect — step by step:`,
+      soon.hi,
+      soon.en,
+      locale,
+    );
+  }
   switch (kind) {
     case "google":
       return joinGuide(
@@ -218,6 +469,7 @@ export function formatConnectGuide(kind: ConnectGuideKind, locale: Locale): stri
         WHATSAPP_STEPS_EN,
         locale,
       );
+    default:
     case "webhooks":
       return joinGuide(
         "🧩 Custom Webhooks connect — step by step:",
@@ -230,6 +482,27 @@ export function formatConnectGuide(kind: ConnectGuideKind, locale: Locale): stri
 }
 
 const GUIDE_WORDS: { kind: ConnectGuideKind; words: string[] }[] = [
+  {
+    kind: "instagram-messages",
+    words: ["instagram messages connect", "instagram dm connect", "insta dm connect", "instagram message connect"],
+  },
+  {
+    kind: "meta-business",
+    words: ["meta business connect", "business manager connect", "meta business manager"],
+  },
+  { kind: "sheets", words: ["sheets connect", "google sheets connect", "sheet connect", "sheets setup"] },
+  { kind: "facebook", words: ["facebook connect", "facebook setup", "fb connect", "facebook page connect"] },
+  { kind: "messenger", words: ["messenger connect", "messenger setup"] },
+  { kind: "threads", words: ["threads connect", "threads setup"] },
+  { kind: "spotify", words: ["spotify connect", "spotify setup", "spotify jodein", "spotify jodu"] },
+  { kind: "canva", words: ["canva connect", "canva setup"] },
+  { kind: "dropbox", words: ["dropbox connect", "dropbox setup"] },
+  { kind: "zoom", words: ["zoom connect", "zoom setup"] },
+  { kind: "peloton", words: ["peloton connect", "peloton setup"] },
+  { kind: "eight-sleep", words: ["eight sleep connect", "eight sleep setup", "eightsleep connect"] },
+  { kind: "debenhams", words: ["debenhams connect", "debenhams setup"] },
+  { kind: "argos", words: ["argos connect", "argos setup"] },
+  { kind: "justpark", words: ["justpark connect", "justpark setup", "just park connect"] },
   {
     kind: "youtube",
     words: [
@@ -322,6 +595,21 @@ const GUIDE_WORDS: { kind: ConnectGuideKind; words: string[] }[] = [
  * ka haal batao" stays analytics.
  */
 const CONNECTOR_TOKENS: { kind: ConnectGuideKind; tokens: string[] }[] = [
+  { kind: "instagram-messages", tokens: ["instagram messages", "instagram dm", "insta dm"] },
+  { kind: "meta-business", tokens: ["meta business", "business manager"] },
+  { kind: "sheets", tokens: ["google sheets", "sheets"] },
+  { kind: "facebook", tokens: ["facebook"] },
+  { kind: "messenger", tokens: ["messenger"] },
+  { kind: "threads", tokens: ["threads"] },
+  { kind: "spotify", tokens: ["spotify"] },
+  { kind: "canva", tokens: ["canva"] },
+  { kind: "dropbox", tokens: ["dropbox"] },
+  { kind: "zoom", tokens: ["zoom"] },
+  { kind: "peloton", tokens: ["peloton"] },
+  { kind: "eight-sleep", tokens: ["eight sleep", "eightsleep"] },
+  { kind: "debenhams", tokens: ["debenhams"] },
+  { kind: "argos", tokens: ["argos"] },
+  { kind: "justpark", tokens: ["justpark", "just park"] },
   { kind: "youtube", tokens: ["youtube", "you tube", "yt"] },
   { kind: "gmail", tokens: ["gmail", "mail", "ईमेल", "मेल"] },
   { kind: "instagram", tokens: ["instagram", "insta"] },
