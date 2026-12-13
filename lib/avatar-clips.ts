@@ -22,3 +22,14 @@ export const AVATAR_CLIPS_NOTE =
   "Avatar clips are prepared from Zaara's own photo — her face never changes. A missing clip simply shows her photo; nothing fake is shown.";
 export const AVATAR_CLIPS_GUIDANCE_EN = `Avatar: face never changes. Video clips (idle/listening/thinking/talking) come from Zaara's own photo; a missing clip shows the photo honestly — never claim a video exists when it does not.`;
 export const AVATAR_CLIPS_GUIDANCE_HI = `Avatar: chehra kabhi nahi badalta. Video clip (idle/listening/thinking/talking) Zaara ki apni photo se bante hain; clip na ho to photo imaandari se dikhta hai — jo video hai hi nahi, uska daava kabhi mat karo.`;
+
+/** Phase 10 — clip upload guide (owner steps, honest missing state). */
+export const AVATAR_CLIP_UPLOAD_STEPS: string[] = [
+  "Generate each clip from Zaara's own photo (image-to-video), same face, same lighting, static camera.",
+  "Use the prompt hint for that slot — seamless loop, start and end pose identical.",
+  "Name files exactly: idle.mp4, listening.mp4, thinking.mp4, talking.mp4, hair.mp4 (no spaces).",
+  "Upload them to the GitHub repo folder public/avatar/videos/ — one clip at a time is fine.",
+  "After Vercel redeploys (~2 min), hard-refresh and open a call: uploaded states move, missing states honestly show her photo with gentle motion and lip-sync glow.",
+];
+export const AVATAR_CLIP_MISSING_NOTE =
+  "No clip uploaded yet for a state = her photo shows with gentle breathing, blinking and voice lip-sync glow. Nothing fake, face never changes.";

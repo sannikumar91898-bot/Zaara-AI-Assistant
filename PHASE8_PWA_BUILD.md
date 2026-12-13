@@ -37,3 +37,5 @@ Researcher: Sanni Thakur | Assisted by Zaara AI
 2. Install, open from home screen — full-screen, Zaara icon.
 3. Airplane mode, open Zaara — pages/offline note, no fake replies.
 4. Allow notifications > Send test notification — local notification.
+
+Pushed: 9f3c49dab23a76d6d669b971da0a86f73a59c4d1 (parent 62d19090)

@@ -21,7 +21,7 @@ import { applyMoodBackground } from "@/lib/mood-bg";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
 import { ACCOUNT_NOTE, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
-import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE } from "@/lib/avatar-clips";
+import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE, AVATAR_CLIP_UPLOAD_STEPS, AVATAR_CLIP_MISSING_NOTE } from "@/lib/avatar-clips";
 import PwaInstall from "@/components/PwaInstall";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
@@ -852,8 +852,12 @@ export default function SettingsPage() {
             <p className="mt-4 text-sm font-medium">Avatar video clips</p>
             <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIPS_NOTE}</p>
             <ul className="mt-1 divide-y divide-white/10">
-              {AVATAR_CLIP_SLOTS.map((c) => (<li key={c.id} className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>{c.label}</span><span className="text-[#9a9a9a]">{c.file}</span></li>))}
+              {AVATAR_CLIP_SLOTS.map((c) => (<li key={c.id} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-sm"><span>{c.label}<span className="block text-xs text-[#8a8a8a]">{c.promptHint}</span></span><span className="shrink-0 text-[#9a9a9a]">{c.file}</span></li>))}
             </ul>
+            <p className="mt-2 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIP_MISSING_NOTE}</p>
+            <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-[#9a9a9a]">
+              {AVATAR_CLIP_UPLOAD_STEPS.map((step) => (<li key={step}>{step}</li>))}
+            </ol>
           </div>
         </div>
 

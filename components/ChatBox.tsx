@@ -124,6 +124,7 @@ import { assistantDisplayName, greetingFor, isDetailedRequest } from "@/lib/pers
 import { firstNameOf } from "@/lib/names";
 import { extractUrls, extractYouTubeId, normalizePreviewUrl, type PagePreview } from "@/lib/browse";
 import { detectFalIntent, mentionsPhoto, type FalKind } from "@/lib/fal-intent";
+import { falProgressText, falRetryText, falTimeoutText } from "@/lib/fal-progress";
 import { liveVisionFramePlan, pickVisionFrameAsync, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
 import { scheduleIdle } from "@/lib/idle";
 import { FAL_CONFIG } from "@/lib/config";
@@ -511,14 +512,17 @@ async function pollFalUntilDone(
   kind: FalKind,
   requestId: string,
   signal: AbortSignal,
+  onProgress?: (elapsedSec: number) => void,
 ): Promise<
   | { outcome: "done"; url: string }
   | { outcome: "failed"; error?: string }
   | { outcome: "timeout" }
   | { outcome: "stopped" }
 > {
+  const startedAt = Date.now();
   for (let i = 0; i < FAL_CONFIG.pollMaxAttempts; i++) {
     if (signal.aborted) return { outcome: "stopped" };
+    onProgress?.(Math.round((Date.now() - startedAt) / 1000));
     await new Promise((r) => setTimeout(r, FAL_CONFIG.pollIntervalMs));
     if (signal.aborted) return { outcome: "stopped" };
     let poll: Response;
@@ -2302,14 +2306,7 @@ export default function ChatBox() {
       abortRef.current = controller;
       setThinking(true);
       setNotice(null);
-      const progressText =
-        kind === "video"
-          ? hi
-            ? "⏳ Tumhari photo se video ban raha hai… sirf apni khud ki photo se banati hun. Thoda waqt lagega, fal.ai par ban raha hai."
-            : "⏳ Creating video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
-          : hi
-            ? "⏳ Tumhari photo se image ban rahi hai… sirf apni khud ki photo se banati hun."
-            : "⏳ Making an image from your photo… only from your own photo.";
+      const progressText = falProgressText(kind, 0, hi);
       const progressMsg = makeAssistantMessage(progressText);
       persist({
         ...base,
@@ -2358,21 +2355,21 @@ export default function ChatBox() {
           finish(makeAssistantMessage(failedText));
           return;
         }
-        const outcome = await pollFalUntilDone(kind, submitted.requestId, controller.signal);
+        const outcome = await pollFalUntilDone(kind, submitted.requestId, controller.signal, (elapsed) => {
+          persist({ ...base, messages: [...base.messages, { ...progressMsg, text: falProgressText(kind, elapsed, hi) }], title: sessionTitle([...base.messages, progressMsg]) });
+        });
         if (outcome.outcome === "stopped") {
           finish(makeAssistantMessage(stoppedText));
           return;
         }
         if (outcome.outcome === "failed") {
-          finish(makeAssistantMessage(outcome.error ?? failedText));
+          finish(makeAssistantMessage(`${outcome.error ?? failedText} ${falRetryText(kind, hi)}`));
           return;
         }
         if (outcome.outcome === "timeout") {
           finish(
             makeAssistantMessage(
-              hi
-                ? "Banane me bahut waqt lag gaya — thodi der baad dobara koshish karo."
-                : "That took too long — please try again in a little while.",
+falTimeoutText(kind, hi),
             ),
           );
           return;
@@ -2420,14 +2417,7 @@ export default function ChatBox() {
       abortRef.current = controller;
       setThinking(true);
       setNotice(null);
-      const progressText =
-        kind === "video"
-          ? hi
-            ? "⏳ Tumhari photo se video ban raha hai… sirf apni khud ki photo se banati hun. Thoda waqt lagega, fal.ai par ban raha hai."
-            : "⏳ Creating video from your photo… only from your own photo. This takes a little while — it's rendering on fal.ai."
-          : hi
-            ? "⏳ Tumhari photo se image ban rahi hai… sirf apni khud ki photo se banati hun."
-            : "⏳ Making an image from your photo… only from your own photo.";
+      const progressText = falProgressText(kind, 0, hi);
       const progressMsg = makeAssistantMessage(progressText);
       persist({
         ...base,
@@ -2449,21 +2439,21 @@ export default function ChatBox() {
         ? "Maaf karo, ye abhi ban nahi paya — dobara koshish karo."
         : "Sorry, that couldn't be made right now — please try again.";
       try {
-        const outcome = await pollFalUntilDone(kind, requestId, controller.signal);
+        const outcome = await pollFalUntilDone(kind, requestId, controller.signal, (elapsed) => {
+          persist({ ...base, messages: [...base.messages, { ...progressMsg, text: falProgressText(kind, elapsed, hi) }], title: sessionTitle([...base.messages, progressMsg]) });
+        });
         if (outcome.outcome === "stopped") {
           finish(makeAssistantMessage(stoppedText));
           return;
         }
         if (outcome.outcome === "failed") {
-          finish(makeAssistantMessage(outcome.error ?? failedText));
+          finish(makeAssistantMessage(`${outcome.error ?? failedText} ${falRetryText(kind, hi)}`));
           return;
         }
         if (outcome.outcome === "timeout") {
           finish(
             makeAssistantMessage(
-              hi
-                ? "Banane me bahut waqt lag gaya — thodi der baad dobara koshish karo."
-                : "That took too long — please try again in a little while.",
+falTimeoutText(kind, hi),
             ),
           );
           return;
