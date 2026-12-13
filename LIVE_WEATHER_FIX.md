@@ -56,3 +56,5 @@ Live call: "Patna ka mausam batao" → tool se asli mausam boli me;
 "mausam ka haal" → sheher poochegi phir batayegi; "aaj ki khabar
 batao" / "aaj ka score batao" → search karke jawab; kahani/emotional
 baat → bina search seedha jawab.
+
+Pushed: commit 6b42163f (parent 57eed2ec), 2026-12-13. Browser-power local changes excluded (package.json browser-agent line held back locally, restored after push). Stamp rides next push.

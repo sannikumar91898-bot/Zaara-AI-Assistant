@@ -8,6 +8,7 @@ import { ensureCitations, needsDeepResearch, runDeepResearch } from "@/lib/resea
 import { detectSuperBrainTask, initialPlanSteps, superBrainAck } from "@/lib/super-brain";
 import { detectOpenPageIntent, detectSearchToOpenIntent, extractOpenPageUrls, extractStructuredInfo, fetchPage, fetchPages } from "@/lib/browse";
 import { searchWithRealSources } from "@/lib/search";
+import { detectBrowserAgentIntent, runBrowserAgent } from "@/lib/browser-agent";
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
 import { stockInfo } from "@/lib/tools";
 import { buildContentPack, buildChannelSummary, detectAnalyticsIntent, detectContentIntent, formatContentPack } from "@/lib/content";
@@ -1141,6 +1142,27 @@ export async function POST(req: NextRequest) {
   // fake summary. Zaara never controls the user's browser: the card's
   // "Browser me kholo" button opens the link in the user's own tab.
   if (lastUser) {
+    // Browser agent (free-first): "YouTube par X search karo",
+    // "web par X search karo", "<link> ka summary do" — real search
+    // + real page read + sources, no model key needed. Unsafe
+    // browser actions (login/password/payment/post/form) are
+    // refused warmly here, before any other branch can act on them.
+    const browserAgentIntent = detectBrowserAgentIntent(lastUser.content);
+    if (browserAgentIntent) {
+      const result = await runBrowserAgent(browserAgentIntent, {
+        hi: locale === "hi",
+        kids: normalizeAudienceMode(body.audienceMode) === "kids",
+        keys: { tavily: process.env.TAVILY_API_KEY, serper: process.env.SERPER_API_KEY },
+      });
+      return NextResponse.json({
+        reply: result.reply,
+        offline: false,
+        model: "browse",
+        mode: "browse",
+        ...(result.sources.length ? { sources: result.sources } : {}),
+        ...(result.pagePreview ? { pagePreview: result.pagePreview } : {}),
+      });
+    }
     // Multi-page browser brain: 2-3 links + compare/read intent —
     // read them all, compare only what was really read.
     const openUrls = extractOpenPageUrls(lastUser.content);

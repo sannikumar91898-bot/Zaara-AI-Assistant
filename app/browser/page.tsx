@@ -78,6 +78,9 @@ function BrowserView() {
   const [copied, setCopied] = useState(false);
   const [savedHistory, setSavedHistory] = useState<BrowserHistoryEntry[]>([]);
   const [slowLoading, setSlowLoading] = useState(false);
+  /** Browser-agent search results (web / YouTube) — real sources only. */
+  const [searchResults, setSearchResults] = useState<{ title: string; url: string; snippet: string }[]>([]);
+  const [searchLabel, setSearchLabel] = useState("");
   const startedRef = useRef(false);
 
   const currentUrl = index >= 0 ? history[index] : "";
@@ -102,6 +105,8 @@ function BrowserView() {
     setSlowLoading(false);
     setError("");
     setPreview(null);
+    setSearchResults([]);
+    setSearchLabel("");
     const slowTimer = setTimeout(() => setSlowLoading(true), 4000);
     try {
       const res = await fetch(`/api/browse?url=${encodeURIComponent(url)}`);
@@ -167,6 +172,48 @@ function BrowserView() {
   );
   const goBack = () => goToIndex(index - 1);
   const goForward = () => goToIndex(index + 1);
+
+  /** Search the web or YouTube (free chain) — real results, tap to open. */
+  const doSearch = useCallback(async (query: string, kind: "web" | "youtube") => {
+    const q = query.trim();
+    if (!q) return;
+    setLoading(true);
+    setError("");
+    setPreview(null);
+    setSearchResults([]);
+    setSearchLabel(kind === "youtube" ? `YouTube results for "${q}"` : `Web results for "${q}"`);
+    try {
+      const res = await fetch(`/api/browse?search=${encodeURIComponent(q)}&kind=${kind}`);
+      const data = (await res.json()) as {
+        ok: boolean;
+        sources?: { title: string; url: string; snippet: string }[];
+        error?: string;
+      };
+      if (!data.ok || !data.sources?.length) {
+        setError(data.error ?? "Nothing found right now — nothing invented. Try different words.");
+        return;
+      }
+      setSearchResults(data.sources);
+    } catch {
+      setError("Could not reach the server.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  /** Address bar: a link/domain opens; plain words search the web. */
+  const submitAddress = useCallback(() => {
+    const raw = address.trim();
+    if (!raw) return;
+    const looksLikeUrl = /^https?:\/\//i.test(raw) || (!/\s/.test(raw) && /\.[a-z]{2,}(\/|$)/i.test(raw));
+    if (looksLikeUrl) {
+      setSearchResults([]);
+      setSearchLabel("");
+      navigate(raw);
+    } else {
+      void doSearch(raw, "web");
+    }
+  }, [address, navigate, doSearch]);
 
   // First open: ?url=… from a chat preview card, else a start page.
   useEffect(() => {
@@ -312,19 +359,27 @@ function BrowserView() {
             className="flex min-w-0 flex-1 items-center gap-2 rounded-full border border-white/15 bg-[#262626] px-3 py-1.5"
             onSubmit={(e) => {
               e.preventDefault();
-              navigate(address);
+              submitAddress();
             }}
           >
             <span aria-hidden className="shrink-0 text-sm text-[#9a9a9a]">🔒</span>
             <input
               value={address}
               onChange={(e) => setAddress(e.target.value)}
-              placeholder="Type a link or website… (e.g. example.com)"
+              placeholder="Type a link, website, or search words…"
               aria-label="Address"
               className="min-w-0 flex-1 bg-transparent text-[15px] text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
             />
             <button type="submit" className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#7448a6] px-4 text-sm font-medium text-white transition hover:bg-[#5f3a8c]">
               Go
+            </button>
+            <button
+              type="button"
+              aria-label="Search YouTube"
+              onClick={() => address.trim() && void doSearch(address, "youtube")}
+              className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/15 px-3 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+            >
+              ▶ YouTube
             </button>
           </form>
           <button
@@ -414,12 +469,35 @@ function BrowserView() {
             )}
           </div>
         )}
-        {!loading && !error && !preview && (
+        {!loading && !error && !preview && searchResults.length > 0 && (
+          <div className="flex flex-1 flex-col py-4">
+            <h1 className="text-lg font-semibold text-[#ececec]">{searchLabel}</h1>
+            <p className="mt-1 text-xs text-[#9a9a9a]">
+              {"Real search results — tap one and Zaara opens it here. She never logs in, pays, or posts for you."}
+            </p>
+            <ul className="mt-4 space-y-2">
+              {searchResults.map((r) => (
+                <li key={r.url}>
+                  <button
+                    type="button"
+                    onClick={() => navigate(r.url)}
+                    className="flex min-h-[44px] w-full flex-col justify-center rounded-2xl border border-white/10 bg-[#1e1e1e] px-4 py-3 text-left transition hover:bg-white/10"
+                  >
+                    <span className="text-sm font-medium text-sky-300">{r.title}</span>
+                    {r.snippet && <span className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[#b4b4b4]">{r.snippet}</span>}
+                    <span className="mt-0.5 truncate text-xs text-[#9a9a9a]">{r.url}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        {!loading && !error && !preview && searchResults.length === 0 && (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-20 text-center">
             <span aria-hidden className="text-5xl">🌐</span>
             <h1 className="text-xl font-semibold">Zaara Browser</h1>
             <p className="max-w-md text-sm leading-relaxed text-[#b4b4b4]">
-              {"Type a link above to open it — live site, or reader view when a site refuses live embedding. This is not your browser: Zaara never sees your tabs or history."}
+              {"Type a link above to open it, or type search words and press Go — ▶ YouTube searches videos. Live site, or reader view when a site refuses live embedding. This is not your browser: Zaara never sees your tabs or history, and never logs in, pays, or posts for you."}
             </p>
             {savedHistory.length > 0 && (
               <div className="mt-4 w-full max-w-xl text-left">

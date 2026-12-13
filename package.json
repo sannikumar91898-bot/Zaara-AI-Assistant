@@ -64,7 +64,8 @@
     "check:nasa": "node scripts/check-nasa.mjs",
     "check:live-knowledge": "node scripts/check-live-knowledge.mjs",
     "check:song": "node scripts/check-song.mjs",
-    "check:live-weather": "node scripts/check-live-weather.mjs"
+    "check:live-weather": "node scripts/check-live-weather.mjs",
+    "check:browser-agent": "node scripts/check-browser-agent.mjs"
   },
   "version": "1.0.0"
 }
