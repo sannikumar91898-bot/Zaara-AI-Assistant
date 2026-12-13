@@ -53,6 +53,7 @@ import { clearPracticeRecords, scrubPracticeRecords, VIRTUAL_PRACTICE_KEY } from
 import { clearConlang, scrubConlangWords, CONLANG_DICT_KEY, CONLANG_MODE_KEY } from "./conlang";
 import { clearSensorReadings, scrubSensorReadings, SENSOR_READINGS_KEY } from "./sensors";
 import { clearAccount, scrubAccount, ACCOUNT_KEY } from "./account-transfer";
+import { clearCompanionState, clearReminders, scrubReminders, COMPANION_STATE_KEY, REMINDERS_KEY } from "./daily-companion";
 
 /** Storage keys that can hold user content (never tokens/settings). */
 const CONTENT_KEYS = [
@@ -75,6 +76,8 @@ const CONTENT_KEYS = [
   CONLANG_MODE_KEY,
   SENSOR_READINGS_KEY,
   ACCOUNT_KEY,
+  REMINDERS_KEY,
+  COMPANION_STATE_KEY,
 ];
 
 /**
@@ -163,6 +166,7 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubConlangWords(needle);
     scrubSensorReadings(needle);
     scrubAccount(needle);
+    scrubReminders(needle);
     scrubAutonomousLog(needle);
   }
   return {
@@ -235,6 +239,8 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearConlang();
   clearSensorReadings();
   clearAccount();
+  clearReminders();
+  clearCompanionState();
   saveSchedules([]);
   try {
     if (typeof window !== "undefined") {

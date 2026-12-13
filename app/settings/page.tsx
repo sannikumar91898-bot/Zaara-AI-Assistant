@@ -21,6 +21,8 @@ import { applyMoodBackground } from "@/lib/mood-bg";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
 import { ACCOUNT_NOTE, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
+import { SCREEN_SHARE_NOTE_EN } from "@/lib/screen-share";
+import { COMPANION_NOTE_EN, loadReminders, deleteReminder, type Reminder } from "@/lib/daily-companion";
 import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE, AVATAR_CLIP_UPLOAD_STEPS, AVATAR_CLIP_MISSING_NOTE } from "@/lib/avatar-clips";
 import PwaInstall from "@/components/PwaInstall";
 
@@ -193,6 +195,7 @@ export default function SettingsPage() {
   const [worldScenes, setWorldScenes] = useState(true);
   const [account, setAccount] = useState<LocalAccount | null>(null);
   const [accountName, setAccountName] = useState("");
+  const [reminders, setReminders] = useState<Reminder[]>([]);
   const [transferCode, setTransferCode] = useState("");
   const [engines, setEngines] = useState<{ label: string; role: string; connected: boolean }[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -208,6 +211,7 @@ export default function SettingsPage() {
     setWorldScenes(worldScenesEnabled());
     setProfile(loadProfile());
     setAccount(loadAccount());
+    setReminders(loadReminders());
     void fetch("/api/health").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.engines) setEngines(d.engines); }).catch(() => undefined);
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
@@ -858,6 +862,31 @@ export default function SettingsPage() {
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-[#9a9a9a]">
               {AVATAR_CLIP_UPLOAD_STEPS.map((step) => (<li key={step}>{step}</li>))}
             </ol>
+          </div>
+        </div>
+
+        {/* Screen, companion, life modes — Phases 11/12/13, honest states. */}
+        <div data-search-group className="flex flex-col gap-2.5">
+          <SectionLabel>Screen & daily companion</SectionLabel>
+          <div data-search="screen share screenshot reminder digest mood kheti padhai kaam farming study work" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <p className="text-[15px] font-medium">Share screen</p>
+            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{SCREEN_SHARE_NOTE_EN} Use the + menu in chat. If your browser cannot share a screen, send a screenshot photo instead.</p>
+            <p className="mt-4 text-[15px] font-medium">Reminders & morning digest</p>
+            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{COMPANION_NOTE_EN} Say in chat: &quot;remind me tomorrow to…&quot;</p>
+            {reminders.filter((r) => !r.done).length ? (
+              <ul className="mt-2 divide-y divide-white/10">
+                {reminders.filter((r) => !r.done).map((r) => (
+                  <li key={r.id} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-sm">
+                    <span>{r.date} — {r.text}</span>
+                    <button type="button" onClick={() => { deleteReminder(r.id); setReminders(loadReminders()); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-red-500/40 bg-red-500/10 px-4 text-sm font-semibold text-red-300">Delete</button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-sm text-[#9a9a9a]">No open reminders on this device.</p>
+            )}
+            <p className="mt-4 text-[15px] font-medium">Kheti · Padhai · Kaam</p>
+            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">Say in chat: &quot;kheti mode&quot;, &quot;padhai mode&quot; or &quot;kaam mode&quot;. Crop photos give signs with honest uncertainty — never a certain diagnosis or a pesticide dose. Weather only from real search, never invented.</p>
           </div>
         </div>
 

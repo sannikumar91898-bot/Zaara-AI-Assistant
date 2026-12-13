@@ -72,6 +72,9 @@ import { deleteChatEverywhere } from "@/lib/deletion";
 import { addManualReading, addedReadingReply, detectSensorCommand, readingsSummaryReply, sensorStatusReply } from "@/lib/sensors";
 import { accountReply, detectAccountCommand } from "@/lib/account-transfer";
 import { memoryHealthReply } from "@/lib/memory-strength";
+import { captureScreenFrame, detectScreenCommand, screenGuideReply, screenKidsReply, screenShareSupported } from "@/lib/screen-share";
+import { appOpenCompanionMessage, detectReminderCommand, reminderDigestLines, reminderReply } from "@/lib/daily-companion";
+import { detectLifeModeCommand, lifeModeReply } from "@/lib/life-modes";
 import { loadMemoryEntries } from "@/lib/memory";
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
 import {
@@ -1249,6 +1252,19 @@ export default function ChatBox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Daily companion app-open initiation (Phase 12) — once a day,
+  // gentle: due reminders first, else a soft mood check-in.
+  // Honest limit: nothing speaks while the app is closed. Kids: no.
+  const companionCheckedRef = useRef(false);
+  useEffect(() => {
+    if (companionCheckedRef.current) return;
+    companionCheckedRef.current = true;
+    if (normalizeAudienceMode(loadProfile().audienceMode) === "kids") return;
+    const msg = appOpenCompanionMessage(locale === "hi" ? "hi" : "en");
+    if (msg) appendAssistantMessage(msg);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [session?.messages.length, thinking]);
@@ -1737,6 +1753,7 @@ export default function ChatBox() {
                       loadResearchTopics(),
                       locale === "hi" ? "hi" : "en",
                     ),
+                    ...reminderDigestLines(locale === "hi" ? "hi" : "en"),
                     ...recentDiscoveryDigestLines(
                       latestDiscoveryReport(),
                       locale === "hi" ? "hi" : "en",
@@ -2200,6 +2217,7 @@ export default function ChatBox() {
             normalizeAudienceMode(profile?.audienceMode) !== "kids"
               ? [
                   ...recentResearchDigestLines(loadResearchTopics(), locale === "hi" ? "hi" : "en"),
+                  ...reminderDigestLines(locale === "hi" ? "hi" : "en"),
                   ...recentDiscoveryDigestLines(latestDiscoveryReport(), locale === "hi" ? "hi" : "en"),
                 ]
               : [],
@@ -2724,6 +2742,50 @@ falTimeoutText(kind, hi),
           else if (sensorCmd?.kind === "status") reply = sensorStatusReply(replyLocale);
           else if (accountCmd) reply = accountReply(accountCmd, replyLocale);
           else reply = memoryHealthReply(loadMemoryEntries(), replyLocale);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+      }
+
+      // Phase 11/12/13 commands (2026-12-13) — screen share door,
+      // local reminders, kheti/padhai/kaam modes. Typed chat only;
+      // screen capture runs only on this explicit ask (browser
+      // permission still decides), one frame, tracks stopped at
+      // once, frame waits as pending attachment until Send.
+      if (!callActiveRef.current) {
+        const replyLocale = locale === "hi" ? "hi" : "en";
+        const screenCmd = detectScreenCommand(text);
+        const reminderCmd = !screenCmd ? detectReminderCommand(text) : null;
+        const lifeCmd = !screenCmd && !reminderCmd ? detectLifeModeCommand(text) : null;
+        if (screenCmd || reminderCmd || lifeCmd) {
+          let reply: string;
+          if (screenCmd) {
+            if (kidsTurn) reply = screenKidsReply(replyLocale);
+            else if (screenCmd.kind === "guide" || !screenShareSupported()) {
+              reply = screenGuideReply(replyLocale, screenShareSupported());
+            } else {
+              const frame = await captureScreenFrame();
+              if (frame) {
+                setPendingImage(frame);
+                reply = replyLocale === "hi"
+                  ? "Screen ka ek frame aa gaya hai, neeche attachment me dikh raha hai. Apna sawal likh kar Send dabao — main frame dekh kar samjhaungi. Recording nahi hui, kuch save nahi hua."
+                  : "One frame of your screen is here as an attachment below. Write your question and tap Send — I will look at the frame and explain. No recording happened, nothing was saved.";
+              } else {
+                reply = replyLocale === "hi"
+                  ? "Screen share nahi ho paya — manzoori nahi mili ya browser ne roka. Koi baat nahi: us screen ka screenshot photo bhej do, main waisa hi samjha dungi."
+                  : "Screen sharing did not happen — permission was not given or the browser blocked it. No worry: send a screenshot photo of that screen and I will explain it the same way.";
+              }
+            }
+          } else if (reminderCmd) {
+            reply = kidsTurn
+              ? replyLocale === "hi" ? "Reminder main bachchon ke liye save nahi karti — kisi bade ko bata do, woh yaad dila denge." : "I do not save reminders for children — tell a grown-up, they will remind you."
+              : reminderReply(reminderCmd, replyLocale);
+          } else {
+            reply = kidsTurn && lifeCmd!.mode !== "padhai"
+              ? replyLocale === "hi" ? "Ye mode bado ke liye hai. Hum padhai ka mazaa karte hain — batao, aaj kya seekhna hai?" : "That mode is for grown-ups. Let us enjoy studying — tell me, what shall we learn today?"
+              : lifeModeReply(lifeCmd!, replyLocale);
+          }
           persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
           showSpeakingFor(reply);
           return;
@@ -4989,6 +5051,33 @@ falTimeoutText(kind, hi),
                     className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
                   >
                     <span aria-hidden className="text-lg">📄</span> {t("chat.uploadFile")}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={inCall}
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      void (async () => {
+                        if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
+                          setNoticeText("Screen sharing is off in Kids mode.");
+                          return;
+                        }
+                        if (!screenShareSupported()) {
+                          setNoticeText("Screen sharing is not supported in this browser — send a screenshot photo instead.");
+                          return;
+                        }
+                        const frame = await captureScreenFrame();
+                        if (frame) {
+                          setPendingImage(frame);
+                          setNoticeText("Screen frame attached — write your question and tap Send. No recording, nothing saved.");
+                        } else {
+                          setNoticeText("Screen sharing was cancelled or blocked — send a screenshot photo instead.");
+                        }
+                      })();
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <span aria-hidden className="text-lg">🖥️</span> Share screen
                   </button>
                 </div>
               )}

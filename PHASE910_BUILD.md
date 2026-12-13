@@ -18,3 +18,6 @@ Local build, NOT pushed. Parent HEAD after Phase 8 push: `9f3c49da`.
 
 ## Phone test after push
 Hard-refresh → own photo + "video banao" → progress stages with seconds → ready video or real Hindi reason + retry line. Settings → Avatar video clips guide.
+
+## Push stamp
+Pushed 2026-12-13 commit `ae9e6235` (parent `9f3c49da`), blob SHA 3/3 match, sync 93 entries.

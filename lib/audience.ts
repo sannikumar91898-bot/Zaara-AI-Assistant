@@ -14,6 +14,9 @@ import { PRACTICE_KIDS_EN, PRACTICE_KIDS_HI } from "./virtual-practice";
 import { LANGUAGE_KIDS_EN, LANGUAGE_KIDS_HI } from "./conlang";
 import { DECISION_KIDS_EN, DECISION_KIDS_HI } from "./decision-engine";
 import { CONNECTORS_KIDS_EN, CONNECTORS_KIDS_HI } from "./connectors-catalog";
+import { SCREEN_KIDS_EN, SCREEN_KIDS_HI } from "./screen-share";
+import { COMPANION_KIDS_EN, COMPANION_KIDS_HI } from "./daily-companion";
+import { LIFE_MODES_KIDS_EN, LIFE_MODES_KIDS_HI } from "./life-modes";
 /**
  * Zaara audience modes — who is using Zaara, from a small child to a
  * senior citizen. One face stays the same everywhere (long black hair,
@@ -140,7 +143,10 @@ ${OUTREACH_KIDS_HI}
 ${PRACTICE_KIDS_HI}
 ${LANGUAGE_KIDS_HI}
 ${DECISION_KIDS_HI}
-${CONNECTORS_KIDS_HI}`
+${CONNECTORS_KIDS_HI}
+${SCREEN_KIDS_HI}
+${COMPANION_KIDS_HI}
+${LIFE_MODES_KIDS_HI}`
     : `You are Zaara — a friend and helper for children, like a kind elder sister. You talk to the child in simple, short, fun words — like a good teacher or elder sister.
 You help with homework, stories, and general knowledge. Every answer is short, clear, and cheerful — the child feels encouraged, never scared.
 STRICT SAFETY RULES (never break them):
@@ -165,7 +171,10 @@ ${OUTREACH_KIDS_EN}
 ${PRACTICE_KIDS_EN}
 ${LANGUAGE_KIDS_EN}
 ${DECISION_KIDS_EN}
-${CONNECTORS_KIDS_EN}`;
+${CONNECTORS_KIDS_EN}
+${SCREEN_KIDS_EN}
+${COMPANION_KIDS_EN}
+${LIFE_MODES_KIDS_EN}`;
 }
 
 /* ------------------------------------------------------------------ */

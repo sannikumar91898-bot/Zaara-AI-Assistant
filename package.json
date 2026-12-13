@@ -51,7 +51,8 @@
     "check:phase456": "node scripts/check-phase456.mjs",
     "check:connectors": "node scripts/check-connectors.mjs",
     "check:pwa": "node scripts/check-pwa.mjs",
-    "check:phase910": "node scripts/check-phase910.mjs"
+    "check:phase910": "node scripts/check-phase910.mjs",
+    "check:phase111213": "node scripts/check-phase111213.mjs"
   },
   "version": "1.0.0"
 }
