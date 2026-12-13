@@ -65,7 +65,8 @@
     "check:live-knowledge": "node scripts/check-live-knowledge.mjs",
     "check:song": "node scripts/check-song.mjs",
     "check:live-weather": "node scripts/check-live-weather.mjs",
-    "check:browser-agent": "node scripts/check-browser-agent.mjs"
+    "check:browser-agent": "node scripts/check-browser-agent.mjs",
+    "check:human-like": "node scripts/check-human-like.mjs"
   },
   "version": "1.0.0"
 }

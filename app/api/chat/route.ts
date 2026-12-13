@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CHAT_CONFIG, FAL_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 import { isDetailedRequest, stripStageDirections, systemPromptFor, personaLocale } from "@/lib/persona";
+import { stripRoboticOpeners } from "@/lib/human-like";
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
 import { firstSuccess } from "@/lib/stream-race";
@@ -1072,7 +1073,9 @@ export async function POST(req: NextRequest) {
       ? classifyVisualContent(body.vision, lastUser?.content ?? "")
       : { kind: "general" as const, domain: "daily-life" as const, expert: false };
   const applyReplyPolish = (reply: string): string => {
-    const stocked = applyStockDisclaimer(reply);
+    // Human-like safety net: a robotic stock opener ("As an AI...",
+    // "How can I help you today?") never reaches the user.
+    const stocked = applyStockDisclaimer(stripRoboticOpeners(reply));
     let medicalPolished = stocked;
     const visualMedical = visualClassification.kind === "medical-report";
     if (medicalIntent.isMedical || visualMedical) {
