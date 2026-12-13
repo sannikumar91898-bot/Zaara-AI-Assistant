@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { addBackendJob, dueBackendJobs, newBackendJob, updateBackendJob } from "@/lib/server-jobs";
+import { checkCronAuth } from "@/lib/auth-doors";
 
 /**
  * Next occurrence of a runAt time — same clock time tomorrow. A daily
@@ -40,12 +41,11 @@ export const maxDuration = 60;
  * job results (drafts + summaries) for SANNI to review.
  */
 export async function GET(req: NextRequest) {
-  const secret = process.env.CRON_SECRET;
-  if (secret) {
-    const key = new URL(req.url).searchParams.get("key");
-    if (key !== secret) {
-      return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
-    }
+  // Phase 16: Vercel Cron proves itself with Authorization: Bearer
+  // <CRON_SECRET> automatically; ?key= legacy form still accepted.
+  // No CRON_SECRET set = honest open mode (guide in Settings).
+  if (!checkCronAuth(req, process.env)) {
+    return NextResponse.json({ error: "Unauthorized." }, { status: 401 });
   }
   const due = await dueBackendJobs();
   const results: { id: string; status: string; note: string; nextJobId?: string }[] = [];

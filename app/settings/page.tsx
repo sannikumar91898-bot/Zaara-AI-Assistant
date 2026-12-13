@@ -20,10 +20,12 @@ import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
-import { ACCOUNT_NOTE, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
+import { ACCOUNT_NOTE, clearAccount, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
+import { CRON_GUIDE_EN, SEND_TOKEN_GUIDE_EN, SESSION_SECURITY_EN } from "@/lib/auth-doors";
+import { FAL_TEST_CHECKLIST_EN, FAL_TEST_NOTE_EN, FAL_TEST_RECOVERY_EN, FAL_TEST_SAMPLE_PROMPT_IMAGE, FAL_TEST_SAMPLE_PROMPT_VIDEO } from "@/lib/fal-test-pack";
 import { SCREEN_SHARE_NOTE_EN } from "@/lib/screen-share";
 import { COMPANION_NOTE_EN, loadReminders, deleteReminder, type Reminder } from "@/lib/daily-companion";
-import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE, AVATAR_CLIP_UPLOAD_STEPS, AVATAR_CLIP_MISSING_NOTE } from "@/lib/avatar-clips";
+import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE, AVATAR_CLIP_UPLOAD_STEPS, AVATAR_CLIP_MISSING_NOTE, AVATAR_CLIP_PREVIEW_NOTE_EN, validateClipFile, type AvatarClipId } from "@/lib/avatar-clips";
 import PwaInstall from "@/components/PwaInstall";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
@@ -198,6 +200,11 @@ export default function SettingsPage() {
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [transferCode, setTransferCode] = useState("");
   const [engines, setEngines] = useState<{ label: string; role: string; connected: boolean }[]>([]);
+  // Phase 16/17 honest door booleans from /api/health (never values).
+  const [doors, setDoors] = useState<{ falConfigured: boolean; sendTokenConfigured: boolean; cronSecretConfigured: boolean } | null>(null);
+  const [falChecked, setFalChecked] = useState<boolean[]>([]);
+  const [clipPreviews, setClipPreviews] = useState<Partial<Record<AvatarClipId, string>>>({});
+  const [clipMsg, setClipMsg] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [noResults, setNoResults] = useState(false);
@@ -212,7 +219,7 @@ export default function SettingsPage() {
     setProfile(loadProfile());
     setAccount(loadAccount());
     setReminders(loadReminders());
-    void fetch("/api/health").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.engines) setEngines(d.engines); }).catch(() => undefined);
+    void fetch("/api/health").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.engines) setEngines(d.engines); if (d?.doors) setDoors(d.doors); }).catch(() => undefined);
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
     setWebhookCount(loadWebhooks().length);
@@ -259,6 +266,8 @@ export default function SettingsPage() {
   // While searching, the detail blocks show too, so a match is never
   // hidden inside a collapsed row.
   useEffect(() => {
+    // Phase 19: coalesce search filtering to one paint per frame.
+    const raf = requestAnimationFrame(() => {
     const root = listRef.current;
     if (!root) return;
     const q = query.trim().toLowerCase();
@@ -274,6 +283,8 @@ export default function SettingsPage() {
       if (visible) anyVisible = true;
     });
     setNoResults(q !== "" && !anyVisible);
+    });
+    return () => cancelAnimationFrame(raf);
   }, [query]);
 
   if (!mounted || !profile) return <Loading />;
@@ -853,15 +864,80 @@ export default function SettingsPage() {
               ))}
             </ul>
             <p className="text-xs leading-relaxed text-[#8a8a8a]">Free keys are added by the owner in Vercel settings — never in chat. If one engine hits quota, Zaara moves to the next herself.</p>
+            
+            <p className="mt-4 text-sm font-medium">Security doors</p>
+            <ul className="mt-1 divide-y divide-white/10">
+              <li className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>Send token lock <span className="text-[#9a9a9a]">· Telegram / WhatsApp sending</span></span><span className={doors?.sendTokenConfigured ? "text-green-400" : "text-[#9a9a9a]"}>{doors ? (doors.sendTokenConfigured ? "Locked" : "Rate-limited only") : "Checking…"}</span></li>
+              <li className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>Cron secret <span className="text-[#9a9a9a]">· daily jobs trigger</span></span><span className={doors?.cronSecretConfigured ? "text-green-400" : "text-[#9a9a9a]"}>{doors ? (doors.cronSecretConfigured ? "Set" : "Not set") : "Checking…"}</span></li>
+              <li className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>fal.ai key <span className="text-[#9a9a9a]">· photo to video</span></span><span className={doors?.falConfigured ? "text-green-400" : "text-[#9a9a9a]"}>{doors ? (doors.falConfigured ? "Connected" : "Not connected") : "Checking…"}</span></li>
+            </ul>
+            <p className="mt-2 text-xs leading-relaxed text-[#8a8a8a]">{SEND_TOKEN_GUIDE_EN}</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{CRON_GUIDE_EN}</p>
+            <p className="mt-3 text-xs leading-relaxed text-[#8a8a8a]">{SESSION_SECURITY_EN}</p>
+            <button type="button" onClick={() => { clearAccount(); setAccount(null); setNotice("Signed out on this device. Your memories are untouched."); }} className="mt-2 flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70">Sign out on this device</button>
             <p className="mt-4 text-sm font-medium">Avatar video clips</p>
             <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIPS_NOTE}</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIP_PREVIEW_NOTE_EN}</p>
+            {clipMsg ? <p role="status" className="mt-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs leading-relaxed text-[#ffe9b0]">{clipMsg}</p> : null}
             <ul className="mt-1 divide-y divide-white/10">
-              {AVATAR_CLIP_SLOTS.map((c) => (<li key={c.id} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-sm"><span>{c.label}<span className="block text-xs text-[#8a8a8a]">{c.promptHint}</span></span><span className="shrink-0 text-[#9a9a9a]">{c.file}</span></li>))}
+              {AVATAR_CLIP_SLOTS.map((c) => (
+                <li key={c.id} className="py-3 text-sm">
+                  <div className="flex min-h-[44px] items-center justify-between gap-3">
+                    <span>{c.label}<span className="block text-xs text-[#8a8a8a]">{c.promptHint}</span></span>
+                    <span className="shrink-0 text-[#9a9a9a]">{c.file}</span>
+                  </div>
+                  {clipPreviews[c.id] ? (
+                    <div className="mt-2">
+                      <video src={clipPreviews[c.id]} controls muted loop playsInline className="max-h-64 w-full rounded-2xl border border-white/10 bg-black object-contain" aria-label={`${c.label} preview`} />
+                      <p className="mt-1 text-xs text-[#8a8a8a]">Preview on this device only — not uploaded, not live.</p>
+                      <button type="button" onClick={() => { const url = clipPreviews[c.id]; if (url) URL.revokeObjectURL(url); setClipPreviews((prev) => { const next = { ...prev }; delete next[c.id]; return next; }); }} className="mt-1 flex min-h-[44px] items-center rounded-full border border-red-500/40 bg-red-500/10 px-4 text-sm font-semibold text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70">Remove preview</button>
+                    </div>
+                  ) : (
+                    <label className="mt-1 flex min-h-[44px] cursor-pointer items-center rounded-full border border-white/20 px-4 text-sm focus-within:ring-2 focus-within:ring-pink-400/70">
+                      Preview clip file
+                      <input type="file" accept="video/mp4,.mp4" className="sr-only" aria-label={`Preview ${c.file}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const v = validateClipFile(f); if (!v.ok) { setClipMsg(v.reason ?? "That clip cannot preview."); return; } setClipMsg(""); setClipPreviews((prev) => ({ ...prev, [c.id]: URL.createObjectURL(f) })); }} />
+                    </label>
+                  )}
+                </li>
+              ))}
             </ul>
             <p className="mt-2 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIP_MISSING_NOTE}</p>
             <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-[#9a9a9a]">
               {AVATAR_CLIP_UPLOAD_STEPS.map((step) => (<li key={step}>{step}</li>))}
             </ol>
+          </div>
+        </div>
+
+
+        {/* Photo to video test pack — Phase 17, honest states. */}
+        <div data-search-group className="flex flex-col gap-2.5">
+          <SectionLabel>Photo to video test</SectionLabel>
+          <div data-search="photo video fal test checklist sample prompt credits error recovery" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <p className="text-[15px] font-medium">fal.ai status: {doors ? (doors.falConfigured ? "Connected" : "Not connected") : "Checking…"}</p>
+            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{FAL_TEST_NOTE_EN}</p>
+            <ol className="mt-3 space-y-1">
+              {FAL_TEST_CHECKLIST_EN.map((step, i) => (
+                <li key={step}>
+                  <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl px-2 py-2 text-sm leading-relaxed hover:bg-white/5">
+                    <input type="checkbox" checked={Boolean(falChecked[i])} onChange={(e) => setFalChecked((prev) => { const next = [...prev]; next[i] = e.target.checked; return next; })} className="mt-1 h-5 w-5 shrink-0 accent-[#8b63c2]" />
+                    <span>{step}</span>
+                  </label>
+                </li>
+              ))}
+            </ol>
+            <p className="mt-3 text-sm font-medium">Sample prompts</p>
+            {[FAL_TEST_SAMPLE_PROMPT_VIDEO, FAL_TEST_SAMPLE_PROMPT_IMAGE].map((prompt) => (
+              <div key={prompt} className="mt-2 flex items-center gap-2">
+                <code className="min-w-0 flex-1 rounded-xl bg-[#171717] px-3 py-2 text-xs leading-relaxed text-[#ececec]">{prompt}</code>
+                <button type="button" onClick={() => { void navigator.clipboard?.writeText(prompt).then(() => setNotice("Sample prompt copied — paste it in chat with your own photo.")).catch(() => setNotice("Copy failed — long-press the prompt to copy it.")); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/20 px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70">Copy</button>
+              </div>
+            ))}
+            <p className="mt-4 text-sm font-medium">If it fails — real reason, real fix</p>
+            <ul className="mt-1 divide-y divide-white/10">
+              {FAL_TEST_RECOVERY_EN.map((r) => (
+                <li key={r.code} className="py-2 text-sm leading-relaxed"><span className="font-medium">{r.code}</span> <span className="text-[#9a9a9a]">— {r.meaning}</span><span className="block text-xs text-[#8a8a8a]">{r.action}</span></li>
+              ))}
+            </ul>
           </div>
         </div>
 

@@ -56,7 +56,7 @@ export default function Header() {
                 key={link.href}
                 href={link.href}
                 aria-current={isActive ? "page" : undefined}
-                className={`rounded-full px-3 py-2 text-sm font-medium transition hover:bg-zaara-100 ${
+                className={`flex min-h-[44px] items-center rounded-full px-3 py-2 text-sm font-medium transition hover:bg-zaara-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 ${
                   isActive ? "bg-zaara-100 text-zaara-900" : "text-ink"
                 }`}
               >
@@ -69,7 +69,7 @@ export default function Header() {
         <div className="flex items-center gap-2">
           <Link
             href="/login"
-            className="hidden rounded-full bg-zaara-600 px-4 py-2 text-sm font-semibold text-white shadow-soft transition hover:bg-zaara-700 sm:block"
+            className="hidden min-h-[44px] items-center rounded-full bg-zaara-600 px-4 py-2 text-sm font-semibold text-white shadow-soft transition hover:bg-zaara-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 sm:flex"
           >
             {t("nav.login")}
           </Link>
@@ -78,7 +78,7 @@ export default function Header() {
             onClick={() => setMenuOpen(true)}
             aria-label={t("nav.openMenu")}
             aria-expanded={menuOpen}
-            className="rounded-full border border-zaara-200 bg-white px-3 py-2 text-sm font-semibold text-zaara-700 md:hidden"
+            className="flex min-h-[44px] items-center rounded-full border border-zaara-200 bg-white px-3 py-2 text-sm font-semibold text-zaara-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 md:hidden"
           >
             <span aria-hidden>☰</span>
           </button>

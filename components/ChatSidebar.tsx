@@ -120,7 +120,7 @@ export default function ChatSidebar({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder={t("chat.searchChats")}
-              className="w-full rounded-full bg-[#2f2f2f] px-4 py-2 text-sm text-[#ececec] outline-none placeholder:text-[#b4b4b4] focus:ring-1 focus:ring-white/20"
+              className="min-h-[44px] w-full rounded-full bg-[#2f2f2f] px-4 py-2 text-sm text-[#ececec] outline-none placeholder:text-[#b4b4b4] focus:ring-1 focus:ring-white/20"
             />
           </div>
         )}

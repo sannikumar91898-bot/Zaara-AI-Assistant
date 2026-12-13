@@ -648,7 +648,7 @@ export default function ConnectorsPage() {
                   onChange={(e) => setDriveQuery(e.target.value)}
                   placeholder={t("connectors.searchFiles")}
                   aria-label={t("connectors.searchFiles")}
-                  className="min-w-0 flex-1 rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
                 />
                 <button
                   type="button"
@@ -859,7 +859,7 @@ export default function ConnectorsPage() {
                   }
                   placeholder={isTelegram ? t("connectors.chatId") : t("connectors.phoneNumber")}
                   aria-label={isTelegram ? t("connectors.chatId") : t("connectors.phoneNumber")}
-                  className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                  className="min-h-[44px] w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
                 />
                 <input
                   type="text"
@@ -867,7 +867,7 @@ export default function ConnectorsPage() {
                   onChange={(e) => setTestText(e.target.value)}
                   placeholder={t("connectors.message")}
                   aria-label={t("connectors.message")}
-                  className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                  className="min-h-[44px] w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
                 />
                 <span>
                   <button
@@ -905,7 +905,7 @@ export default function ConnectorsPage() {
                   onChange={(e) => setSheetInput(e.target.value)}
                   placeholder="Spreadsheet link or ID"
                   aria-label="Spreadsheet link or ID"
-                  className="min-w-0 flex-1 rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+                  className="min-h-[44px] min-w-0 flex-1 rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
                 />
                 <button
                   type="button"
@@ -1004,7 +1004,7 @@ export default function ConnectorsPage() {
             onChange={(e) => setWhName(e.target.value)}
             placeholder={t("connectors.webhookName")}
             aria-label={t("connectors.webhookName")}
-            className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+            className="min-h-[44px] w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
           />
           <input
             type="url"
@@ -1012,7 +1012,7 @@ export default function ConnectorsPage() {
             onChange={(e) => setWhUrl(e.target.value)}
             placeholder={t("connectors.webhookUrl")}
             aria-label={t("connectors.webhookUrl")}
-            className="w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
+            className="min-h-[44px] w-full rounded-full border border-white/15 bg-[#171717] px-3 py-1.5 text-sm text-[#ececec] outline-none placeholder:text-[#9a9a9a]"
           />
           <span>
             <button
@@ -1090,7 +1090,7 @@ export default function ConnectorsPage() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t("connectors.search")}
             aria-label={t("connectors.search")}
-            className="w-full rounded-full border border-white/15 bg-[#262626] px-4 py-2.5 text-[15px] text-[#ececec] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
+            className="min-h-[44px] w-full rounded-full border border-white/15 bg-[#262626] px-4 py-2.5 text-[15px] text-[#ececec] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
           />
         )}
 

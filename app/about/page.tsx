@@ -19,7 +19,7 @@ export default function AboutPage() {
       <Link
         href="/chat"
         aria-label="Back to chat"
-        className="flex h-9 w-9 items-center justify-center self-start rounded-full text-xl text-zaara-700 transition hover:bg-zaara-100"
+        className="flex min-h-[44px] min-w-[44px] items-center justify-center self-start rounded-full text-xl text-zaara-700 transition hover:bg-zaara-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
       >
         <span aria-hidden>←</span>
       </Link>

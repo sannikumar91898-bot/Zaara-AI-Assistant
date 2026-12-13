@@ -252,7 +252,7 @@ function BrowserView() {
       <article className="rounded-3xl border border-white/10 bg-[#1e1e1e] p-5 shadow-lift sm:p-8">
         {preview.image && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={preview.image} alt="" className="mb-5 max-h-72 w-full rounded-2xl object-cover" />
+          <img src={preview.image} alt="" loading="lazy" decoding="async" className="mb-5 max-h-72 w-full rounded-2xl object-cover" />
         )}
         <p className="text-xs font-medium uppercase tracking-wide text-[#9a9a9a]">{host}</p>
         <h1 className="mt-1 text-2xl font-bold leading-snug">{preview.title ?? currentUrl}</h1>
@@ -475,7 +475,7 @@ function BrowserView() {
                   key={u}
                   type="button"
                   onClick={() => navigate(u)}
-                  className="rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-white/10"
+                  className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {u.replace("https://", "")}
                 </button>
@@ -490,7 +490,7 @@ function BrowserView() {
               <div className="flex items-start gap-3">
                 {cardThumb ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={cardThumb} alt="" className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
+                  <img src={cardThumb} alt="" loading="lazy" decoding="async" className="h-16 w-16 shrink-0 rounded-2xl object-cover" />
                 ) : (
                   <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-[#7448a6] text-2xl font-bold text-white">
                     {(host || "?").charAt(0).toUpperCase()}
@@ -574,7 +574,7 @@ function BrowserView() {
             <button
               type="button"
               onClick={() => window.open(currentUrl, "_blank", "noopener,noreferrer")}
-              className="hidden shrink-0 rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium text-[#ececec] transition hover:bg-white/10 sm:block"
+              className="hidden min-h-[44px] shrink-0 items-center rounded-full border border-white/15 px-3 py-1.5 text-xs font-medium text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 sm:flex"
             >
               Open in browser ↗
             </button>
@@ -582,7 +582,7 @@ function BrowserView() {
               type="button"
               onClick={() => setFullscreen(false)}
               aria-label="Close"
-              className="shrink-0 rounded-full bg-[#7448a6] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
+              className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#7448a6] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#5f3a8c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               ✕ Close
             </button>

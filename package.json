@@ -53,7 +53,8 @@
     "check:pwa": "node scripts/check-pwa.mjs",
     "check:phase910": "node scripts/check-phase910.mjs",
     "check:phase111213": "node scripts/check-phase111213.mjs",
-    "check:phase1415": "node scripts/check-phase1415.mjs"
+    "check:phase1415": "node scripts/check-phase1415.mjs",
+    "check:phase1620": "node scripts/check-phase1620.mjs"
   },
   "version": "1.0.0"
 }

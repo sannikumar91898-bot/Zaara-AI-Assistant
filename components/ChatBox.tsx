@@ -389,14 +389,14 @@ const PagePreviewCard = memo(function PagePreviewCard({
           <button
             type="button"
             onClick={openInBrowser}
-            className="rounded-full bg-[#7448a6] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#5f3a8c]"
+            className="flex min-h-[44px] items-center rounded-full bg-[#7448a6] px-4 py-2 text-sm font-medium text-white transition hover:bg-[#5f3a8c] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             🌐 Open in Zaara Browser
           </button>
           <button
             type="button"
             onClick={() => window.open(openUrl, "_blank", "noopener,noreferrer")}
-            className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+            className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             Open in browser ↗
           </button>
@@ -404,7 +404,7 @@ const PagePreviewCard = memo(function PagePreviewCard({
             <button
               type="button"
               onClick={() => setExpanded(false)}
-              className="rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10"
+              className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
             >
               ▲ Collapse
             </button>
@@ -4667,7 +4667,7 @@ falTimeoutText(kind, hi),
             <button
               type="button"
               onClick={() => endCall()}
-              className="flex items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-medium text-[#ececec] ring-1 ring-white/15 transition hover:bg-white/15 active:scale-95"
+              className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-medium text-[#ececec] ring-1 ring-white/15 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 active:scale-95"
             >
               <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2.5" y="6" width="19" height="12" rx="2" />
@@ -4699,7 +4699,7 @@ falTimeoutText(kind, hi),
                   setInput(text);
                   inputRef.current?.focus();
                 }}
-                className="rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
+                className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
               >
                 {text}
               </button>
@@ -4822,7 +4822,7 @@ falTimeoutText(kind, hi),
                     setInput(text);
                     inputRef.current?.focus();
                   }}
-                  className="shrink-0 rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f]"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {text}
                 </button>
@@ -5097,7 +5097,7 @@ falTimeoutText(kind, hi),
               rows={1}
               disabled={thinking || inCall}
               aria-label={zaaraText(t("chat.placeholder"))}
-              className="max-h-[160px] min-h-[36px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-[#ececec] outline-none placeholder:text-[#b4b4b4] disabled:opacity-60"
+              className="max-h-[160px] min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-[#ececec] outline-none placeholder:text-[#b4b4b4] disabled:opacity-60"
             />
             <MicButton
               dark

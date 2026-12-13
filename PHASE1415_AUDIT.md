@@ -28,3 +28,6 @@ Screens checked: chat, settings, workers, connectors, browser, profile, about, l
 
 ## Phone test after push
 Hard-refresh → Workers "Try this skill" → paste in chat. Chat/settings/connectors normal. Security headers invisible by design.
+
+## Push stamp (local, rides next push)
+Pushed 2026-12-13, commit `3494837b2ec2d697701b8edb73207250cb9e2289` (parent `79002995`), 11 files, blob SHA 3/3 verified, sync record 95 entries. Score 88/100.

@@ -31,7 +31,7 @@ export default function Menu({ open, onClose }: { open: boolean; onClose: () => 
             type="button"
             onClick={onClose}
             aria-label={t("nav.closeMenu")}
-            className="rounded-full border border-zaara-200 px-3 py-1 text-sm text-zaara-700"
+            className="flex min-h-[44px] items-center rounded-full border border-zaara-200 px-3 py-1 text-sm text-zaara-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             ✕
           </button>
@@ -41,7 +41,7 @@ export default function Menu({ open, onClose }: { open: boolean; onClose: () => 
             key={link.href}
             href={link.href}
             onClick={onClose}
-            className="rounded-xl px-3 py-2.5 font-medium text-ink hover:bg-zaara-50"
+            className="flex min-h-[44px] items-center rounded-xl px-3 py-2.5 font-medium text-ink hover:bg-zaara-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
           >
             {t(link.key)}
           </Link>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { rateLimited } from "@/lib/rate-limit";
+import { checkSendAuth } from "@/lib/auth-doors";
 import { telegramSend } from "@/lib/messaging-server";
 
 export const runtime = "nodejs";
@@ -13,6 +14,10 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(req: NextRequest) {
   // Phase 14: slow abuse of SANNI's own bot/number (per-IP, in-memory).
+  // Phase 16: owner-token door when ZAARA_SEND_TOKEN is set.
+  if (!checkSendAuth(req, process.env).ok) {
+    return NextResponse.json({ error: "unauthorized", message: "Send token galat ya missing hai." }, { status: 401 });
+  }
   if (rateLimited(req, "telegram-send", 10)) {
     return NextResponse.json({ error: "rate-limited", message: "Bahut zyada message ho gaye, ek minute ruko." }, { status: 429 });
   }

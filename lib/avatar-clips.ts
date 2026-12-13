@@ -33,3 +33,18 @@ export const AVATAR_CLIP_UPLOAD_STEPS: string[] = [
 ];
 export const AVATAR_CLIP_MISSING_NOTE =
   "No clip uploaded yet for a state = her photo shows with gentle breathing, blinking and voice lip-sync glow. Nothing fake, face never changes.";
+
+/** Phase 18 — local clip preview (this device only, never uploaded). */
+export const AVATAR_CLIP_PREVIEW_NOTE_EN =
+  "Preview a clip file here before permanent upload. The preview stays on this device only — nothing is uploaded, saved, or sent anywhere. Permanent clips still go to public/avatar/videos/ in GitHub (steps below); until then a missing clip honestly shows her photo.";
+export const AVATAR_CLIP_MAX_BYTES = 25 * 1024 * 1024;
+export function validateClipFile(file: { name: string; type: string; size: number }): { ok: boolean; reason?: string } {
+  if (!/\.mp4$/i.test(file.name) && file.type !== "video/mp4")
+    return { ok: false, reason: "Only .mp4 clips preview here — export the clip as MP4 first." };
+  if (file.size <= 0) return { ok: false, reason: "That file is empty — pick the real clip file." };
+  if (file.size > AVATAR_CLIP_MAX_BYTES)
+    return { ok: false, reason: "Clip is larger than 25 MB — export a shorter, lighter loop (3–6 seconds is ideal)." };
+  return { ok: true };
+}
+export const AVATAR_CLIP_PREVIEW_GUIDANCE_EN = `Avatar clip preview (Phase 18): Settings can preview an mp4 clip on-device only — preview is not upload, never claim a clip is live from a preview. Permanent clips are uploaded by the owner to public/avatar/videos/; face never changes.`;
+export const AVATAR_CLIP_PREVIEW_GUIDANCE_HI = `Avatar clip preview (Phase 18): Settings me mp4 clip sirf isi device par preview hota hai — preview upload nahi hai, preview se clip live hone ka daava kabhi mat karo. Pakke clip owner public/avatar/videos/ me dalta hai; chehra kabhi nahi badalta.`;

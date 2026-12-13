@@ -1,6 +1,9 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Phase 19: smaller/faster responses, no framework banner.
+  compress: true,
+  poweredByHeader: false,
   images: {
     // Avatar is a local file; no remote images are used in V1.
     remotePatterns: [],

@@ -493,7 +493,7 @@ export default function WorkersPage() {
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="What do you want updates on? (e.g. Sensex news)"
-                className="w-full rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
+                className="min-h-[44px] w-full rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
               />
               <div className="flex gap-2">
                 <input
@@ -501,13 +501,13 @@ export default function WorkersPage() {
                   value={time}
                   onChange={(e) => setTime(e.target.value)}
                   aria-label="Time"
-                  className="rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none"
+                  className="min-h-[44px] rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none"
                 />
                 <select
                   value={action}
                   onChange={(e) => setAction(e.target.value as ScheduleAction)}
                   aria-label="Action"
-                  className="flex-1 rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none"
+                  className="min-h-[44px] flex-1 rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none"
                 >
                   <option value="monitor">Watch (monitor)</option>
                   <option value="research">Research</option>
@@ -517,7 +517,7 @@ export default function WorkersPage() {
                 <button
                   type="button"
                   onClick={add}
-                  className="shrink-0 rounded-full bg-[#3a83f7] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 py-2.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   Save
                 </button>
