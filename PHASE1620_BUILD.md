@@ -74,3 +74,6 @@ See final report: all check scripts, tsc, build, UI-English,
 Hard-refresh → Settings: Security doors states, Photo to video
 test checklist + Copy prompt, Avatar clips Preview clip file with
 an mp4 (preview only), Sign out on this device. Chat normal.
+
+## Push stamp (local, rides next push)
+Pushed 2026-12-13, commit `ef4beccb94da1b7240e752e688f1844e1e86e305` (parent `3494837b`), 23 files, blob SHA 3/3 verified, sync record 96 entries. Score 89/100.

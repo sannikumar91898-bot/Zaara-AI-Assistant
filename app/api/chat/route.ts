@@ -11,7 +11,17 @@ import { searchWithRealSources } from "@/lib/search";
 import { buildMorningDigest, detectUltronIntent, ensureStockDisclaimer } from "@/lib/ultron";
 import { stockInfo } from "@/lib/tools";
 import { buildContentPack, buildChannelSummary, detectAnalyticsIntent, detectContentIntent, formatContentPack } from "@/lib/content";
-import { checkCodeSafety, codeSystemInstruction, detectCodeIntent, runSafeSnippet, staticExplain, templateFor, unsafeCodeReply } from "@/lib/code";
+import { checkCodeSafety, codeSystemInstruction, detectCodeIntent, repairCodeTyposInReply, runSafeSnippetWithRepair, staticExplain, templateFor, unsafeCodeReply } from "@/lib/code";
+import {
+  analyzeTransit,
+  detectExoplanetCommand,
+  fetchLatestTois,
+  formatColabReply,
+  formatToiReply,
+  formatTransitReply,
+  parseLightCurve,
+  simulateLightCurve,
+} from "@/lib/exoplanet-live";
 import type { CodeIntent } from "@/lib/code";
 import { detectPublishIntent, instagramStatus, youtubeStatus } from "@/lib/publish";
 import { detectConnectGuideIntent, formatConnectGuide } from "@/lib/connect-guides";
@@ -1094,7 +1104,12 @@ export async function POST(req: NextRequest) {
           serious: ancientIntent.severity === "serious",
         })
       : medicalPolished;
-    return ensureDomainDisclaimer(heritagePolished, polishDomains, medicalLocale);
+    // Generated-code guard (exoplanet feedback 2026-12-13): a doubled
+    // module prefix inside a code block (np.np.linspace) is repaired
+    // before the reply leaves; prose discussing the bug is untouched.
+    return repairCodeTyposInReply(
+      ensureDomainDisclaimer(heritagePolished, polishDomains, medicalLocale),
+    );
   };
 
   // "Aage likho" — continue a cut-off reply. The client sends the
@@ -1623,6 +1638,62 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // Exoplanet upgrade (2026-12-13 feedback): live NASA TOI lookup,
+  // transit sandbox scan on pasted/simulated data, and correct Colab
+  // lightkurve scripts — deterministic, no provider key needed.
+  // Candidate != discovery in every reply; fetch failure is honest,
+  // never an invented TOI. Kids mode keeps the wonder persona path.
+  if (lastUser && normalizeAudienceMode(body.audienceMode) !== "kids") {
+    const exoCmd = detectExoplanetCommand(lastUser.content);
+    if (exoCmd?.kind === "latest-toi") {
+      const result = await fetchLatestTois(8);
+      return NextResponse.json({
+        reply: formatToiReply(result, locale),
+        offline: !result.ok,
+        model: "exoplanet-toi",
+        mode: "exoplanet",
+        toolsUsed: ["nasa_toi"],
+      });
+    }
+    if (exoCmd?.kind === "colab-script") {
+      return NextResponse.json({
+        reply: formatColabReply(locale, exoCmd.ticId),
+        offline: false,
+        model: "exoplanet-colab",
+        mode: "exoplanet",
+      });
+    }
+    if (exoCmd?.kind === "transit-sandbox") {
+      const pasted = parseLightCurve(lastUser.content);
+      if (pasted.times.length >= 50) {
+        return NextResponse.json({
+          reply: formatTransitReply(analyzeTransit(pasted.times, pasted.flux), locale),
+          offline: false,
+          model: "transit-sandbox",
+          mode: "exoplanet",
+        });
+      }
+      if (exoCmd.simulated) {
+        const sim = simulateLightCurve();
+        return NextResponse.json({
+          reply: formatTransitReply(analyzeTransit(sim.times, sim.flux), locale, { simulated: true }),
+          offline: false,
+          model: "transit-sandbox",
+          mode: "exoplanet",
+        });
+      }
+      return NextResponse.json({
+        reply: formatTransitReply(
+          { ok: false, reason: locale === "hi" ? "data nahi mila" : "no data found", points: pasted.times.length, spanDays: 0, periodDays: 0, durationDays: 0, depthPpm: 0, snr: 0, inTransitPoints: 0, transitsSeen: 0, oddDepthPpm: null, evenDepthPpm: null, secondaryDepthPpm: null, foldedBins: [] },
+          locale,
+        ),
+        offline: false,
+        model: "transit-sandbox",
+        mode: "exoplanet",
+      });
+    }
+  }
+
   // Content pack (Full Advanced plan): "aaj ka YouTube pack banao" /
   // "aaj ka Reel pack banao" — deterministic ideas, scripts, titles,
   // captions, hashtags. No provider key needed; Zaara writes the pack,
@@ -1764,13 +1835,13 @@ export async function POST(req: NextRequest) {
       if (!safety.safe) {
         return NextResponse.json({ reply: unsafeCodeReply(locale, safety.reason ?? "unsafe"), offline: false, model: "code-sandbox", mode: "code" });
       }
-      const run = runSafeSnippet(codeIntent.code, codeIntent.language);
+      const run = runSafeSnippetWithRepair(codeIntent.code, codeIntent.language);
       if (run.ok) {
         return NextResponse.json({
           reply:
             locale === "hi"
-              ? `✅ Code chal gaya (safe sandbox):\n\`\`\`\n${run.output || "(koi output nahi)"}\n\`\`\``
-              : `✅ Code ran (safe sandbox):\n\`\`\`\n${run.output || "(no output)"}\n\`\`\``,
+              ? `✅ Code chal gaya (safe sandbox)${run.repaired ? ` — pehle chhoti galti theek ki: ${run.repairNote}` : ""}:\n\`\`\`\n${run.output || "(koi output nahi)"}\n\`\`\``
+              : `✅ Code ran (safe sandbox)${run.repaired ? ` — after a small repair: ${run.repairNote}` : ""}:\n\`\`\`\n${run.output || "(no output)"}\n\`\`\``,
           offline: false,
           model: "code-sandbox",
           mode: "code",

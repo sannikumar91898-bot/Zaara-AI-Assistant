@@ -294,6 +294,66 @@ function evalExpr(expr: string, vars: Map<string, Value>): Value {
       }
       return items;
     }
+    // np.linspace(a, b, n) / np.arange(a, b, step) / np.array([...]) /
+    // np.median/mean/std/sum/min/max(list) / np.pi — the exoplanet
+    // feedback bug (2026-12-13) was generated code writing
+    // np.np.linspace; the repair pass fixes the typo and this
+    // sandbox now really runs the corrected numpy basics.
+    if (t === "np" && peek() === ".") {
+      next(); // .
+      const fn = next() ?? "";
+      if (fn === "pi") return Math.PI;
+      if (fn === "e") return Math.E;
+      if (next() !== "(") throw new Error("missing (");
+      const args: Value[] = [];
+      if (peek() !== ")") {
+        for (;;) {
+          args.push(parseAdd());
+          if (peek() === ",") { next(); continue; }
+          break;
+        }
+      }
+      if (next() !== ")") throw new Error("missing )");
+      const nums = args.map((a) => (isNum(a) ? a : NaN));
+      const needNums = () => {
+        if (nums.some((n) => !Number.isFinite(n))) throw new Error(`np.${fn}() needs numbers`);
+      };
+      if (fn === "linspace") {
+        needNums();
+        const [a, b, nRaw] = nums;
+        const n = Math.floor(nRaw ?? 50);
+        if (a === undefined || b === undefined || n < 1 || n > 500) throw new Error("np.linspace needs start, stop, 1-500 points");
+        if (n === 1) return [a];
+        return Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
+      }
+      if (fn === "arange") {
+        needNums();
+        const [a, b, stepRaw] = nums.length === 1 ? [0, nums[0], 1] : nums;
+        const step = stepRaw ?? 1;
+        if (a === undefined || b === undefined || step === 0) throw new Error("np.arange needs start, stop, step");
+        const out: number[] = [];
+        for (let v = a; step > 0 ? v < b : v > b; v += step) {
+          out.push(Number(v.toFixed(10)));
+          if (out.length > 500) throw new Error("np.arange result too long");
+        }
+        return out;
+      }
+      if (fn === "array") {
+        if (!isList(args[0])) throw new Error("np.array needs a number list");
+        return args[0];
+      }
+      if (fn === "median" || fn === "mean" || fn === "std" || fn === "sum" || fn === "min" || fn === "max") {
+        if (!isList(args[0])) throw new Error(`np.${fn}() needs a number list`);
+        const st = listStats(args[0]);
+        return fn === "std" ? st.stdev : st[fn];
+      }
+      if (fn === "sqrt" || fn === "exp" || fn === "log" || fn === "sin" || fn === "cos") {
+        needNums();
+        if (nums[0] === undefined) throw new Error(`np.${fn}() needs a number`);
+        return Math[fn](nums[0]);
+      }
+      throw new Error(`unsupported numpy function: ${fn}`);
+    }
     // math.exp(x) / math.sqrt(x) / math.pi — FIX (live failure
     // 2026-12-12): protein-folding code used math.exp, the sandbox
     // knew no dotted names, nothing ran, and a guessed energy range
@@ -436,6 +496,11 @@ export function runSafeSnippet(code: string, language: string): RunResult {
   if (/\bmath\./.test(code ?? "") && !/^\s*(import\s+math|from\s+math\s+import)/m.test(code ?? "")) {
     return { ok: false, output: "missing import math", detail: "missing-import" };
   }
+  // Same honesty for numpy: np.* without the import crashes in real
+  // Python; the repair pass adds it and runs for real.
+  if (/\bnp\./.test(code ?? "") && !/^\s*import\s+numpy/m.test(code ?? "")) {
+    return { ok: false, output: "missing import numpy as np", detail: "missing-import" };
+  }
 
   const vars = new Map<string, Value>();
   const out: string[] = [];
@@ -451,6 +516,8 @@ export function runSafeSnippet(code: string, language: string): RunResult {
     // library is built in; the import line is honoured, not refused.
     if (/^import\s+math\s*;?$/.test(trimmed)) return;
     if (/^from\s+math\s+import\s+[A-Za-z_,\s*]+;?$/.test(trimmed)) return;
+    // import numpy as np — the sandbox np.* basics are built in.
+    if (/^import\s+numpy(\s+as\s+np)?\s*;?$/.test(trimmed)) return;
     // x += expr / x -= expr / x *= expr / x /= expr
     const aug = /^([A-Za-z_][A-Za-z0-9_]*)\s*(\+|-|\*|\/)\=\s*(.+?)\s*;?$/.exec(trimmed);
     if (aug) {
@@ -473,8 +540,8 @@ export function runSafeSnippet(code: string, language: string): RunResult {
       let depth = 0;
       let cur = "";
       for (const ch of inner) {
-        if (ch === "(") depth++;
-        if (ch === ")") depth--;
+        if (ch === "(" || ch === "[") depth++;
+        if (ch === ")" || ch === "]") depth--;
         if (ch === "," && depth === 0) {
           parts.push(cur);
           cur = "";
@@ -605,7 +672,9 @@ export function codeSystemInstruction(language: string, kind: string, locale: Lo
     `Return COMPLETE runnable code in ONE fenced block (\`\`\`${language} ... \`\`\`), never half-finished, ` +
     `never cut off mid-line. Then give a SHORT explanation in ${explainLang} (2-4 lines): what the code does, ` +
     `how to run it. Keep the code compact so it fits. If the user asked to explain/fix pasted code, ` +
-    `quote the fixed code fully in the block. Never run shell commands, never access files/env/secrets.`
+    `quote the fixed code fully in the block. Never run shell commands, never access files/env/secrets. ` +
+    `Python/numpy care: write np.linspace / np.arange / np.median — NEVER a doubled module prefix ` +
+    `like np.np.linspace (a real bug a user caught, 2026-12-13), and never range() with a float step.`
   );
 }
 
@@ -616,16 +685,42 @@ export function codeSystemInstruction(language: string, kind: string, locale: Lo
  * snippet uses math.* without importing math, prepend the import and
  * run the repaired code for real; the repair is reported honestly.
  */
+/**
+ * Doubled-module-prefix repair — the exact exoplanet feedback bug
+ * (2026-12-13): generated code wrote `np.np.linspace`, which crashes
+ * in real Python. Collapse np.np. / pd.pd. / plt.plt. / math.math. /
+ * lk.lk. back to the single prefix. Safe on prose too, so every
+ * model reply passes through it before reaching the user.
+ */
+export function repairCodeTypos(text: string): string {
+  return (text ?? "").replace(/\b(np|pd|plt|math|lk)\.\1\./g, "$1.");
+}
+
+/**
+ * Reply-level guard: repair the typo inside code fences and inline
+ * code only, so a sentence DISCUSSING the np.np.linspace bug keeps
+ * its meaning while generated code leaves here runnable.
+ */
+export function repairCodeTyposInReply(text: string): string {
+  const parts = (text ?? "").split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return parts
+    .map((part) => (part.startsWith("`") ? repairCodeTypos(part) : part))
+    .join("");
+}
+
 export function repairSnippet(code: string): { code: string; repaired: boolean; note: string } {
-  const src = code ?? "";
+  const notes: string[] = [];
+  let src = repairCodeTypos(code ?? "");
+  if (src !== (code ?? "")) notes.push("doubled module prefix (np.np. style) was fixed");
   if (/\bmath\./.test(src) && !/^\s*(import\s+math|from\s+math\s+import)/m.test(src)) {
-    return {
-      code: `import math\n${src}`,
-      repaired: true,
-      note: "missing 'import math' was added before running",
-    };
+    src = `import math\n${src}`;
+    notes.push("missing 'import math' was added before running");
   }
-  return { code: src, repaired: false, note: "" };
+  if (/\bnp\./.test(src) && !/^\s*import\s+numpy/m.test(src)) {
+    src = `import numpy as np\n${src}`;
+    notes.push("missing 'import numpy as np' was added before running");
+  }
+  return { code: src, repaired: notes.length > 0, note: notes.join("; ") };
 }
 
 export interface RepairedRunResult extends RunResult {

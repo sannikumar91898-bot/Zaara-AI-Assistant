@@ -54,7 +54,9 @@
     "check:phase910": "node scripts/check-phase910.mjs",
     "check:phase111213": "node scripts/check-phase111213.mjs",
     "check:phase1415": "node scripts/check-phase1415.mjs",
-    "check:phase1620": "node scripts/check-phase1620.mjs"
+    "check:phase1620": "node scripts/check-phase1620.mjs",
+    "check:exoplanet-upgrade": "node scripts/check-exoplanet-upgrade.mjs",
+    "check:call-bottom": "node scripts/check-call-bottom.mjs"
   },
   "version": "1.0.0"
 }

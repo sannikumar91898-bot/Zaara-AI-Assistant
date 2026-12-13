@@ -4565,7 +4565,7 @@ falTimeoutText(kind, hi),
                 className={`relative flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${
                   speakerOn
                     ? "bg-white text-neutral-900 shadow-lg shadow-black/40"
-                    : "bg-white/10 text-white/85 ring-1 ring-white/15 hover:bg-white/15"
+                    : "bg-white/20 text-white ring-1 ring-white/30 hover:bg-white/25"
                 }`}
               >
                 <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -4575,7 +4575,7 @@ falTimeoutText(kind, hi),
                 </svg>
                 {!speakerOn && <span aria-hidden className="absolute h-0.5 w-8 rotate-45 rounded bg-red-500" />}
               </button>
-              <span className="text-xs text-white/60">{ce("chat.speaker")}</span>
+              <span className="text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">{ce("chat.speaker")}</span>
             </div>
             <div className="flex w-16 flex-col items-center gap-2">
               <button
@@ -4586,7 +4586,7 @@ falTimeoutText(kind, hi),
                 title={micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.micUnmute") : ce("chat.micMute")}
                 className={`relative flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${
                   micUnavailable || micMuted
-                    ? "bg-white/10 text-white/85 ring-1 ring-white/15 hover:bg-white/15"
+                    ? "bg-white/20 text-white ring-1 ring-white/30 hover:bg-white/25"
                     : "bg-white text-neutral-900 shadow-lg shadow-black/40"
                 }`}
               >
@@ -4611,7 +4611,7 @@ falTimeoutText(kind, hi),
                 </svg>
                 {(micMuted || micUnavailable) && <span aria-hidden className="absolute h-0.5 w-8 rotate-45 rounded bg-red-500" />}
               </button>
-              <span className="text-xs text-white/60">{micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.muted") : ce("chat.mic")}</span>
+              <span className="text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">{micUnavailable ? ce("chat.micRetry") : micMuted ? ce("chat.muted") : ce("chat.mic")}</span>
             </div>
             <div className="flex w-16 flex-col items-center gap-2">
               <button
@@ -4623,7 +4623,7 @@ falTimeoutText(kind, hi),
                 className={`relative flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${
                   cameraOn
                     ? "bg-white text-neutral-900 shadow-lg shadow-black/40"
-                    : "bg-white/10 text-white/85 ring-1 ring-white/15 hover:bg-white/15"
+                    : "bg-white/20 text-white ring-1 ring-white/30 hover:bg-white/25"
                 }`}
               >
                 <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -4642,20 +4642,20 @@ falTimeoutText(kind, hi),
                   />
                 )}
               </button>
-              <span className="text-xs text-white/60">{cameraOn ? ce("chat.cameraLive") : ce("chat.camera")}</span>
+              <span className="text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">{cameraOn ? ce("chat.cameraLive") : ce("chat.camera")}</span>
             </div>
             <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
                 onClick={() => endCall()}
                 aria-label={ce("chat.endCall")}
-                className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-white shadow-lg shadow-red-900/40 transition hover:bg-red-400 active:scale-95"
+                className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-white shadow-lg shadow-red-900/60 ring-2 ring-white/35 transition hover:bg-red-400 active:scale-95"
               >
                 <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="rotate-[135deg]">
                   <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z" />
                 </svg>
               </button>
-              <span className="text-xs text-white/60">{ce("chat.endCall")}</span>
+              <span className="text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">{ce("chat.endCall")}</span>
             </div>
           </div>
           {cameraDenied && (
@@ -4667,7 +4667,7 @@ falTimeoutText(kind, hi),
             <button
               type="button"
               onClick={() => endCall()}
-              className="flex min-h-[44px] items-center gap-2 rounded-full bg-white/10 px-5 py-2.5 text-sm font-medium text-[#ececec] ring-1 ring-white/15 transition hover:bg-white/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 active:scale-95"
+              className="flex min-h-[44px] items-center gap-2 rounded-full bg-black/55 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-black/50 ring-1 ring-white/25 backdrop-blur-md transition hover:bg-black/65 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 active:scale-95"
             >
               <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2.5" y="6" width="19" height="12" rx="2" />
