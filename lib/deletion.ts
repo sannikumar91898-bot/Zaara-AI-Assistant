@@ -41,6 +41,12 @@ import {
   RESEARCH_TOPICS_KEY,
   scrubResearchTopics,
 } from "./self-research";
+import {
+  clearScienceLab,
+  scrubScienceLab,
+  SCIENCE_LAB_REPORTS_KEY,
+  SCIENCE_LAB_TOPICS_KEY,
+} from "./science-lab";
 import { STORAGE_KEYS } from "./config";
 import { clearHealthRecords, clearTriageState, HEALTH_RECORDS_KEY, scrubHealthRecords, scrubTriageStates, TRIAGE_STATE_KEY } from "./medical";
 import { clearPracticeRecords, scrubPracticeRecords, VIRTUAL_PRACTICE_KEY } from "./virtual-practice";
@@ -58,6 +64,8 @@ const CONTENT_KEYS = [
   "zaara.decision-log.v1",
   "zaara.research-memory.v1",
   RESEARCH_TOPICS_KEY,
+  SCIENCE_LAB_TOPICS_KEY,
+  SCIENCE_LAB_REPORTS_KEY,
   HEALTH_RECORDS_KEY,
   TRIAGE_STATE_KEY,
   VIRTUAL_PRACTICE_KEY,
@@ -144,6 +152,7 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubDecisionLog(needle);
     scrubResearchMemories(needle);
     scrubResearchTopics(needle);
+    scrubScienceLab(needle);
     scrubHealthRecords(needle);
     scrubTriageStates(needle);
     scrubPracticeRecords(needle);
@@ -187,6 +196,7 @@ export function deleteChatEverywhere(sessionId: string): DeletionReport {
     skillsRemoved += scrubLearnedSkills(snippet.slice(0, 80));
     scrubResearchMemories(snippet.slice(0, 80));
     scrubResearchTopics(snippet.slice(0, 80));
+    scrubScienceLab(snippet.slice(0, 80));
     scrubPracticeRecords(snippet.slice(0, 80));
     scrubConlangWords(snippet.slice(0, 80));
   }
@@ -212,6 +222,7 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearDecisionLog();
   clearResearchMemories();
   clearResearchTopics();
+  clearScienceLab();
   clearHealthRecords();
   clearTriageState();
   clearPracticeRecords();

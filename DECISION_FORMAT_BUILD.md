@@ -50,3 +50,6 @@ the first live test, after SANNI approves the push.
 - tsc clean, build PASS, UI-English PASS, 10x smoke 60/60
 
 Status: local only, awaiting SANNI push approval. No push yet.
+
+## Push stamp
+Pushed 2026-12-12, commit ad114a4602804de33381fa4bc3e6924ea56f9c72 (parent 401b534b). This stamp is local-only and rides the next push.

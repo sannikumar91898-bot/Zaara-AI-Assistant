@@ -5,6 +5,7 @@ import { COPILOT_KIDS_EN, COPILOT_KIDS_HI } from "./domain-router";
 import { ANCIENT_KIDS_EN, ANCIENT_KIDS_HI } from "./ancient-wisdom";
 import { EXOPLANET_KIDS_EN, EXOPLANET_KIDS_HI } from "./exoplanet";
 import { SELF_RESEARCH_KIDS_EN, SELF_RESEARCH_KIDS_HI } from "./self-research";
+import { SCIENCE_LAB_KIDS_EN, SCIENCE_LAB_KIDS_HI } from "./science-lab";
 import { CREDIT_KIDS_EN, CREDIT_KIDS_HI } from "./credit";
 import { OUTREACH_KIDS_EN, OUTREACH_KIDS_HI } from "./outreach";
 import { PRACTICE_KIDS_EN, PRACTICE_KIDS_HI } from "./virtual-practice";
@@ -129,6 +130,7 @@ ${COPILOT_KIDS_HI}
 ${ANCIENT_KIDS_HI}
 ${EXOPLANET_KIDS_HI}
 ${SELF_RESEARCH_KIDS_HI}
+${SCIENCE_LAB_KIDS_HI}
 ${CREDIT_KIDS_HI}
 ${OUTREACH_KIDS_HI}
 ${PRACTICE_KIDS_HI}
@@ -151,6 +153,7 @@ ${COPILOT_KIDS_EN}
 ${ANCIENT_KIDS_EN}
 ${EXOPLANET_KIDS_EN}
 ${SELF_RESEARCH_KIDS_EN}
+${SCIENCE_LAB_KIDS_EN}
 ${CREDIT_KIDS_EN}
 ${OUTREACH_KIDS_EN}
 ${PRACTICE_KIDS_EN}

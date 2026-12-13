@@ -52,7 +52,7 @@ import type { DomainId } from "./domain-router";
 /* Types                                                               */
 /* ------------------------------------------------------------------ */
 
-export type WorkerType = "research" | "content" | "monitor" | "posting" | "digest" | "analytics" | "superbrain" | "self-research";
+export type WorkerType = "research" | "content" | "monitor" | "posting" | "digest" | "analytics" | "superbrain" | "self-research" | "science-lab";
 
 export type JobStatus = "queued" | "running" | "done" | "failed" | "cancelled";
 
@@ -117,6 +117,22 @@ export interface WorkerJob {
     failed: string[];
     checkedAt: number;
   };
+  /**
+   * Science Lab only: one lab round's Discovery Report outcome.
+   * The client records it on the device (topic stamps + dedupe +
+   * saved report + research memory) — server never writes device
+   * storage. ok:false = every source failed; nothing recorded.
+   */
+  labReport?: {
+    ok: boolean;
+    topicId: string;
+    topicName: string;
+    newPapers: { title: string; authors: string[]; year: number | null; url: string; venue: string }[];
+    report: string;
+    answered: string[];
+    failed: string[];
+    checkedAt: number;
+  };
   createdAt: string;
   startedAt?: string;
   finishedAt?: string;
@@ -164,7 +180,7 @@ export function createJob(type: WorkerType, title: string, input: string): Worke
     progress: 0,
     // Self-research input is JSON carrying the dedupe memory
     // (seen paper titles) — it needs more room than a chat ask.
-    input: input.slice(0, type === "self-research" ? 6000 : 1000),
+    input: input.slice(0, type === "self-research" || type === "science-lab" ? 6000 : 1000),
     createdAt: new Date().toISOString(),
   };
   registry.set(job.id, job);
@@ -382,6 +398,7 @@ export function buildResearchCallModel(temperature = 0.3): ((messages: ModelMess
 const WORKER_LABELS: Record<WorkerType, string> = {
   superbrain: "Deep think",
   "self-research": "Research update",
+  "science-lab": "Science Lab",
   research: "Research",
   content: "Content",
   monitor: "Monitor",
@@ -464,6 +481,42 @@ async function executeWorkerJob(job: WorkerJob, ctx: WorkerContext): Promise<voi
         result: update.summary,
         sources: update.newPapers.map((p) => ({ title: p.title, url: p.url })),
         researchUpdate: update,
+        finishedAt: new Date().toISOString(),
+      });
+      return;
+    }
+
+    if (job.type === "science-lab") {
+      // Autonomous Science Lab round (Phase 3): one due queue topic
+      // against real sources only, deduped, Discovery Report with
+      // the top finding in the 4-part decision format. No model
+      // call — citations come only from PubMed/arXiv/Semantic
+      // Scholar. Input JSON from device ({id,name,query,domain,
+      // seenPaperKeys}); plain topic name works as one-off.
+      setJob(job, { progress: 30 });
+      const { runLabRound } = await import("./science-lab");
+      const { queryForTopicName, domainForTopicName } = await import("./self-research");
+      let topic: { id: string; name: string; query: string; domain: DomainId; seenPaperKeys: string[] };
+      try {
+        const parsed = JSON.parse(job.input) as Partial<typeof topic>;
+        const name = String(parsed.name ?? job.input).slice(0, 80);
+        topic = {
+          id: String(parsed.id ?? "lab_adhoc"),
+          name,
+          query: String(parsed.query ?? queryForTopicName(name)).slice(0, 120),
+          domain: (parsed.domain ?? domainForTopicName(name)) as DomainId,
+          seenPaperKeys: Array.isArray(parsed.seenPaperKeys) ? parsed.seenPaperKeys.map(String).slice(0, 200) : [],
+        };
+      } catch {
+        topic = { id: "lab_adhoc", name: job.input.slice(0, 80), query: queryForTopicName(job.input), domain: domainForTopicName(job.input), seenPaperKeys: [] };
+      }
+      const round = await runLabRound(topic, { locale: hi ? "hi" : "en" });
+      setJob(job, {
+        status: "done",
+        progress: 100,
+        result: round.report,
+        sources: round.newPapers.map((p) => ({ title: p.title, url: p.url })),
+        labReport: round,
         finishedAt: new Date().toISOString(),
       });
       return;

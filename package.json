@@ -46,7 +46,8 @@
     "check:outreach": "node scripts/check-outreach.mjs",
     "check:virtual-practice": "node scripts/check-virtual-practice.mjs",
     "check:language": "node scripts/check-language.mjs",
-    "check:decision-format": "node scripts/check-decision-format.mjs"
+    "check:decision-format": "node scripts/check-decision-format.mjs",
+    "check:science-lab": "node scripts/check-science-lab.mjs"
   },
   "version": "1.0.0"
 }

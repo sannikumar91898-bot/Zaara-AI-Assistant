@@ -27,6 +27,19 @@ import {
   SELF_RESEARCH_BACKGROUND_NOTE,
   type ResearchTopic,
 } from "@/lib/self-research";
+import {
+  addLabTopic,
+  deleteDiscoveryReport,
+  deleteLabTopic,
+  labFindingsTotal,
+  loadDiscoveryReports,
+  loadLabTopics,
+  pickLabTopic,
+  recordLabRound,
+  SCIENCE_LAB_BACKGROUND_NOTE,
+  type DiscoveryReport,
+  type LabTopic,
+} from "@/lib/science-lab";
 import { loadProfile } from "@/lib/memory";
 import {
   deletePracticeRecord,
@@ -73,6 +86,12 @@ export default function WorkersPage() {
   const [confirmDeleteTopic, setConfirmDeleteTopic] = useState<string | null>(null);
   const [updatingTopic, setUpdatingTopic] = useState<string | null>(null);
   const [practiceRecords, setPracticeRecords] = useState<PracticeRecord[]>([]);
+  const [labTopics, setLabTopics] = useState<LabTopic[]>([]);
+  const [labReports, setLabReports] = useState<DiscoveryReport[]>([]);
+  const [newLabTopic, setNewLabTopic] = useState("");
+  const [confirmDeleteLabTopic, setConfirmDeleteLabTopic] = useState<string | null>(null);
+  const [confirmDeleteReport, setConfirmDeleteReport] = useState<string | null>(null);
+  const [runningLab, setRunningLab] = useState(false);
   const [confirmDeletePractice, setConfirmDeletePractice] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -84,6 +103,8 @@ export default function WorkersPage() {
     setResearchMemories(loadResearchMemories());
     setResearchTopics(loadResearchTopics());
     setPracticeRecords(loadPracticeRecords());
+    setLabTopics(loadLabTopics());
+    setLabReports(loadDiscoveryReports());
     try {
       const res = await fetch("/api/workers");
       if (!res.ok) return;
@@ -292,6 +313,104 @@ export default function WorkersPage() {
     }
   };
 
+  /* ---- Science Lab: queue + morning Discovery Report ---- */
+
+  const addLabTopicFromPage = () => {
+    if (kidsMode) {
+      setNotice("Science Lab topics are not saved in Kids mode.");
+      return;
+    }
+    const clean = newLabTopic.trim();
+    if (!clean) return;
+    const added = addLabTopic(clean);
+    if (!added) {
+      setNotice("That topic could not be queued — the queue is full or the name is too short.");
+      return;
+    }
+    setLabTopics(loadLabTopics());
+    setNewLabTopic("");
+    setNotice(
+      added.existed
+        ? `Already in the lab queue: "${added.topic.name}".`
+        : `Queued in the Science Lab: "${added.topic.name}" — its round runs on its turn.`,
+    );
+  };
+
+  const runLabRoundFromPage = async () => {
+    if (kidsMode) {
+      setNotice("Science Lab rounds are not saved in Kids mode.");
+      return;
+    }
+    const topic = pickLabTopic(loadLabTopics());
+    if (!topic) {
+      setNotice("The Science Lab queue is empty — add a topic first.");
+      return;
+    }
+    setRunningLab(true);
+    setNotice(`Science Lab running — checking "${topic.name}" against real sources…`);
+    try {
+      const res = await fetch("/api/workers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "science-lab",
+          input: JSON.stringify({
+            id: topic.id,
+            name: topic.name,
+            query: topic.query,
+            domain: topic.domain,
+            seenPaperKeys: topic.seenPaperKeys.slice(-80),
+          }),
+          locale: loadProfile().locale === "hi" ? "hi" : "en",
+        }),
+      });
+      if (!res.ok) throw new Error("start failed");
+      const data = (await res.json()) as { job?: { id: string } };
+      const jobId = data.job?.id;
+      if (!jobId) throw new Error("no job");
+      let job: WorkerJob | null = null;
+      for (let i = 0; i < 30; i++) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const poll = await fetch(`/api/workers?id=${encodeURIComponent(jobId)}`);
+        if (!poll.ok) break;
+        const pj = (await poll.json()) as { job?: WorkerJob };
+        if (!pj.job) break;
+        job = pj.job;
+        if (job.status === "done" || job.status === "failed" || job.status === "cancelled") break;
+      }
+      if (!job || job.status !== "done" || !job.labReport) {
+        setNotice("The lab round could not finish — try again in a moment.");
+        return;
+      }
+      saveStoredJobs([job]);
+      const round = job.labReport;
+      if (round.ok) {
+        recordLabRound(round);
+        if (round.newPapers.length > 0) {
+          saveResearchMemory({
+            question: `Science Lab: ${topic.name}`,
+            summary: round.report.slice(0, 600),
+            papers: round.newPapers,
+          });
+          setResearchMemories(loadResearchMemories());
+        }
+        setNotice(
+          round.newPapers.length > 0
+            ? `Discovery Report ready — ${round.newPapers.length} new findings on "${topic.name}".`
+            : `Lab round done — nothing genuinely new on "${topic.name}" today.`,
+        );
+      } else {
+        setNotice("Research sources did not answer — nothing was marked as checked.");
+      }
+      setLabTopics(loadLabTopics());
+      setLabReports(loadDiscoveryReports());
+    } catch {
+      setNotice("Could not reach the server for the lab round.");
+    } finally {
+      setRunningLab(false);
+    }
+  };
+
   const statusColor =
     (s: WorkerJob["status"]) =>
       s === "done" ? "text-green-400" : s === "failed" ? "text-red-400" : s === "cancelled" ? "text-[#9a9a9a]" : "text-amber-300";
@@ -496,6 +615,122 @@ export default function WorkersPage() {
                   </li>
                 ))}
               </ul>
+            )}
+          </div>
+        </section>
+
+        {/* Science Lab — queue, lab round, morning Discovery Report */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-2 text-sm text-[#9a9a9a]">{`Science Lab — discovery queue (${labTopics.length} topics · ${labFindingsTotal(labTopics)} new findings saved)`}</h2>
+          <p className="px-2 text-xs text-[#8a8a8a]">{`Researcher: ${CREATOR_NAME} | Assisted by Zaara AI`}</p>
+          <div className="rounded-3xl bg-[#262626] px-4 py-3">
+            <p className="text-sm leading-relaxed text-[#b4b4b4]">
+              {"One due topic per lab round, checked against real sources only (PubMed, arXiv, Semantic Scholar), deduped against everything already seen. New findings arrive as a morning Discovery Report with real citations and the top finding prioritised for doctor/scientist verification first — research leads only, never a cure claim, prescription or dose."}
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-[#8a8a8a]">{SCIENCE_LAB_BACKGROUND_NOTE}</p>
+            <div className="mt-3 flex gap-2">
+              <input
+                value={newLabTopic}
+                onChange={(e) => setNewLabTopic(e.target.value)}
+                placeholder="Add a lab topic (e.g. Antariksh)"
+                aria-label="New Science Lab topic"
+                className="min-h-[44px] flex-1 rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none placeholder:text-[#9a9a9a] focus:border-white/30"
+              />
+              <button
+                type="button"
+                onClick={addLabTopicFromPage}
+                className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 text-sm font-medium text-white transition hover:bg-[#2f74e0]"
+              >
+                Add topic
+              </button>
+            </div>
+            <div className="mt-3">
+              <button
+                type="button"
+                disabled={runningLab}
+                onClick={() => void runLabRoundFromPage()}
+                className="flex min-h-[44px] items-center rounded-2xl border border-white/20 px-3 text-sm font-medium text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+              >
+                {runningLab ? "Lab running…" : "Run lab round"}
+              </button>
+            </div>
+            {labTopics.length === 0 && (
+              <p className="mt-3 text-sm text-[#9a9a9a]">
+                {"No lab topics yet. Add one above, or say in chat: 'science lab me antariksh jodo'."}
+              </p>
+            )}
+            {labTopics.length > 0 && (
+              <ul className="mt-2 divide-y divide-white/10">
+                {labTopics.map((topic) => (
+                  <li key={topic.id} className="py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="min-w-0 flex-1 text-[15px] font-medium">{topic.name}</p>
+                      <span className="shrink-0 rounded-full border border-white/15 px-2 py-0.5 text-xs text-[#9a9a9a]">
+                        {topic.domain}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-xs text-[#9a9a9a]">
+                      {topic.lastRunDate ? `Last lab round ${topic.lastRunDate}` : "First round pending"}
+                      {` · ${topic.findingsCount} new findings saved`}
+                    </p>
+                    <div className="mt-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirmDeleteLabTopic !== topic.id) {
+                            setConfirmDeleteLabTopic(topic.id);
+                            return;
+                          }
+                          deleteLabTopic(topic.id);
+                          setConfirmDeleteLabTopic(null);
+                          setLabTopics(loadLabTopics());
+                          setNotice("Lab topic deleted — gone from this device completely.");
+                        }}
+                        className="flex min-h-[44px] items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                      >
+                        {confirmDeleteLabTopic === topic.id ? "Tap again to delete" : "Delete topic"}
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            {labReports.length === 0 && (
+              <p className="mt-3 text-sm text-[#9a9a9a]">
+                {"No Discovery Report yet. Tap Run lab round, or say in chat: 'science lab chalao'."}
+              </p>
+            )}
+            {labReports.length > 0 && (
+              <div className="mt-3">
+                <p className="text-sm font-medium text-[#ececec]">
+                  {`Latest Discovery Report — ${labReports[0].topicName} (${labReports[0].date} · ${labReports[0].newFindings} new findings)`}
+                </p>
+                <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed text-[#b4b4b4]">
+                  {labReports[0].text.slice(0, 1600)}
+                  {labReports[0].text.length > 1600 ? "…" : ""}
+                </p>
+                <p className="mt-1 text-xs text-[#8a8a8a]">
+                  {`By ${labReports[0].author} · ${labReports.length} report${labReports.length === 1 ? "" : "s"} saved on this device`}
+                </p>
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (confirmDeleteReport !== labReports[0].id) {
+                        setConfirmDeleteReport(labReports[0].id);
+                        return;
+                      }
+                      deleteDiscoveryReport(labReports[0].id);
+                      setConfirmDeleteReport(null);
+                      setLabReports(loadDiscoveryReports());
+                      setNotice("Discovery Report deleted — gone from this device completely.");
+                    }}
+                    className="flex min-h-[44px] items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300 transition hover:bg-red-500/20"
+                  >
+                    {confirmDeleteReport === labReports[0].id ? "Tap again to delete" : "Delete report"}
+                  </button>
+                </div>
+              </div>
             )}
           </div>
         </section>

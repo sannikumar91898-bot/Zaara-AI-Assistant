@@ -54,6 +54,20 @@ import {
   whatsNewReply,
   type ResearchTopic,
 } from "@/lib/self-research";
+import {
+  addLabTopic,
+  addLabTopicReply,
+  detectScienceLabCommand,
+  discoveryReportReply,
+  dueLabTopics,
+  labQueueReply,
+  latestDiscoveryReport,
+  loadLabTopics,
+  pickLabTopic,
+  recentDiscoveryDigestLines,
+  recordLabRound,
+  type LabTopic,
+} from "@/lib/science-lab";
 import { deleteChatEverywhere } from "@/lib/deletion";
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
 import {
@@ -1133,6 +1147,100 @@ export default function ChatBox() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  /* ---- Autonomous Science Lab (Phase 3) ---- */
+
+  /**
+   * Run one lab round through the server worker (real APIs only,
+   * deduped), then record it on this device: topic stamps, dedupe
+   * memory, saved Discovery Report, research memory when genuinely
+   * new papers came. Kids mode never saves lab work — callers gate.
+   * Returns the report text, or null when the worker could not run.
+   */
+  const runLabRoundClient = useCallback(
+    async (topic: LabTopic): Promise<string | null> => {
+      try {
+        const res = await fetch("/api/workers", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "science-lab",
+            input: JSON.stringify({
+              id: topic.id,
+              name: topic.name,
+              query: topic.query,
+              domain: topic.domain,
+              seenPaperKeys: topic.seenPaperKeys.slice(-80),
+            }),
+            locale,
+          }),
+        });
+        if (!res.ok) return null;
+        const data = (await res.json()) as { job?: { id: string } };
+        const jobId = data.job?.id;
+        if (!jobId) return null;
+        let job: WorkerJob | null = null;
+        for (let i = 0; i < 30; i++) {
+          await new Promise((r) => setTimeout(r, 2000));
+          const poll = await fetch(`/api/workers?id=${encodeURIComponent(jobId)}`);
+          if (!poll.ok) break;
+          const pj = (await poll.json()) as { job?: WorkerJob };
+          if (!pj.job) break;
+          job = pj.job;
+          if (job.status === "done" || job.status === "failed" || job.status === "cancelled") break;
+        }
+        if (!job || job.status !== "done" || !job.labReport) return null;
+        saveStoredJobs([job]);
+        const round = job.labReport;
+        if (round.ok) {
+          recordLabRound(round);
+          if (round.newPapers.length > 0) {
+            saveResearchMemory({
+              question: `Science Lab: ${topic.name}`,
+              summary: round.report.slice(0, 600),
+              papers: round.newPapers,
+            });
+          }
+          logDecision({
+            action: "background-research",
+            what: `Science Lab round: ${topic.name} (${round.newPapers.length} new)`,
+            why: "Lab queue round with real citations; Discovery Report saved on this device. Golden Rule: doctor/scientist verifies first.",
+            outcome: "acted",
+          });
+        }
+        return round.report;
+      } catch {
+        return null;
+      }
+    },
+    [locale],
+  );
+
+  // Science Lab app-open due check — Tier 1: Autonomous mode ON runs
+  // ONE due lab topic when the app opens (quota-safe) and the
+  // morning Discovery Report arrives as her message. Honest limit:
+  // nothing runs while the app is closed (free plan). Kids: never.
+  const labCheckedRef = useRef(false);
+  useEffect(() => {
+    if (labCheckedRef.current) return;
+    labCheckedRef.current = true;
+    if (normalizeAudienceMode(loadProfile().audienceMode) === "kids") return;
+    const verdict = decide("background-research", loadAutonomousSetting());
+    if (!verdict.actNow) return;
+    const due = dueLabTopics().slice(0, 1);
+    if (due.length === 0) return;
+    void (async () => {
+      const report = await runLabRoundClient(due[0]);
+      if (report) {
+        const head =
+          locale === "hi"
+            ? "Subah ki salaam... Science Lab ka round ho gaya, Discovery Report taiyaar hai."
+            : "Good morning... the Science Lab round is done, your Discovery Report is ready.";
+        appendAssistantMessage(`${head}\n\n${report}`);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [session?.messages.length, thinking]);
@@ -1616,10 +1724,16 @@ export default function ChatBox() {
             // Morning Digest can show them (kids: never).
             ...(normalizeAudienceMode(profile?.audienceMode) !== "kids"
               ? (() => {
-                  const lines = recentResearchDigestLines(
-                    loadResearchTopics(),
-                    locale === "hi" ? "hi" : "en",
-                  );
+                  const lines = [
+                    ...recentResearchDigestLines(
+                      loadResearchTopics(),
+                      locale === "hi" ? "hi" : "en",
+                    ),
+                    ...recentDiscoveryDigestLines(
+                      latestDiscoveryReport(),
+                      locale === "hi" ? "hi" : "en",
+                    ),
+                  ];
                   return lines.length ? { researchUpdates: lines } : {};
                 })()
               : {}),
@@ -2076,7 +2190,10 @@ export default function ChatBox() {
           ),
           researchUpdates:
             normalizeAudienceMode(profile?.audienceMode) !== "kids"
-              ? recentResearchDigestLines(loadResearchTopics(), locale === "hi" ? "hi" : "en")
+              ? [
+                  ...recentResearchDigestLines(loadResearchTopics(), locale === "hi" ? "hi" : "en"),
+                  ...recentDiscoveryDigestLines(latestDiscoveryReport(), locale === "hi" ? "hi" : "en"),
+                ]
               : [],
           // fal.ai server guard — the photo travels ONLY when the last
           // user message asks to make an image/video from it.
@@ -2595,6 +2712,74 @@ export default function ChatBox() {
         }
       }
 
+      // Science Lab commands (Phase 3, 2026-12-13) — typed chat
+      // only: "science lab chalao" runs one due queue topic now;
+      // "discovery report dikhao" answers from the saved report;
+      // "science lab me X jodo" queues a topic. Queue/reports live
+      // on this device. Kids mode never saves lab work. Simple or
+      // emotional talk never matches the detector.
+      if (!callActiveRef.current) {
+        const labCmd = detectScienceLabCommand(text);
+        if (labCmd) {
+          const replyLocale = locale === "hi" ? "hi" : "en";
+          if (kidsTurn) {
+            const reply =
+              replyLocale === "hi"
+                ? "Wah, vigyan ki baat! Main bachchon ke liye lab report save nahi karti — bas saath me hairan hote hain. Batao, kya jaanna hai?"
+                : "Science talk, lovely! I do not save lab reports for children — we just wonder together. Tell me, what would you like to know?";
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            return;
+          }
+          if (labCmd.kind === "list-queue") {
+            const reply = labQueueReply(loadLabTopics(), replyLocale);
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            return;
+          }
+          if (labCmd.kind === "show-report") {
+            const reply = discoveryReportReply(latestDiscoveryReport(), replyLocale);
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            return;
+          }
+          if (labCmd.kind === "add-topic") {
+            const added = addLabTopic(labCmd.topic);
+            const reply = added
+              ? addLabTopicReply(added.topic, replyLocale, { existed: added.existed })
+              : replyLocale === "hi"
+                ? "Topic queue me nahi jud paya — lab queue bhari hui hai ya naam bahut chhota hai. Workers page par purana topic delete karke phir kaho."
+                : "That topic could not be queued — the lab queue is full or the name is too short. Delete an old topic on the Workers page and ask again.";
+            persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+            showSpeakingFor(reply);
+            return;
+          }
+          // run-lab — explicit ask is the consent (Tier 1 work,
+          // user-triggered), autonomous setting does not gate it.
+          const topic = pickLabTopic();
+          const reply = !topic
+            ? replyLocale === "hi"
+              ? "Science Lab queue khaali hai. Kaho \"science lab me antariksh jodo\" — main shuru kar dungi."
+              : "The Science Lab queue is empty. Say \"add space to the science lab\" — I will start right away."
+            : replyLocale === "hi"
+              ? `Theek hai, Science Lab chal raha hai — due topic "${topic.name}" ki jaanch asli sources se ho rahi hai. Discovery Report taiyaar karke dungi.`
+              : `Alright, the Science Lab is running — checking the due topic "${topic.name}" against real sources. I will bring the Discovery Report.`;
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          if (topic) {
+            void runLabRoundClient(topic).then((report) => {
+              appendAssistantMessage(
+                report ??
+                  (replyLocale === "hi"
+                    ? "Science Lab round abhi nahi ho paya — server se jawab nahi aaya. Main andaze se koi khoj nahi bata rahi; thodi der me phir kaho."
+                    : "The Science Lab round could not run right now — the server did not answer. I am not inventing any finding; ask again in a moment."),
+              );
+            });
+          }
+          return;
+        }
+      }
+
       // Self-Research commands (2026-12-12) — typed chat only:
       // "antariksh par research karo aur yaad rakho" saves a topic
       // and runs its first update; "meri research update karo"
@@ -2735,7 +2920,7 @@ export default function ChatBox() {
 
       await fetchReply(withUser.messages);
     },
-    [appendAssistantMessage, clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, profile?.audienceMode, runFalGeneration, runResearchTopicUpdate, session, showSpeakingFor, thinking],
+    [appendAssistantMessage, clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, profile?.audienceMode, runFalGeneration, runResearchTopicUpdate, runLabRoundClient, session, showSpeakingFor, thinking],
   );
 
   // The call loop calls send() from recognition callbacks, which must
