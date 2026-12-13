@@ -390,16 +390,34 @@ async function fetchCapped(
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
   try {
-    const res = await fetch(url, {
-      headers: {
-        Accept: accept,
-        // A plain browser UA: some sites refuse empty / bot UAs.
-        "User-Agent":
-          "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 Zaara/1.0",
-      },
-      signal: controller.signal,
-      redirect: "follow",
-    });
+    // Phase 14: follow redirects manually, re-checking every hop
+    // against the SSRF blocklist — a public URL must not bounce the
+    // server into a private/metadata address.
+    let current = url;
+    let res: Response | null = null;
+    for (let hop = 0; hop <= 5; hop++) {
+      const parsed = new URL(current);
+      if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || isBlockedHost(parsed.hostname)) {
+        return { ok: false, error: "this address is private and cannot be opened" };
+      }
+      res = await fetch(current, {
+        headers: {
+          Accept: accept,
+          "User-Agent":
+            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36 Zaara/1.0",
+        },
+        signal: controller.signal,
+        redirect: "manual",
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc) break;
+        current = new URL(loc, current).toString();
+        continue;
+      }
+      break;
+    }
+    if (!res) return { ok: false, error: "page could not be reached" };
     if (!res.ok) {
       return { ok: false, error: `page answered ${res.status}` };
     }
@@ -411,7 +429,7 @@ async function fetchCapped(
     }
     if (!res.body) {
       const text = await res.text();
-      return { ok: true, text: text.slice(0, MAX_BODY_BYTES), finalUrl: res.url || url, contentType, frameable };
+      return { ok: true, text: text.slice(0, MAX_BODY_BYTES), finalUrl: current, contentType, frameable };
     }
     // Stream with a hard cap — stop reading (and cancel) past ~500KB.
     const reader = res.body.getReader();
@@ -435,7 +453,7 @@ async function fetchCapped(
       buf.set(c, offset);
       offset += c.length;
     }
-    return { ok: true, text: new TextDecoder("utf-8").decode(buf), finalUrl: res.url || url, contentType, frameable };
+    return { ok: true, text: new TextDecoder("utf-8").decode(buf), finalUrl: current, contentType, frameable };
   } catch (err) {
     const name = (err as { name?: string } | null)?.name;
     if (name === "AbortError") return { ok: false, error: "page took too long to load (8s timeout)" };

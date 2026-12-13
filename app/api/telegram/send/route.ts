@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rateLimited } from "@/lib/rate-limit";
 import { telegramSend } from "@/lib/messaging-server";
 
 export const runtime = "nodejs";
@@ -11,6 +12,10 @@ export const dynamic = "force-dynamic";
  * No token is ever logged or returned.
  */
 export async function POST(req: NextRequest) {
+  // Phase 14: slow abuse of SANNI's own bot/number (per-IP, in-memory).
+  if (rateLimited(req, "telegram-send", 10)) {
+    return NextResponse.json({ error: "rate-limited", message: "Bahut zyada message ho gaye, ek minute ruko." }, { status: 429 });
+  }
   if (!process.env.TELEGRAM_BOT_TOKEN) {
     return NextResponse.json(
       { error: "telegram-not-configured", message: "Telegram bot token Vercel me nahi hai." },
@@ -24,7 +29,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad-request" }, { status: 400 });
   }
   const chatId = (body.chatId ?? "").trim();
-  const text = (body.text ?? "").trim();
+  const text = (body.text ?? "").trim().slice(0, 2000);
   if (!chatId || !text) {
     return NextResponse.json({ error: "bad-request" }, { status: 400 });
   }

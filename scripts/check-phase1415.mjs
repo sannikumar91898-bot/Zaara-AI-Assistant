@@ -1,0 +1,32 @@
+import { readFileSync, existsSync } from "node:fs";
+let pass = 0, fail = 0;
+const ok = (name, cond) => { cond ? pass++ : (fail++, console.log("FAIL", name)); };
+const read = (p) => (existsSync(p) ? readFileSync(p, "utf8") : "");
+const cfg = read("next.config.mjs");
+ok("nosniff header", cfg.includes("X-Content-Type-Options"));
+ok("frame deny", cfg.includes("X-Frame-Options") && cfg.includes("DENY"));
+ok("referrer policy", cfg.includes("Referrer-Policy"));
+ok("permissions policy camera self", cfg.includes("camera=(self)"));
+ok("csp frame-ancestors", cfg.includes("frame-ancestors 'none'"));
+const browse = read("lib/browse.ts");
+ok("browse manual redirect", browse.includes('redirect: "manual"'));
+ok("browse redirect recheck blocked", browse.includes("isBlockedHost(parsed.hostname)"));
+const wh = read("app/api/webhooks/test/route.ts");
+ok("webhook full ssrf list", wh.includes("isBlockedHost(u.hostname)"));
+ok("webhook manual redirect", wh.includes('redirect: "manual"'));
+ok("webhook rate limit", wh.includes("rateLimited"));
+for (const p of ["app/api/telegram/send/route.ts", "app/api/whatsapp/send/route.ts"]) {
+  const s = read(p);
+  ok(p + " rate limit", s.includes("rateLimited"));
+  ok(p + " text cap", s.includes("slice(0, 2000)"));
+}
+ok("rate-limit lib", read("lib/rate-limit.ts").includes("export function rateLimited"));
+const workers = read("app/workers/page.tsx");
+ok("try this skill button", workers.includes("Try this skill"));
+ok("try skill 44px", workers.includes("min-h-[44px] shrink-0 items-center rounded-full border border-white/15"));
+ok("workers run/delete 44px", (workers.match(/min-h-\[44px\]/g) ?? []).length >= 3);
+const chat = read("components/ChatBox.tsx");
+ok("thinking state exists", chat.includes("setThinking(true)"));
+ok("audit note", read("PHASE1415_AUDIT.md").includes("Phase 14"));
+console.log(`phase1415 checks: ${pass}/${pass + fail}`);
+if (fail) process.exit(1);

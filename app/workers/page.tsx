@@ -98,6 +98,7 @@ export default function WorkersPage() {
   const [sensorReadings, setSensorReadings] = useState<SensorReading[]>([]);
   const [confirmDeleteReading, setConfirmDeleteReading] = useState<string | null>(null);
   const [memoryCount, setMemoryCount] = useState(0);
+  const [copiedSkill, setCopiedSkill] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     const stored = loadStoredJobs();
@@ -473,7 +474,7 @@ export default function WorkersPage() {
                   <button
                     type="button"
                     onClick={() => void runNow(job)}
-                    className="mt-2 rounded-full border border-white/20 px-3 py-1 text-xs font-medium text-[#ececec] transition hover:bg-white/10"
+                    className="mt-2 flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-xs font-medium text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                   >
                     Run now
                   </button>
@@ -533,7 +534,7 @@ export default function WorkersPage() {
                     <button
                       type="button"
                       onClick={() => remove(s.id)}
-                      className="shrink-0 rounded-full border border-white/20 px-3 py-1 text-xs text-[#ececec] transition hover:bg-white/10"
+                      className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/20 px-4 text-xs text-[#ececec] transition hover:bg-white/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                     >
                       {t("common.delete")}
                     </button>
@@ -976,9 +977,24 @@ export default function WorkersPage() {
           <h2 className="px-2 text-sm text-[#9a9a9a]">{`Skills (small curated list — ${SKILLS.length})`}</h2>
           <div className="divide-y divide-white/10 rounded-3xl bg-[#262626]">
             {SKILLS.map((s) => (
-              <div key={s.id} className="px-4 py-3">
-                <p className="text-[15px] font-medium">{s.name}</p>
-                <p className="mt-0.5 text-sm text-[#9a9a9a]">{s.description}</p>
+              <div key={s.id} className="flex items-center gap-3 px-4 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[15px] font-medium">{s.name}</p>
+                  <p className="mt-0.5 text-sm text-[#9a9a9a]">{s.description}</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Try this skill: ${s.name}`}
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/15 bg-white/5 px-4 text-sm font-medium text-[#ececec] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
+                  onClick={async () => {
+                    const prompt = `Zaara, ${s.name} skill use karke meri madad karo`;
+                    try { await navigator.clipboard.writeText(prompt); } catch { /* clipboard may be blocked */ }
+                    setCopiedSkill(s.id);
+                    window.setTimeout(() => setCopiedSkill(null), 2000);
+                  }}
+                >
+                  {copiedSkill === s.id ? "Copied — paste in chat" : "Try this skill"}
+                </button>
               </div>
             ))}
           </div>

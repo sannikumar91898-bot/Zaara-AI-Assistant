@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isBlockedHost } from "@/lib/browse";
+import { rateLimited } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,15 +20,15 @@ function isPublicHttpUrl(raw: string): boolean {
     return false;
   }
   if (u.protocol !== "https:" && u.protocol !== "http:") return false;
-  const host = u.hostname.toLowerCase();
-  if (host === "localhost" || host === "127.0.0.1" || host === "::1") return false;
-  if (/^(10|192\.168)\./.test(host)) return false;
-  const m = /^172\.(1[6-9]|2\d|3[01])\./.exec(host);
-  if (m) return false;
-  return true;
+  // Phase 14: reuse the full browse SSRF blocklist (loopback, private,
+  // link-local, CGNAT, cloud metadata, metadata.google.internal).
+  return !isBlockedHost(u.hostname);
 }
 
 export async function POST(req: NextRequest) {
+  if (rateLimited(req, "webhook-test", 10)) {
+    return NextResponse.json({ error: "rate-limited", message: "Bahut zyada test ho gaye, ek minute ruko." }, { status: 429 });
+  }
   let body: { url?: string };
   try {
     body = (await req.json()) as { url?: string };
@@ -51,6 +53,7 @@ export async function POST(req: NextRequest) {
         at: new Date().toISOString(),
       }),
       signal: AbortSignal.timeout(8000),
+      redirect: "manual",
     });
   } catch {
     return NextResponse.json(

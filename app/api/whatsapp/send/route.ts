@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { rateLimited } from "@/lib/rate-limit";
 import { whatsappSend } from "@/lib/messaging-server";
 
 export const runtime = "nodejs";
@@ -12,6 +13,10 @@ export const dynamic = "force-dynamic";
  * No token is ever logged or returned.
  */
 export async function POST(req: NextRequest) {
+  // Phase 14: slow abuse of SANNI's own bot/number (per-IP, in-memory).
+  if (rateLimited(req, "whatsapp-send", 10)) {
+    return NextResponse.json({ error: "rate-limited", message: "Bahut zyada message ho gaye, ek minute ruko." }, { status: 429 });
+  }
   if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_PHONE_NUMBER_ID) {
     return NextResponse.json(
       { error: "whatsapp-not-configured", message: "WhatsApp Business token Vercel me nahi hai." },
@@ -25,7 +30,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "bad-request" }, { status: 400 });
   }
   const to = (body.to ?? "").trim().replace(/[^0-9]/g, "");
-  const text = (body.text ?? "").trim();
+  const text = (body.text ?? "").trim().slice(0, 2000);
   if (!to || !text) {
     return NextResponse.json({ error: "bad-request" }, { status: 400 });
   }
