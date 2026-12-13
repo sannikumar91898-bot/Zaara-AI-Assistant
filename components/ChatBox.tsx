@@ -82,6 +82,7 @@ import { codingReply, detectCodingCommand } from "@/lib/coding-sandbox";
 import { buildTravelPlan, cheapEngineReply, connectorStatusReply, detectFutureDoorCommand, emailLoginReply, extensionReply, playStoreReply, pushReadiness, pushReply, travelReply, videoUnderstandReply } from "@/lib/future-doors";
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
 import { detectStudioCommand, studioReply } from "@/lib/studio";
+import { detectStudio2Command, studio2Reply } from "@/lib/studio2";
 import {
   ancientLanguageReply,
   bioacousticsReply,
@@ -2789,6 +2790,19 @@ falTimeoutText(kind, hi),
         const studioCmd = detectStudioCommand(text);
         if (studioCmd) {
           const reply = studioReply(studioCmd, locale === "hi" ? "hi" : "en", { kids: kidsTurn });
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+      }
+
+      // Phases 51-100 studio-2 commands (2026-12-13) — math,
+      // learning/life/work/care/tools/research helpers. Typed
+      // chat only; kids get replies, nothing is saved.
+      if (!callActiveRef.current) {
+        const studio2Cmd = detectStudio2Command(text);
+        if (studio2Cmd) {
+          const reply = studio2Reply(studio2Cmd, locale === "hi" ? "hi" : "en", { kids: kidsTurn });
           persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
           showSpeakingFor(reply);
           return;
