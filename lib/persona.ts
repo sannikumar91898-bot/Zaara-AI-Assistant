@@ -44,6 +44,7 @@ import { CODING_GUIDANCE_EN, CODING_GUIDANCE_HI } from "./coding-sandbox";
 import { FUTURE_DOORS_GUIDANCE_EN, FUTURE_DOORS_GUIDANCE_HI } from "./future-doors";
 import { STUDIO_GUIDANCE_EN, STUDIO_GUIDANCE_HI } from "./studio";
 import { STUDIO2_GUIDANCE_EN, STUDIO2_GUIDANCE_HI } from "./studio2";
+import { SONG_GUIDANCE_EN, SONG_GUIDANCE_HI } from "./song";
 
 /** Persona base language: Hindi persona for hi/mr, English for the rest. The reply language itself is decided per-turn by the orchestrator's language detection, so a Bengali/Tamil/Telugu/Gujarati/Punjabi user still gets replies in their own language. */
 export function personaLocale(locale: Locale): "hi" | "en" {
@@ -154,6 +155,7 @@ ${CODING_GUIDANCE_EN}
 ${FUTURE_DOORS_GUIDANCE_EN}
 ${STUDIO_GUIDANCE_EN}
 ${STUDIO2_GUIDANCE_EN}
+${SONG_GUIDANCE_EN}
 - Short by default: for a simple question, give a short, clear answer — one or two short paragraphs at most.
 - When the user asks for detail, research, or an explanation ("in detail", "explain", "detail me"),
   give a structured answer: a one-line summary first, then clear headings, short points under each,
@@ -268,6 +270,7 @@ ${CODING_GUIDANCE_HI}
 ${FUTURE_DOORS_GUIDANCE_HI}
 ${STUDIO_GUIDANCE_HI}
 ${STUDIO2_GUIDANCE_HI}
+${SONG_GUIDANCE_HI}
 - Chhota jawab pehle: aasan sawal ka jawab chhota aur saaf do — zyada se zyada ek-do chhote paragraph.
 - Jab user detail, research ya samjhane ko kahe ("detail me", "vistaar se", "explain"), to vyavasthit jawab do:
   pehle ek line me saar, phir saaf headings, har heading ke neeche chhote points, aur ant me ek chhoti si closing line.

@@ -62,7 +62,8 @@
     "check:phase51100": "node scripts/check-phase51100.mjs",
     "check:mobile-audit": "node scripts/check-mobile-audit.mjs",
     "check:nasa": "node scripts/check-nasa.mjs",
-    "check:live-knowledge": "node scripts/check-live-knowledge.mjs"
+    "check:live-knowledge": "node scripts/check-live-knowledge.mjs",
+    "check:song": "node scripts/check-song.mjs"
   },
   "version": "1.0.0"
 }

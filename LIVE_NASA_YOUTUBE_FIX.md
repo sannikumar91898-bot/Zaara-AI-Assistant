@@ -113,3 +113,5 @@ New: `scripts/check-live-knowledge.mjs`, this note.
 4. Chat: paste the satellite explanation again → normal reply, no
    "Sorry, that couldn't be made".
 5. Chat: own photo + "video banao" → fal video as before.
+
+Pushed: commit 1be55db5 (parent 131e3c71), 2026-12-13. Stamp rides next push.
