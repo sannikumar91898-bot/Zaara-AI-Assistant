@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   AI_CONVERSATION_ENGINE_LABELS,
+  AI_CONVERSATION_MAX_BATCH_TURNS,
+  AI_CONVERSATION_RATE_LIMIT_TURNS,
+  AI_CONVERSATION_RATE_WINDOW_MS,
   AI_CONVERSATION_PARTNER_NAME,
   aiConversationEngineFallbacks,
   aiConversationScriptPure,
@@ -30,9 +33,13 @@ export const maxDuration = 30;
  * "same engine" honestly; the actual engine used is returned on
  * every turn. Key values never leave the server.
  *
- * POST generates exactly ONE turn per request (turn cap 2–12 in
- * lib/ai-conversation, history must match the turn index, rate
- * limited). Script purity: Hindi must be Devanagari only (an Urdu-
+ * POST generates exactly ONE turn per request. Turns run in
+ * batches of 2–12; Continue adds another batch and "keep going"
+ * runs batch after batch until the user presses Stop — there is
+ * no total-turn cap in the UI. Every turn spends free AI quota,
+ * so this route is rate limited per connection and says so
+ * honestly when the limit is hit. Only the recent context turns
+ * are accepted as history. Script purity: Hindi must be Devanagari only (an Urdu-
  * script leak was seen live), Chinese Han only, etc. An impure
  * reply is retried once with a correction, then foreign-script
  * characters are stripped; a reply still in the wrong script is an
@@ -51,7 +58,16 @@ function availableEngines() {
 export async function GET() {
   const available = availableEngines();
   const plan = planAiConversationEngines(available);
-  return NextResponse.json({ ok: true, available, engines: plan });
+  return NextResponse.json({
+    ok: true,
+    available,
+    engines: plan,
+    limits: {
+      maxBatchTurns: AI_CONVERSATION_MAX_BATCH_TURNS,
+      rateLimitTurns: AI_CONVERSATION_RATE_LIMIT_TURNS,
+      rateWindowMinutes: AI_CONVERSATION_RATE_WINDOW_MS / 60_000,
+    },
+  });
 }
 
 interface EngineResult {
@@ -150,9 +166,21 @@ function callEngine(
 }
 
 export async function POST(req: NextRequest) {
-  if (rateLimited(req, "ai-conversation", 24, 10 * 60_000)) {
+  if (
+    rateLimited(
+      req,
+      "ai-conversation",
+      AI_CONVERSATION_RATE_LIMIT_TURNS,
+      AI_CONVERSATION_RATE_WINDOW_MS,
+    )
+  ) {
     return NextResponse.json(
-      { ok: false, error: "Too many conversation turns — please wait a little." },
+      {
+        ok: false,
+        error:
+          "Rate limit reached — the free AI quota needs a pause. Wait a little, then press Continue.",
+        rateLimited: true,
+      },
       { status: 429 },
     );
   }
@@ -230,7 +258,10 @@ export async function POST(req: NextRequest) {
     },
     engines: plan,
     turnIndex: request.turnIndex,
+    totalTurns: request.turnIndex + 1,
+    batchTurns: request.batchTurns,
     maxTurns: request.maxTurns,
-    done: request.turnIndex === request.maxTurns - 1,
+    batchDone: (request.turnIndex + 1) % request.batchTurns === 0,
+    done: false,
   });
 }

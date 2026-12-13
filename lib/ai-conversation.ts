@@ -6,11 +6,17 @@
  * Chinese and her partner in Hindi. The partner is Zaara's own
  * character "Noor" (never another company's product name).
  *
- * Cost / loop guards are structural, not promises:
- * - A conversation is a fixed number of turns (2–12, default 6).
- *   There is no "continue forever" path anywhere.
- * - The server generates exactly ONE turn per request and refuses a
- *   turn index at or beyond the agreed maximum.
+ * Continue batches (SANNI: "Unlimited karo jab tak chup na karway"):
+ * - One batch is 2–12 turns (default 6). When a batch ends the user
+ *   can press Continue for another batch, or "Keep going until Stop"
+ *   to run batch after batch until they press Stop. There is no
+ *   total-turn cap in the UI; the transcript simply keeps growing.
+ * - Quota honesty: every turn spends free AI quota. The server is
+ *   rate limited per connection, so a long run can pause with an
+ *   honest rate-limit message — Continue works again after a wait.
+ * - The server generates exactly ONE turn per request. Only the
+ *   last AI_CONVERSATION_CONTEXT_TURNS turns are sent as context, so
+ *   a very long conversation does not grow the request or its cost.
  * - The client loop checks a stop flag before every request and
  *   before speaking; Stop also cancels speech immediately.
  * - Each turn is short (prompt asks 1–3 sentences, reply is capped).
@@ -24,7 +30,16 @@
 
 export const AI_CONVERSATION_PARTNER_NAME = "Noor";
 export const AI_CONVERSATION_MIN_TURNS = 2;
+/** Maximum turns in ONE batch; Continue adds another batch. */
 export const AI_CONVERSATION_MAX_TURNS = 12;
+export const AI_CONVERSATION_MAX_BATCH_TURNS = AI_CONVERSATION_MAX_TURNS;
+/** Only this many recent turns are sent to the model as context. */
+export const AI_CONVERSATION_CONTEXT_TURNS = 12;
+/** Server sanity bound on the global turn index (rate limit is the real guard). */
+export const AI_CONVERSATION_MAX_TOTAL_TURNS = 10000;
+/** Per-connection rate limit: turns allowed per window. */
+export const AI_CONVERSATION_RATE_LIMIT_TURNS = 60;
+export const AI_CONVERSATION_RATE_WINDOW_MS = 10 * 60_000;
 export const AI_CONVERSATION_DEFAULT_TURNS = 6;
 export const AI_CONVERSATION_MAX_TOPIC_CHARS = 160;
 export const AI_CONVERSATION_MAX_TURN_CHARS = 600;
@@ -225,6 +240,19 @@ export function clampAiConversationTurns(value: unknown): number {
   );
 }
 
+/** 1-based batch number for a transcript of `turnCount` turns. */
+export function aiConversationBatchNumber(turnCount: number, batchTurns: number): number {
+  const batch = clampAiConversationTurns(batchTurns);
+  return Math.max(1, Math.ceil(Math.max(0, turnCount) / batch));
+}
+
+/** Recent turns sent as model context — bounded however long the run. */
+export function aiConversationContextHistory(
+  turns: AiConversationTurn[],
+): AiConversationTurn[] {
+  return turns.slice(-AI_CONVERSATION_CONTEXT_TURNS);
+}
+
 const KIDS_UNSAFE_TOPIC =
   /\b(sex|adult|porn|dating|romance|romantic|girlfriend|boyfriend|alcohol|beer|wine|whisky|vodka|gambling|casino|betting|cigarette|smoking|drugs?|murder|kill|horror|ghost|bhoot|sharab|jua|satta)\b/i;
 
@@ -246,8 +274,14 @@ export interface AiConversationRequest {
   topic: string;
   zaaraLanguageId: string;
   partnerLanguageId: string;
+  /** Global turn index across all batches (0-based, keeps growing). */
   turnIndex: number;
+  /** Turns in one batch (2–12). Continue starts another batch. */
+  batchTurns: number;
+  /** Back-compat alias of batchTurns. */
   maxTurns: number;
+  /** True only when the caller knows this is the very last turn. */
+  finalTurn: boolean;
   kids: boolean;
   history: AiConversationTurn[];
 }
@@ -261,18 +295,22 @@ export function normalizeAiConversationRequest(
   const topic = typeof body.topic === "string" ? body.topic.trim() : "";
   const kids = body.kids === true;
   if (aiConversationTopicProblem(topic, kids)) return null;
-  const maxTurns = clampAiConversationTurns(body.maxTurns);
+  const batchTurns = clampAiConversationTurns(body.batchTurns ?? body.maxTurns);
   const turnIndex =
     typeof body.turnIndex === "number" ? Math.floor(body.turnIndex) : -1;
-  // Hard loop guard: never generate at or beyond the agreed maximum.
-  if (turnIndex < 0 || turnIndex >= maxTurns) return null;
+  // Continue batches: the global index may pass one batch size, but
+  // stays a sane bounded integer; the rate limit is the quota guard.
+  if (turnIndex < 0 || turnIndex >= AI_CONVERSATION_MAX_TOTAL_TURNS) return null;
   const rawHistory = Array.isArray(body.history) ? body.history : [];
-  if (rawHistory.length !== turnIndex) return null;
+  // History is the bounded recent context, exactly as long as the
+  // turns already spoken (capped), with alternating speakers.
+  const expectedHistory = Math.min(turnIndex, AI_CONVERSATION_CONTEXT_TURNS);
+  if (rawHistory.length !== expectedHistory) return null;
   const history: AiConversationTurn[] = [];
   for (let i = 0; i < rawHistory.length; i++) {
     const item = rawHistory[i] as Record<string, unknown> | null;
     if (!item || typeof item !== "object") return null;
-    const speaker = speakerForTurn(i);
+    const speaker = speakerForTurn(turnIndex - rawHistory.length + i);
     if (item.speaker !== speaker) return null;
     const text = typeof item.text === "string" ? item.text.trim() : "";
     if (!text) return null;
@@ -289,7 +327,9 @@ export function normalizeAiConversationRequest(
     zaaraLanguageId: aiConversationLanguage(body.zaaraLanguageId).id,
     partnerLanguageId: aiConversationLanguage(body.partnerLanguageId).id,
     turnIndex,
-    maxTurns,
+    batchTurns,
+    maxTurns: batchTurns,
+    finalTurn: body.finalTurn === true,
     kids,
     history,
   };
@@ -312,7 +352,11 @@ export function buildAiConversationPrompt(req: AiConversationRequest): {
   const otherName =
     speaker === "zaara" ? AI_CONVERSATION_PARTNER_NAME : "Zaara";
   const last = req.history[req.history.length - 1];
-  const isLastTurn = req.turnIndex === req.maxTurns - 1;
+  // A batch ending is NOT the end: the user may press Continue, so
+  // no goodbye/closing unless the caller marks this the final turn.
+  const isLastTurn = req.finalTurn;
+  const startsNewBatch =
+    req.turnIndex > 0 && req.turnIndex % req.batchTurns === 0;
   const debate = req.mode === "debate";
   const side = aiConversationDebateSide(speaker);
   const system = [
@@ -326,6 +370,11 @@ export function buildAiConversationPrompt(req: AiConversationRequest): {
       : "Say 1 to 3 short, natural sentences — like a real conversation, not an essay. No lists, no headings, no stage directions, no name prefix.",
     debate
       ? "Respectful behas always: attack the idea, never the person. No abuse, no mocking, no hate, no personal remarks. Acknowledge a good point honestly before answering it. The user is the judge and will vote at the end — win with logic and kindness, never by shouting or repeating."
+      : "",
+    startsNewBatch
+      ? debate
+        ? "A new debate round is continuing after a pause. Do not restart, greet again or repeat your opening — answer the last point and bring a fresh argument for your side."
+        : "The conversation is continuing after a pause. Do not restart or greet again — pick up naturally from the last line with a fresh thought."
       : "",
     req.turnIndex === 0
       ? debate
@@ -349,9 +398,12 @@ export function buildAiConversationPrompt(req: AiConversationRequest): {
   const transcript = req.history
     .map((t) => `${t.name}: ${t.text}`)
     .join("\n");
+  const earlierOmitted = req.turnIndex > req.history.length;
   const user = [
     `Topic: ${req.topic}`,
-    transcript ? `Conversation so far:\n${transcript}` : "Conversation so far: (you speak first)",
+    transcript
+      ? `Conversation so far${earlierOmitted ? " (recent turns; earlier turns happened before these)" : ""}:\n${transcript}`
+      : "Conversation so far: (you speak first)",
     last
       ? `${otherName} just said the last line. Now reply as ${name} in ${language.promptName}.`
       : debate

@@ -7,7 +7,10 @@ import {
   AI_CONVERSATION_LANGUAGES,
   AI_CONVERSATION_MAX_TURNS,
   AI_CONVERSATION_PARTNER_NAME,
+  AI_CONVERSATION_RATE_LIMIT_TURNS,
   AI_CONVERSATION_STORAGE_KEY,
+  aiConversationBatchNumber,
+  aiConversationContextHistory,
   aiConversationLanguage,
   aiConversationTopicProblem,
   formatAiConversationTranscript,
@@ -25,14 +28,32 @@ import { loadProfile } from "@/lib/memory";
  * phone (SANNI's idea: Zaara in Chinese, partner in Hindi, without
  * the user speaking every line). Noor is Zaara's own character.
  *
- * Guards: fixed turn count (max 12), Stop ends fetching + speech at
- * once, one server request per turn, short replies. Voices are the
+ * Continue batches (SANNI: unlimited until he silences it): one
+ * batch is up to 12 turns, then Continue adds another batch or
+ * "Keep going until Stop" runs batch after batch until Stop.
+ * Quota honesty: every turn spends free AI quota and the server
+ * rate-limits per connection, so a long run can pause honestly.
+ * Stop ends fetching + speech at once; the judge vote appears
+ * after Stop or Finish. Voices are the
  * free browser voices with different pitch per character; if the
  * device has no voice for a language, text still flows.
  * Transcript saving is optional and device-local; delete removes it.
  */
 
 const TURN_CHOICES = [4, 6, 8, 12];
+
+type Phase = "idle" | "running" | "paused" | "finished";
+
+interface Session {
+  mode: AiConversationMode;
+  topic: string;
+  zaaraLanguageId: string;
+  partnerLanguageId: string;
+  batchTurns: number;
+  kids: boolean;
+  voiceOn: boolean;
+  saveOn: boolean;
+}
 
 function speakTurn(turn: AiConversationTurn, stopped: () => boolean): Promise<void> {
   return new Promise((resolve) => {
@@ -74,7 +95,9 @@ export default function AiConversationPage() {
   const [saveOn, setSaveOn] = useState(false);
   const [kids, setKids] = useState(false);
   const [turns, setTurns] = useState<AiConversationTurn[]>([]);
-  const [running, setRunning] = useState(false);
+  const [phase, setPhase] = useState<Phase>("idle");
+  const [session, setSession] = useState<Session | null>(null);
+  const running = phase === "running";
   const [speakingSpeaker, setSpeakingSpeaker] = useState<AiConversationSpeaker | "">("");
   const [thinkingSpeaker, setThinkingSpeaker] = useState<AiConversationSpeaker | "">("");
   const [error, setError] = useState("");
@@ -84,6 +107,8 @@ export default function AiConversationPage() {
   const [mode, setMode] = useState<AiConversationMode>("conversation");
   const [judgeVote, setJudgeVote] = useState<AiConversationJudgeVote | "">("");
   const stopRef = useRef(false);
+  const turnsRef = useRef<AiConversationTurn[]>([]);
+  const sessionRef = useRef<Session | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const latestTurnRef = useRef<HTMLElement | null>(null);
 
@@ -109,98 +134,202 @@ export default function AiConversationPage() {
     latestTurnRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }, [turns.length]);
 
+  const saveTranscript = useCallback(
+    (sess: Session, history: AiConversationTurn[], vote: AiConversationJudgeVote | "") => {
+      if (!sess.saveOn || history.length === 0) return;
+      try {
+        localStorage.setItem(
+          AI_CONVERSATION_STORAGE_KEY,
+          formatAiConversationTranscript(sess.topic, history, { mode: sess.mode, judgeVote: vote }),
+        );
+        setHasSaved(true);
+      } catch {
+        /* storage blocked — transcript stays on screen */
+      }
+    },
+    [],
+  );
+
+  /**
+   * Run one batch, or batch after batch when autoContinue is on —
+   * until Stop, an honest quota/rate-limit pause, or an error.
+   * The transcript in turnsRef simply keeps growing across batches.
+   */
+  const runBatches = useCallback(
+    async (sess: Session, autoContinue: boolean) => {
+      setError("");
+      setNotice("");
+      setPhase("running");
+      stopRef.current = false;
+      const history = [...turnsRef.current];
+      try {
+        for (;;) {
+          for (let inBatch = 0; inBatch < sess.batchTurns; inBatch++) {
+            if (stopRef.current) break;
+            const turnIndex = history.length;
+            setThinkingSpeaker(turnIndex % 2 === 0 ? "zaara" : "noor");
+            const controller = new AbortController();
+            abortRef.current = controller;
+            const res = await fetch("/api/ai-conversation", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: controller.signal,
+              body: JSON.stringify({
+                mode: sess.mode,
+                topic: sess.topic,
+                zaaraLanguageId: sess.zaaraLanguageId,
+                partnerLanguageId: sess.partnerLanguageId,
+                turnIndex,
+                batchTurns: sess.batchTurns,
+                finalTurn: false,
+                kids: sess.kids,
+                history: aiConversationContextHistory(history),
+              }),
+            });
+            const data = (await res.json().catch(() => null)) as {
+              ok: boolean;
+              turn?: AiConversationTurn;
+              engines?: AiConversationEnginePlan;
+              error?: string;
+              rateLimited?: boolean;
+            } | null;
+            if (data?.engines) setEngines(data.engines);
+            setThinkingSpeaker("");
+            if (stopRef.current) break;
+            if (!res.ok || !data?.ok || !data.turn) {
+              setError(
+                data?.error ??
+                  "The conversation could not continue just now. Press Continue to try again.",
+              );
+              saveTranscript(sess, history, "");
+              setPhase(history.length > 0 ? "paused" : "idle");
+              return;
+            }
+            history.push(data.turn);
+            turnsRef.current = [...history];
+            setTurns([...history]);
+            if (sess.voiceOn) {
+              setSpeakingSpeaker(data.turn.speaker);
+              await speakTurn(data.turn, () => stopRef.current);
+              setSpeakingSpeaker("");
+            } else {
+              await new Promise((r) => setTimeout(r, 700));
+            }
+          }
+          if (stopRef.current) break;
+          saveTranscript(sess, history, "");
+          if (!autoContinue) {
+            setPhase("paused");
+            setNotice(
+              sess.mode === "debate"
+                ? `Batch complete — ${history.length} turns so far. Continue the behas, keep going until Stop, or Finish and vote as judge.`
+                : `Batch complete — ${history.length} turns so far. Continue for another batch, keep going until Stop, or Finish.`,
+            );
+            return;
+          }
+          setNotice(
+            `Batch ${aiConversationBatchNumber(history.length, sess.batchTurns)} complete — ${history.length} turns. Continuing until you press Stop…`,
+          );
+        }
+        // Stopped by the user: transcript stays, judge vote opens.
+        saveTranscript(sess, history, "");
+        setPhase("finished");
+        setNotice(
+          sess.mode === "debate" && history.length >= 2
+            ? "Stopped. You are the judge — vote below."
+            : "Stopped. You can start a new conversation any time.",
+        );
+      } catch {
+        if (stopRef.current) {
+          // Stop aborted the fetch — land in finished, judge vote opens.
+          saveTranscript(sess, history, "");
+          setPhase("finished");
+          setNotice(
+            sess.mode === "debate" && history.length >= 2
+              ? "Stopped. You are the judge — vote below."
+              : "Stopped. You can start a new conversation any time.",
+          );
+        } else {
+          setError("Could not reach the server. Press Continue to try again.");
+          setPhase(history.length > 0 ? "paused" : "idle");
+        }
+      } finally {
+        setSpeakingSpeaker("");
+        setThinkingSpeaker("");
+      }
+    },
+    [saveTranscript],
+  );
+
   const stop = useCallback(() => {
     stopRef.current = true;
     abortRef.current?.abort();
     if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-    setRunning(false);
     setSpeakingSpeaker("");
     setThinkingSpeaker("");
-    setNotice("Stopped. You can start a new conversation any time.");
-  }, []);
+    // runBatches sees the stop flag and lands in "finished" (judge
+    // vote opens for debate). If speech was the only thing running,
+    // its promise resolves on cancel; the safety cap covers the rest.
+    if (phase !== "running") {
+      setPhase(turnsRef.current.length > 0 ? "finished" : "idle");
+      setNotice("Stopped. You can start a new conversation any time.");
+    }
+  }, [phase]);
 
-  const start = useCallback(async () => {
+  const finish = useCallback(() => {
+    const sess = sessionRef.current;
+    if (sess) saveTranscript(sess, turnsRef.current, judgeVote);
+    setPhase("finished");
+    setNotice(
+      sess?.mode === "debate" && turnsRef.current.length >= 2
+        ? "Finished. You are the judge — vote below."
+        : "Finished. You can start a new conversation any time.",
+    );
+  }, [judgeVote, saveTranscript]);
+
+  const start = useCallback(() => {
     const problem = aiConversationTopicProblem(topic, kids);
     if (problem) {
       setError(problem);
       return;
     }
-    setError("");
-    setNotice("");
+    const sess: Session = {
+      mode,
+      topic: topic.trim(),
+      zaaraLanguageId,
+      partnerLanguageId,
+      batchTurns: maxTurns,
+      kids,
+      voiceOn,
+      saveOn,
+    };
+    sessionRef.current = sess;
+    setSession(sess);
     setJudgeVote("");
+    turnsRef.current = [];
     setTurns([]);
-    setRunning(true);
-    stopRef.current = false;
-    const history: AiConversationTurn[] = [];
-    try {
-      for (let turnIndex = 0; turnIndex < maxTurns; turnIndex++) {
-        if (stopRef.current) break;
-        setThinkingSpeaker(turnIndex % 2 === 0 ? "zaara" : "noor");
-        const controller = new AbortController();
-        abortRef.current = controller;
-        const res = await fetch("/api/ai-conversation", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          signal: controller.signal,
-          body: JSON.stringify({
-            mode,
-            topic: topic.trim(),
-            zaaraLanguageId,
-            partnerLanguageId,
-            turnIndex,
-            maxTurns,
-            kids,
-            history,
-          }),
-        });
-        const data = (await res.json().catch(() => null)) as {
-          ok: boolean;
-          turn?: AiConversationTurn;
-          engines?: AiConversationEnginePlan;
-          error?: string;
-        } | null;
-        if (data?.engines) setEngines(data.engines);
-        setThinkingSpeaker("");
-        if (stopRef.current) break;
-        if (!res.ok || !data?.ok || !data.turn) {
-          setError(data?.error ?? "The conversation could not continue just now.");
-          break;
-        }
-        history.push(data.turn);
-        setTurns([...history]);
-        if (voiceOn) {
-          setSpeakingSpeaker(data.turn.speaker);
-          await speakTurn(data.turn, () => stopRef.current);
-          setSpeakingSpeaker("");
-        } else {
-          await new Promise((r) => setTimeout(r, 700));
-        }
-      }
-      if (!stopRef.current && history.length === maxTurns) {
-        setNotice(mode === "debate" ? "Debate finished — you are the judge. Vote below." : "Conversation finished.");
-      }
-      if (saveOn && history.length > 0) {
-        try {
-          localStorage.setItem(
-            AI_CONVERSATION_STORAGE_KEY,
-            formatAiConversationTranscript(topic.trim(), history, { mode }),
-          );
-          setHasSaved(true);
-        } catch {
-          /* storage blocked — transcript stays on screen */
-        }
-      }
-    } catch {
-      if (!stopRef.current) setError("Could not reach the server.");
-    } finally {
-      setRunning(false);
-      setSpeakingSpeaker("");
-      setThinkingSpeaker("");
-    }
-  }, [mode, topic, kids, maxTurns, zaaraLanguageId, partnerLanguageId, voiceOn, saveOn]);
+    void runBatches(sess, false);
+  }, [mode, topic, kids, maxTurns, zaaraLanguageId, partnerLanguageId, voiceOn, saveOn, runBatches]);
 
-  const transcript = formatAiConversationTranscript(topic.trim() || "—", turns, { mode, judgeVote });
-  const debateFinished = mode === "debate" && !running && turns.length === maxTurns && turns.length > 0;
+  const continueBatches = useCallback(
+    (autoContinue: boolean) => {
+      const sess = sessionRef.current;
+      if (!sess || turnsRef.current.length === 0) return;
+      setJudgeVote("");
+      void runBatches(sess, autoContinue);
+    },
+    [runBatches],
+  );
+
+  const activeMode = session?.mode ?? mode;
+  const transcript = formatAiConversationTranscript(session?.topic ?? (topic.trim() || "—"), turns, {
+    mode: activeMode,
+    judgeVote,
+  });
+  // Judge vote opens after Stop or Finish — however many batches ran.
+  const debateFinished = activeMode === "debate" && phase === "finished" && turns.length >= 2;
+  const batchTurns = session?.batchTurns ?? maxTurns;
+  const inputsLocked = running || phase === "paused";
 
   const copyTranscript = async () => {
     try {
@@ -255,7 +384,7 @@ export default function AiConversationPage() {
           <button
             key={m.id}
             type="button"
-            disabled={running}
+            disabled={inputsLocked}
             aria-pressed={mode === m.id}
             onClick={() => { setMode(m.id); setJudgeVote(""); }}
             className={`min-h-[44px] flex-1 rounded-xl border px-3 text-sm font-medium ${
@@ -293,7 +422,7 @@ export default function AiConversationPage() {
         id="ai-topic"
         value={topic}
         onChange={(e) => setTopic(e.target.value)}
-        disabled={running}
+        disabled={inputsLocked}
         maxLength={160}
         placeholder={mode === "debate" ? "Debate topic: mobile phones in school, village vs city…" : kids ? "Animals, space, rain, school…" : "Monsoon, friendship, space, village life…"}
         className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#2f2f2f] px-3 text-[16px] text-[#ececec] placeholder:text-[#8a8a8a] focus:outline-none focus:ring-2 focus:ring-pink-400/70 disabled:opacity-50"
@@ -308,7 +437,7 @@ export default function AiConversationPage() {
             id="zaara-lang"
             value={zaaraLanguageId}
             onChange={(e) => setZaaraLanguageId(e.target.value)}
-            disabled={running}
+            disabled={inputsLocked}
             className={`mt-1 ${selectClass}`}
           >
             {AI_CONVERSATION_LANGUAGES.map((l) => (
@@ -326,7 +455,7 @@ export default function AiConversationPage() {
             id="noor-lang"
             value={partnerLanguageId}
             onChange={(e) => setPartnerLanguageId(e.target.value)}
-            disabled={running}
+            disabled={inputsLocked}
             className={`mt-1 ${selectClass}`}
           >
             {AI_CONVERSATION_LANGUAGES.map((l) => (
@@ -339,13 +468,15 @@ export default function AiConversationPage() {
       </div>
 
       <div className="mt-4">
-        <span className="text-sm font-medium">Turns (maximum {AI_CONVERSATION_MAX_TURNS})</span>
+        <span className="text-sm font-medium">
+          Turns per batch (maximum {AI_CONVERSATION_MAX_TURNS}) — Continue adds another batch
+        </span>
         <div className="mt-1 flex flex-wrap gap-2">
           {TURN_CHOICES.map((n) => (
             <button
               key={n}
               type="button"
-              disabled={running}
+              disabled={inputsLocked}
               aria-pressed={maxTurns === n}
               onClick={() => setMaxTurns(n)}
               className={`min-h-[44px] min-w-[52px] rounded-xl border px-3 text-sm ${
@@ -360,13 +491,19 @@ export default function AiConversationPage() {
         </div>
       </div>
 
+      <p className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm leading-6 text-amber-100">
+        Quota, honestly: every turn uses free AI quota. You can Continue batch
+        after batch, or keep going until you press Stop — but the server allows{" "}
+        {AI_CONVERSATION_RATE_LIMIT_TURNS} turns per 10 minutes on one connection,
+        so a very long run may pause and ask you to wait a little.
+      </p>
       <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2">
         <label className="flex min-h-[44px] items-center gap-2 text-sm">
           <input
             type="checkbox"
             checked={voiceOn}
             onChange={(e) => setVoiceOn(e.target.checked)}
-            disabled={running}
+            disabled={inputsLocked}
             className="h-5 w-5 accent-pink-500"
           />
           Voices on
@@ -376,7 +513,7 @@ export default function AiConversationPage() {
             type="checkbox"
             checked={saveOn}
             onChange={(e) => setSaveOn(e.target.checked)}
-            disabled={running}
+            disabled={inputsLocked}
             className="h-5 w-5 accent-pink-500"
           />
           Save transcript on this device
@@ -384,15 +521,7 @@ export default function AiConversationPage() {
       </div>
 
       <div className="mt-3 flex gap-3">
-        {!running ? (
-          <button
-            type="button"
-            onClick={() => void start()}
-            className="min-h-[48px] flex-1 rounded-2xl bg-pink-600 px-4 font-medium text-white transition hover:bg-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-300"
-          >
-            {mode === "debate" ? "Start debate" : "Start conversation"}
-          </button>
-        ) : (
+        {running ? (
           <button
             type="button"
             onClick={stop}
@@ -400,8 +529,48 @@ export default function AiConversationPage() {
           >
             Stop
           </button>
+        ) : phase === "paused" ? (
+          <>
+            <button
+              type="button"
+              onClick={() => continueBatches(false)}
+              className="min-h-[48px] flex-1 rounded-2xl bg-pink-600 px-4 font-medium text-white transition hover:bg-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-300"
+            >
+              Continue +{batchTurns} turns
+            </button>
+            <button
+              type="button"
+              onClick={finish}
+              className="min-h-[48px] rounded-2xl border border-white/20 bg-[#2f2f2f] px-4 font-medium text-white focus:outline-none focus:ring-2 focus:ring-pink-300"
+            >
+              Finish
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={start}
+            className="min-h-[48px] flex-1 rounded-2xl bg-pink-600 px-4 font-medium text-white transition hover:bg-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-300"
+          >
+            {phase === "finished"
+              ? mode === "debate"
+                ? "Start new debate"
+                : "Start new conversation"
+              : mode === "debate"
+                ? "Start debate"
+                : "Start conversation"}
+          </button>
         )}
       </div>
+      {phase === "paused" && (
+        <button
+          type="button"
+          onClick={() => continueBatches(true)}
+          className="mt-3 min-h-[48px] w-full rounded-2xl border border-pink-400/50 bg-pink-500/15 px-4 font-medium text-white transition hover:bg-pink-500/25 focus:outline-none focus:ring-2 focus:ring-pink-300"
+        >
+          Keep going until I press Stop
+        </button>
+      )}
 
       <section
         aria-label="Live speakers"
@@ -409,8 +578,8 @@ export default function AiConversationPage() {
       >
         {(
           [
-            { id: "zaara" as const, name: "Zaara", languageId: zaaraLanguageId, initial: "Z" },
-            { id: "noor" as const, name: AI_CONVERSATION_PARTNER_NAME, languageId: partnerLanguageId, initial: "N" },
+            { id: "zaara" as const, name: "Zaara", languageId: session?.zaaraLanguageId ?? zaaraLanguageId, initial: "Z" },
+            { id: "noor" as const, name: AI_CONVERSATION_PARTNER_NAME, languageId: session?.partnerLanguageId ?? partnerLanguageId, initial: "N" },
           ]
         ).map((person) => {
           const speaking = speakingSpeaker === person.id;
@@ -437,7 +606,7 @@ export default function AiConversationPage() {
                 {person.initial}
               </div>
               <p className="mt-2 font-semibold">{person.name}</p>
-              {mode === "debate" && (
+              {activeMode === "debate" && (
                 <p className="text-xs font-semibold uppercase tracking-wide text-amber-200">
                   {person.id === "zaara" ? "For" : "Against"}
                 </p>
@@ -457,7 +626,8 @@ export default function AiConversationPage() {
       </section>
       {running && (
         <p className="mt-3 text-center text-sm text-[#bdbdbd]" aria-live="polite">
-          Live · Turn {Math.min(turns.length + (thinkingSpeaker ? 1 : 0), maxTurns)} of {maxTurns} · Watch and listen
+          Live · Turn {turns.length + (thinkingSpeaker ? 1 : 0)} total · Batch{" "}
+          {aiConversationBatchNumber(turns.length + 1, batchTurns)} · Watch and listen
         </p>
       )}
       {error && (
@@ -510,7 +680,7 @@ export default function AiConversationPage() {
         {turns.length === 0 && !running && (
           <p className="rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-[#a8a8a8]">
             Example: topic “baarish”, Zaara in Chinese, {AI_CONVERSATION_PARTNER_NAME} in
-            Hindi — they will talk turn by turn and stop on their own.
+            Hindi — they will talk turn by turn, batch after batch if you press Continue.
           </p>
         )}
       </section>
@@ -530,7 +700,10 @@ export default function AiConversationPage() {
                 key={v.id}
                 type="button"
                 aria-pressed={judgeVote === v.id}
-                onClick={() => setJudgeVote(v.id)}
+                onClick={() => {
+                  setJudgeVote(v.id);
+                  if (sessionRef.current) saveTranscript(sessionRef.current, turnsRef.current, v.id);
+                }}
                 className={`min-h-[44px] rounded-xl border px-4 text-sm font-medium ${
                   judgeVote === v.id
                     ? "border-amber-300 bg-amber-400/25 text-white"
@@ -578,8 +751,8 @@ export default function AiConversationPage() {
         </button>
       )}
       <p className="mt-6 text-xs leading-5 text-[#8a8a8a]">
-        The conversation always stops after the turns you chose. Nothing is saved
-        unless you turn saving on.
+        One batch stops after the turns you chose; Continue starts another
+        batch and Stop ends it any time. Nothing is saved unless you turn saving on.
       </p>
     </main>
   );

@@ -70,3 +70,5 @@ never branded or claimed as another company's AI.
 - User is the judge: after the last turn, vote Zaara wins / Noor
   wins / Draw; the decision shows on screen and in the transcript.
 - Same engine labels, script purity, turn cap and Stop guards.
+
+Pushed: commit d1addef3 (parent f3918e75 AI-to-AI conversation), 2026-12-14. Stamp rides next push.
