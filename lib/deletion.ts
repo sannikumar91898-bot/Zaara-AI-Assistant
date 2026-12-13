@@ -51,6 +51,8 @@ import { STORAGE_KEYS } from "./config";
 import { clearHealthRecords, clearTriageState, HEALTH_RECORDS_KEY, scrubHealthRecords, scrubTriageStates, TRIAGE_STATE_KEY } from "./medical";
 import { clearPracticeRecords, scrubPracticeRecords, VIRTUAL_PRACTICE_KEY } from "./virtual-practice";
 import { clearConlang, scrubConlangWords, CONLANG_DICT_KEY, CONLANG_MODE_KEY } from "./conlang";
+import { clearSensorReadings, scrubSensorReadings, SENSOR_READINGS_KEY } from "./sensors";
+import { clearAccount, scrubAccount, ACCOUNT_KEY } from "./account-transfer";
 
 /** Storage keys that can hold user content (never tokens/settings). */
 const CONTENT_KEYS = [
@@ -71,6 +73,8 @@ const CONTENT_KEYS = [
   VIRTUAL_PRACTICE_KEY,
   CONLANG_DICT_KEY,
   CONLANG_MODE_KEY,
+  SENSOR_READINGS_KEY,
+  ACCOUNT_KEY,
 ];
 
 /**
@@ -157,6 +161,8 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubTriageStates(needle);
     scrubPracticeRecords(needle);
     scrubConlangWords(needle);
+    scrubSensorReadings(needle);
+    scrubAccount(needle);
     scrubAutonomousLog(needle);
   }
   return {
@@ -227,6 +233,8 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearTriageState();
   clearPracticeRecords();
   clearConlang();
+  clearSensorReadings();
+  clearAccount();
   saveSchedules([]);
   try {
     if (typeof window !== "undefined") {

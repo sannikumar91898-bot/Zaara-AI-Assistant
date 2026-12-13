@@ -267,7 +267,7 @@ export interface WorkerContext {
 }
 
 /* ------------------------------------------------------------------ */
-/* Model call for research workers — Groq first, OpenRouter next       */
+/* Model call — Gemini main, Groq Free backup, OpenRouter free next  */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -371,6 +371,13 @@ export function buildResearchCallModel(temperature = 0.3): ((messages: ModelMess
     }
   };
   return async (messages, tools) => {
+    // Phase 6 engine order: Gemini main -> Groq Free -> OpenRouter free.
+    // Gemini has no tool shape here, so tool rounds start at Groq;
+    // plain rounds try Gemini first and fall through on quota/failure.
+    if (geminiKey && tools.length === 0) {
+      const r = await callGemini(messages);
+      if (r.ok) return r;
+    }
     if (groqKey) {
       const r = await callOnce(CHAT_CONFIG.apiUrl, groqKey, CHAT_CONFIG.model, {}, messages, tools);
       if (r.ok) return r;

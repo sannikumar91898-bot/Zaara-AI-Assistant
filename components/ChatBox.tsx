@@ -69,6 +69,10 @@ import {
   type LabTopic,
 } from "@/lib/science-lab";
 import { deleteChatEverywhere } from "@/lib/deletion";
+import { addManualReading, addedReadingReply, detectSensorCommand, readingsSummaryReply, sensorStatusReply } from "@/lib/sensors";
+import { accountReply, detectAccountCommand } from "@/lib/account-transfer";
+import { memoryHealthReply } from "@/lib/memory-strength";
+import { loadMemoryEntries } from "@/lib/memory";
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
 import {
   ancientLanguageReply,
@@ -2706,6 +2710,30 @@ export default function ChatBox() {
         if (isAncientLanguageQuestion(text)) {
           const replyLocale = locale === "hi" ? "hi" : "en";
           const reply = ancientLanguageReply(replyLocale);
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+      }
+
+      // Phase 4/5 commands (2026-12-13) — sensors manual readings,
+      // account/transfer honesty, memory health. Kids never save.
+      if (!callActiveRef.current) {
+        const replyLocale = locale === "hi" ? "hi" : "en";
+        const sensorCmd = detectSensorCommand(text);
+        const accountCmd = !sensorCmd ? detectAccountCommand(text) : null;
+        const memoryAsk = !sensorCmd && !accountCmd && /(yaad ki haalat|memory health|kitna yaad hai|meri yaad)/i.test(text);
+        if (sensorCmd || accountCmd || memoryAsk) {
+          let reply: string;
+          if (kidsTurn && sensorCmd?.kind === "add") {
+            reply = replyLocale === "hi" ? "Sehat ki reading main bachchon ke liye save nahi karti — kisi bade ko batao, woh doctor se poochhenge." : "I do not save health readings for children — tell a grown-up, they will ask a doctor.";
+          } else if (sensorCmd?.kind === "add") {
+            const rec = addManualReading(sensorCmd.metric, sensorCmd.value, sensorCmd.value2);
+            reply = rec ? addedReadingReply(rec, replyLocale) : replyLocale === "hi" ? "Ye value sahi nahi lag rahi — dobara check karke batao, main galat reading save nahi karungi." : "That value does not look right — check and tell me again; I will not save a wrong reading.";
+          } else if (sensorCmd?.kind === "summary") reply = readingsSummaryReply(replyLocale);
+          else if (sensorCmd?.kind === "status") reply = sensorStatusReply(replyLocale);
+          else if (accountCmd) reply = accountReply(accountCmd, replyLocale);
+          else reply = memoryHealthReply(loadMemoryEntries(), replyLocale);
           persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
           showSpeakingFor(reply);
           return;

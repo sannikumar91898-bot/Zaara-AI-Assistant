@@ -744,7 +744,7 @@ function wrapProviderStream(
 }
 
 /**
- * Stream the simple 1-turn reply: Groq → OpenRouter → Gemini, first
+ * Stream the simple 1-turn reply: Gemini main → Groq Free → OpenRouter free (raced), first
  * provider that starts streaming wins. Returns null when no provider
  * could start — the caller falls through to the JSON waterfall, which
  * answers with the honest busy/offline reply.
@@ -976,9 +976,9 @@ async function finishLongReply(
 
 /**
  * POST /api/chat — Zaara's brain.
- * Provider order: Groq first (if GROQ_API_KEY is set), then OpenRouter
- * (if OPENROUTER_API_KEY is set), then Gemini backup (if GEMINI_API_KEY
- * is set), then an honest offline reply.
+ * Provider order (Phase 6): Gemini main, Groq Free first backup,
+ * OpenRouter free second backup, then an honest offline reply.
+ * A provider without its env key is simply not connected.
  * Without any key, or when all stay down: an honest offline/busy
  * reply (never a fake AI answer, never a claim of being live).
  */

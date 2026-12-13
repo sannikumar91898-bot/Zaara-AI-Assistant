@@ -40,7 +40,9 @@ import {
   type DiscoveryReport,
   type LabTopic,
 } from "@/lib/science-lab";
-import { loadProfile } from "@/lib/memory";
+import { loadMemoryEntries, loadProfile } from "@/lib/memory";
+import { deleteSensorReading, formatReading, loadSensorReadings, SENSOR_DOORS, SENSORS_NOTE, type SensorReading } from "@/lib/sensors";
+import { dedupeEntries, isStale } from "@/lib/memory-strength";
 import {
   deletePracticeRecord,
   loadPracticeRecords,
@@ -93,6 +95,9 @@ export default function WorkersPage() {
   const [confirmDeleteReport, setConfirmDeleteReport] = useState<string | null>(null);
   const [runningLab, setRunningLab] = useState(false);
   const [confirmDeletePractice, setConfirmDeletePractice] = useState<string | null>(null);
+  const [sensorReadings, setSensorReadings] = useState<SensorReading[]>([]);
+  const [confirmDeleteReading, setConfirmDeleteReading] = useState<string | null>(null);
+  const [memoryCount, setMemoryCount] = useState(0);
 
   const refresh = useCallback(async () => {
     const stored = loadStoredJobs();
@@ -105,6 +110,8 @@ export default function WorkersPage() {
     setPracticeRecords(loadPracticeRecords());
     setLabTopics(loadLabTopics());
     setLabReports(loadDiscoveryReports());
+    setSensorReadings(loadSensorReadings());
+    setMemoryCount(loadMemoryEntries().length);
     try {
       const res = await fetch("/api/workers");
       if (!res.ok) return;
@@ -732,6 +739,30 @@ export default function WorkersPage() {
                 </div>
               </div>
             )}
+          </div>
+        </section>
+
+        {/* Sensors & memory strength — honest doors, manual readings */}
+        <section className="flex flex-col gap-2">
+          <h2 className="px-2 text-sm text-[#9a9a9a]">{`Sensors & memory — ${sensorReadings.length} readings · ${memoryCount} facts remembered`}</h2>
+          <div className="rounded-3xl bg-[#262626] px-4 py-3">
+            <p className="text-sm leading-relaxed text-[#b4b4b4]">{SENSORS_NOTE}</p>
+            <ul className="mt-2 divide-y divide-white/10">
+              {SENSOR_DOORS.map((d) => (
+                <li key={d.id} className="flex min-h-[44px] items-center justify-between gap-2 py-2">
+                  <span className="text-[15px]">{d.label}</span>
+                  <span className="rounded-full border border-white/15 px-2 py-0.5 text-xs text-[#9a9a9a]">{d.state === "future" ? "Future connect" : "Manual entry"}</span>
+                </li>
+              ))}
+            </ul>
+            {sensorReadings.length === 0 && <p className="mt-2 text-sm text-[#9a9a9a]">{"No readings yet. Say in chat: 'mera BP 120/80 note karo'."}</p>}
+            {sensorReadings.slice(-8).reverse().map((r) => (
+              <div key={r.id} className="mt-2 flex items-center justify-between gap-2">
+                <p className="text-sm text-[#ececec]">{formatReading(r)} <span className="text-xs text-[#9a9a9a]">{new Date(r.measuredAt).toLocaleDateString("en-IN")} · typed by you</span></p>
+                <button type="button" onClick={() => { if (confirmDeleteReading !== r.id) { setConfirmDeleteReading(r.id); return; } deleteSensorReading(r.id); setConfirmDeleteReading(null); setSensorReadings(loadSensorReadings()); setNotice("Reading deleted — gone from this device completely."); }} className="flex min-h-[44px] items-center rounded-2xl border border-red-500/40 bg-red-500/10 px-3 text-sm font-semibold text-red-300">{confirmDeleteReading === r.id ? "Tap again" : "Delete"}</button>
+              </div>
+            ))}
+            <p className="mt-3 text-xs leading-relaxed text-[#8a8a8a]">{`Memory: duplicates merge (${dedupeEntries(loadMemoryEntries()).merged} found), stale facts (${loadMemoryEntries().filter((e) => isStale(e)).length}) are flagged for re-confirmation, never auto-deleted.`}</p>
           </div>
         </section>
 

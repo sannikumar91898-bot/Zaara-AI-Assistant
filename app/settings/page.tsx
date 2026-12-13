@@ -20,6 +20,8 @@ import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
+import { ACCOUNT_NOTE, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
+import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE } from "@/lib/avatar-clips";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
 function Switch({
@@ -188,6 +190,10 @@ export default function SettingsPage() {
   // behind Zaara; she chooses, the user presses nothing): ON by
   // default; OFF restores the previous abstract mood scenes.
   const [worldScenes, setWorldScenes] = useState(true);
+  const [account, setAccount] = useState<LocalAccount | null>(null);
+  const [accountName, setAccountName] = useState("");
+  const [transferCode, setTransferCode] = useState("");
+  const [engines, setEngines] = useState<{ label: string; role: string; connected: boolean }[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [noResults, setNoResults] = useState(false);
@@ -200,6 +206,8 @@ export default function SettingsPage() {
     setMoodGlow(moodGlowEnabled());
     setWorldScenes(worldScenesEnabled());
     setProfile(loadProfile());
+    setAccount(loadAccount());
+    void fetch("/api/health").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.engines) setEngines(d.engines); }).catch(() => undefined);
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
     setWebhookCount(loadWebhooks().length);
@@ -811,6 +819,40 @@ export default function SettingsPage() {
             <div data-search="about zaara">
               <Row icon="ℹ️" title={st("nav.about")} href="/about" />
             </div>
+          </div>
+        </div>
+
+        {/* Account, engines, avatar clips — Phases 5/6, honest states. */}
+        <div data-search-group className="flex flex-col gap-2.5">
+          <SectionLabel>Account & engines</SectionLabel>
+          <div data-search="account profile guest transfer phone login engines gemini groq openrouter avatar clips" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <p className="text-[15px] font-medium">{account ? (account.guest ? "Guest profile (this device)" : `${account.name} (this device)`) : "Guest profile (this device)"}</p>
+            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{ACCOUNT_NOTE}</p>
+            <p className="mt-2 inline-block rounded-full border border-white/15 px-2 py-0.5 text-xs text-[#9a9a9a]">Email login — Coming Soon</p>
+            <div className="mt-3 flex gap-2">
+              <input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Your name for this profile" aria-label="Profile name" className="min-h-[44px] flex-1 rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none placeholder:text-[#9a9a9a]" />
+              <button type="button" onClick={() => { const a = setNamedProfile(accountName); if (a) { setAccount(a); setNotice("Named profile saved on this device."); } }} className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 text-sm font-medium text-white">Save name</button>
+              <button type="button" onClick={() => { setAccount(setGuestProfile()); setNotice("Guest profile on this device."); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/20 px-4 text-sm">Guest</button>
+            </div>
+            <p className="mt-4 text-sm font-medium">Transfer to another phone</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">Make a transfer code here, paste it on the new phone. Never share it with strangers — it holds your memories.</p>
+            <div className="mt-2 flex gap-2">
+              <button type="button" onClick={() => setTransferCode(exportTransferBundle())} className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm">Make transfer code</button>
+              <button type="button" onClick={() => { const r = importTransferBundle(transferCode); setAccount(loadAccount()); setNotice(r.ok ? `Transfer imported — ${r.imported} parts restored on this device.` : "That transfer code did not work — check and paste again."); }} className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm">Import code</button>
+            </div>
+            <textarea value={transferCode} onChange={(e) => setTransferCode(e.target.value)} placeholder="Transfer code appears here / paste code from old phone" aria-label="Transfer code" rows={3} className="mt-2 w-full rounded-2xl border border-white/15 bg-[#171717] px-4 py-3 text-xs outline-none placeholder:text-[#9a9a9a]" />
+            <p className="mt-4 text-sm font-medium">Engines — Gemini main, Groq Free backup, OpenRouter free backup</p>
+            <ul className="mt-1 divide-y divide-white/10">
+              {(engines.length ? engines : [{ label: "Gemini", role: "Main engine", connected: false }, { label: "Groq Free", role: "First backup", connected: false }, { label: "OpenRouter free", role: "Second backup", connected: false }]).map((e) => (
+                <li key={e.label} className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>{e.label} <span className="text-[#9a9a9a]">· {e.role}</span></span><span className={e.connected ? "text-green-400" : "text-[#9a9a9a]"}>{e.connected ? "Connected" : "Not connected"}</span></li>
+              ))}
+            </ul>
+            <p className="text-xs leading-relaxed text-[#8a8a8a]">Free keys are added by the owner in Vercel settings — never in chat. If one engine hits quota, Zaara moves to the next herself.</p>
+            <p className="mt-4 text-sm font-medium">Avatar video clips</p>
+            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIPS_NOTE}</p>
+            <ul className="mt-1 divide-y divide-white/10">
+              {AVATAR_CLIP_SLOTS.map((c) => (<li key={c.id} className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>{c.label}</span><span className="text-[#9a9a9a]">{c.file}</span></li>))}
+            </ul>
           </div>
         </div>
 

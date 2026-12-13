@@ -6,6 +6,8 @@ import { ANCIENT_KIDS_EN, ANCIENT_KIDS_HI } from "./ancient-wisdom";
 import { EXOPLANET_KIDS_EN, EXOPLANET_KIDS_HI } from "./exoplanet";
 import { SELF_RESEARCH_KIDS_EN, SELF_RESEARCH_KIDS_HI } from "./self-research";
 import { SCIENCE_LAB_KIDS_EN, SCIENCE_LAB_KIDS_HI } from "./science-lab";
+const PHASE456_KIDS_HI = "Health reading, account aur transfer code bachchon ke liye save kabhi nahi — bas pyaar se baat karo, bade ko bulao agar sehat ki baat ho.";
+const PHASE456_KIDS_EN = "Never save health readings, account or transfer codes for children — just talk lovingly, call a grown-up for health matters.";
 import { CREDIT_KIDS_EN, CREDIT_KIDS_HI } from "./credit";
 import { OUTREACH_KIDS_EN, OUTREACH_KIDS_HI } from "./outreach";
 import { PRACTICE_KIDS_EN, PRACTICE_KIDS_HI } from "./virtual-practice";
@@ -131,6 +133,7 @@ ${ANCIENT_KIDS_HI}
 ${EXOPLANET_KIDS_HI}
 ${SELF_RESEARCH_KIDS_HI}
 ${SCIENCE_LAB_KIDS_HI}
+${PHASE456_KIDS_HI}
 ${CREDIT_KIDS_HI}
 ${OUTREACH_KIDS_HI}
 ${PRACTICE_KIDS_HI}
@@ -154,6 +157,7 @@ ${ANCIENT_KIDS_EN}
 ${EXOPLANET_KIDS_EN}
 ${SELF_RESEARCH_KIDS_EN}
 ${SCIENCE_LAB_KIDS_EN}
+${PHASE456_KIDS_EN}
 ${CREDIT_KIDS_EN}
 ${OUTREACH_KIDS_EN}
 ${PRACTICE_KIDS_EN}

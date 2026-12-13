@@ -78,3 +78,6 @@ verified by a real doctor/scientist before it goes to the world.
 - SANNI phone test pending after push: hard-refresh, chat
   "science lab chalao", then "discovery report dikhao", Workers
   Science Lab section + Run lab round.
+
+## Pushed
+- Commit `5cd092d8dba15f3b6bf81f8913a1fbbd7de81a0f` (parent `ad114a46`), SANNI approved "Haan, science lab push karo", approval card approved. 13 files (incl. DECISION_FORMAT_BUILD.md stamp). Remote blob SHA 3/3 match. Vercel ~2 min + hard-refresh. Phone test pending.

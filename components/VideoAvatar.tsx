@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import AvatarBox from "@/components/AvatarBox";
 import type { AvatarState } from "@/lib/types";
+import { clipLegacySrc, clipSrc } from "@/lib/avatar-clips";
 
 /**
  * Video avatar — Zaara as a real moving video instead of a still photo.
@@ -36,20 +37,20 @@ import type { AvatarState } from "@/lib/types";
  * nothing until the clips land.
  */
 const VIDEO_SRC = {
-  idle: "/avatar/videos/idle.mp4",
-  hair: "/avatar/videos/hair.mp4",
-  listening: "/avatar/videos/listening.mp4",
-  thinking: "/avatar/videos/thinking.mp4",
-  talking: "/avatar/videos/talking.mp4",
+  idle: clipSrc("idle"),
+  hair: clipSrc("hair"),
+  listening: clipSrc("listening"),
+  thinking: clipSrc("thinking"),
+  talking: clipSrc("talking"),
 } as const;
 
 /** Old spaced names, tried once per clip if the clean name 404s. */
 const LEGACY_SRC = {
-  idle: "/avatar/videos/idle%20.mp4",
-  hair: "/avatar/videos/hair%20.mp4",
-  listening: "/avatar/videos/listening%20.mp4",
-  thinking: "/avatar/videos/thinking%20.mp4",
-  talking: "/avatar/videos/talking%20.mp4",
+  idle: clipLegacySrc("idle"),
+  hair: clipLegacySrc("hair"),
+  listening: clipLegacySrc("listening"),
+  thinking: clipLegacySrc("thinking"),
+  talking: clipLegacySrc("talking"),
 } as const;
 
 type VideoKey = keyof typeof VIDEO_SRC;
