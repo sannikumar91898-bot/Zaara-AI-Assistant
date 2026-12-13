@@ -84,7 +84,7 @@ export default function VoiceButton({ text, locale, dark, iconOnly }: VoiceButto
       aria-label={speaking ? t("chat.speaking") : t("chat.speakReply")}
       aria-pressed={speaking}
       title={speaking ? t("chat.speaking") : t("chat.speakReply")}
-      className={`rounded-full px-2 py-0.5 text-xs font-medium transition ${
+      className={`flex min-h-[44px] items-center rounded-full px-3 py-2 text-xs font-medium transition ${
         speaking
           ? dark
             ? "bg-blush-500/20 text-blush-400"

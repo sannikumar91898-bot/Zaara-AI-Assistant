@@ -22,6 +22,7 @@ import {
   parseLightCurve,
   simulateLightCurve,
 } from "@/lib/exoplanet-live";
+import { detectNasaCommand, fetchNasa, formatNasaReply } from "@/lib/nasa";
 import type { CodeIntent } from "@/lib/code";
 import { detectPublishIntent, instagramStatus, youtubeStatus } from "@/lib/publish";
 import { detectConnectGuideIntent, formatConnectGuide } from "@/lib/connect-guides";
@@ -1690,6 +1691,27 @@ export async function POST(req: NextRequest) {
         offline: false,
         model: "transit-sandbox",
         mode: "exoplanet",
+      });
+    }
+  }
+
+  // NASA live data (2026-12-13, SANNI's own NASA key): APOD photo,
+  // NeoWs asteroids, DONKI space weather, EONET earth events — fetched
+  // server-side with NASA_API_KEY from Vercel env; the key never
+  // reaches the browser or a reply. Missing key / failed fetch is
+  // honest, never invented data. Kids get the same facts, calm frame.
+  if (lastUser) {
+    const nasaCmd = detectNasaCommand(lastUser.content);
+    if (nasaCmd) {
+      const result = await fetchNasa(nasaCmd.kind);
+      return NextResponse.json({
+        reply: formatNasaReply(result, locale, {
+          kids: normalizeAudienceMode(body.audienceMode) === "kids",
+        }),
+        offline: !result.ok,
+        model: `nasa-${nasaCmd.kind}`,
+        mode: "nasa",
+        toolsUsed: [`nasa_${nasaCmd.kind}`],
       });
     }
   }

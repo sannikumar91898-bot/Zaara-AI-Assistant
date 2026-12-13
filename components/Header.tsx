@@ -33,7 +33,7 @@ export default function Header() {
   return (
     <header className="sticky top-0 z-40 border-b border-zaara-200 bg-cream/90 backdrop-blur">
       <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3">
-        <Link href="/" aria-label={t("nav.home")} className="flex items-center gap-2.5">
+        <Link href="/" aria-label={t("nav.home")} className="flex min-h-[44px] items-center gap-2.5">
           <Image
             src="/avatar/zaara-face.webp"
             alt={t("avatar.alt")}

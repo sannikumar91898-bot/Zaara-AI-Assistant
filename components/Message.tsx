@@ -264,7 +264,7 @@ function Message({ message, isLast = false, onRegenerate, onContinue, streaming 
         )}
         {message.text && (
           <div className="max-w-[85%] rounded-3xl rounded-br-lg bg-[#4a2b3d] px-4 py-3 text-white ring-1 ring-pink-300/20 sm:max-w-[75%]">
-            <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{message.text}</p>
+            <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed">{message.text}</p>
           </div>
         )}
       </div>
@@ -306,7 +306,7 @@ function Message({ message, isLast = false, onRegenerate, onContinue, streaming 
             <a
               href={message.image}
               download="zaara-image.png"
-              className="mt-1 inline-block text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
+              className="mt-1 inline-flex min-h-[44px] items-center px-2 text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
             >
               Download
             </a>
@@ -324,7 +324,7 @@ function Message({ message, isLast = false, onRegenerate, onContinue, streaming 
             <a
               href={message.video}
               download="zaara-video.mp4"
-              className="mt-1 inline-block text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
+              className="mt-1 inline-flex min-h-[44px] items-center px-2 text-xs text-[#9a9a9a] underline hover:text-[#ececec]"
             >
               Download
             </a>

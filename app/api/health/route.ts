@@ -24,6 +24,8 @@ export async function GET() {
       emailLoginBackendConfigured: Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_ANON_KEY),
       deepseekConfigured: Boolean(process.env.DEEPSEEK_API_KEY),
       qwenConfigured: Boolean(process.env.QWEN_API_KEY),
+      // NASA live data door — boolean only, key never leaves server.
+      nasaConfigured: Boolean(process.env.NASA_API_KEY),
     },
     time: new Date().toISOString(),
   });

@@ -45,7 +45,7 @@ ok("help back 44", read("app/help/page.tsx").includes("min-h-[44px] min-w-[44px]
 ok("header 44", (read("components/Header.tsx").match(/min-h-\[44px\]/g) ?? []).length >= 3);
 ok("menu 44", (read("components/Menu.tsx").match(/min-h-\[44px\]/g) ?? []).length >= 2);
 ok("browser 44+lazy", read("app/browser/page.tsx").includes('loading="lazy"'));
-ok("chat composer 44", read("components/ChatBox.tsx").includes("min-h-[44px] flex-1 resize-none"));
+ok("chat composer 44", read("components/ChatBox.tsx").includes("min-h-[44px] min-w-0 flex-1 resize-none"));
 ok("chat thumb lazy", read("components/ChatBox.tsx").includes('loading="lazy"'));
 ok("sidebar search 44", read("components/ChatSidebar.tsx").includes("min-h-[44px] w-full rounded-full"));
 ok("next compress", read("next.config.mjs").includes("compress: true") && read("next.config.mjs").includes("poweredByHeader: false"));

@@ -2,12 +2,17 @@
    Honest scope: app pages + static assets cached for offline opening;
    /api/* is NEVER cached (replies, voice and connectors are live only).
    No push handler claims server push — that is not set up yet. */
-const CACHE = "zaara-shell-v1";
+const CACHE = "zaara-shell-v2";
 const SHELL = ["/chat", "/settings", "/connectors", "/workers", "/browser", "/offline", "/manifest.webmanifest", "/icons/192", "/icons/512", "/avatar/zaara-face.webp"];
 
 self.addEventListener("install", (event) => {
+  // Each shell file is cached on its own: one missing file must not
+  // sink the whole offline shell (addAll is all-or-nothing).
   event.waitUntil(
-    caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()).catch(() => self.skipWaiting())
+    caches.open(CACHE)
+      .then((c) => Promise.allSettled(SHELL.map((u) => c.add(u))))
+      .then(() => self.skipWaiting())
+      .catch(() => self.skipWaiting())
   );
 });
 

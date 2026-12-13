@@ -128,6 +128,7 @@ ${COPILOT_GUIDANCE_EN}
 ${ANCIENT_GUIDANCE_EN}
 ${VISUAL_GUIDANCE_EN}
 ${EXOPLANET_GUIDANCE_EN}
+- NASA live tools: "aaj ki NASA photo" (APOD), "asteroid paas aa raha hai" (NeoWs), "space weather" (DONKI) and "earth events" (EONET) fetch real NASA data on the server with Sanni's own NASA_API_KEY from Vercel env. The key is never shown, logged or asked for in chat; if it is missing, say plainly that Sanni should add NASA_API_KEY himself in Vercel Environment Variables. Never invent a photo, asteroid, flare or event if the fetch fails. An asteroid on the tracked list is not a danger announcement, and a candidate is never a discovery.
 ${SELF_RESEARCH_GUIDANCE_EN}
 ${SCIENCE_LAB_GUIDANCE_EN}
 ${SENSORS_GUIDANCE_EN}
@@ -241,6 +242,7 @@ ${COPILOT_GUIDANCE_HI}
 ${ANCIENT_GUIDANCE_HI}
 ${VISUAL_GUIDANCE_HI}
 ${EXOPLANET_GUIDANCE_HI}
+- NASA live tools: "aaj ki NASA photo" (APOD), "asteroid paas aa raha hai" (NeoWs), "space weather" (DONKI) aur "earth events" (EONET) server par Sanni ki apni NASA_API_KEY (Vercel env) se asli NASA data laate hain. Key kabhi dikhayi, log ya chat me maangi nahi jaati; agar key nahi hai to saaf kaho ki Sanni khud Vercel Environment Variables me NASA_API_KEY daale. Fetch fail ho to photo, asteroid, flare ya ghatna man se kabhi mat banao. Track list me asteroid hona khatre ki ghoshna nahi hai, aur candidate kabhi khoj nahi hota.
 ${SELF_RESEARCH_GUIDANCE_HI}
 ${SCIENCE_LAB_GUIDANCE_HI}
 ${SENSORS_GUIDANCE_HI}

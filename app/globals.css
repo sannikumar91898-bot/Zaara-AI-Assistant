@@ -76,7 +76,45 @@ html[data-mood-bg="on"] body {
    `sticky top-0`). max() keeps the normal 1rem on devices with no
    safe area. */
 .sticky.bottom-0 {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+  /* --zaara-kb is set from visualViewport (lib/mobile.ts): on iOS the
+     keyboard overlays the page, so the composer lifts by exactly the
+     covered height; where the layout already resized it stays 0. */
+  padding-bottom: max(1rem, env(safe-area-inset-bottom), var(--zaara-kb, 0px));
+}
+
+/* ---- Mobile audit (2026-12-13) ---------------------------------------
+   360px phones: no sideways scroll from long words, code or cards.
+   overflow-x: clip (not hidden) keeps position: sticky working. */
+@supports (overflow-x: clip) {
+  html,
+  body {
+    overflow-x: clip;
+  }
+}
+main p,
+main li,
+main span {
+  overflow-wrap: anywhere;
+}
+main pre,
+main table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+main img,
+main video {
+  max-width: 100%;
+  height: auto;
+}
+/* iOS Safari zooms the page when a focused field is under 16px —
+   that zoom is what shoved the composer behind the keyboard.
+   Touch devices get 16px fields; desktop design is untouched. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
 }
 
 /* ---- Loading-screen logo glow (app/chat/loading.tsx) ------------------ */

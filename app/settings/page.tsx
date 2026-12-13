@@ -302,6 +302,9 @@ export default function SettingsPage() {
   const clearChats = () => {
     if (!confirmClearAll) {
       setConfirmClearAll(true);
+      // The armed confirmation expires: a stray second tap minutes
+      // later must never wipe memory by accident.
+      window.setTimeout(() => setConfirmClearAll(false), 6000);
       return;
     }
     // True deletion everywhere: chats, facts, worker copies,

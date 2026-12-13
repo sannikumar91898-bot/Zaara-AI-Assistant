@@ -83,6 +83,7 @@ import { buildTravelPlan, cheapEngineReply, connectorStatusReply, detectFutureDo
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
 import { detectStudioCommand, studioReply } from "@/lib/studio";
 import { detectStudio2Command, studio2Reply } from "@/lib/studio2";
+import { keyboardInsetPx, permissionHelp, requestScreenWakeLock, WAKE_LOCK_UNSUPPORTED_NOTE, type WakeLockHandle } from "@/lib/mobile";
 import {
   ancientLanguageReply,
   bioacousticsReply,
@@ -716,6 +717,9 @@ export default function ChatBox() {
   const [cameraOn, setCameraOn] = useState(false);
   const [cameraStream, setCameraStream] = useState<MediaStream | null>(null);
   const [cameraDenied, setCameraDenied] = useState(false);
+  const [cameraDeniedHelp, setCameraDeniedHelp] = useState<string | null>(null);
+  const [wakeLockNote, setWakeLockNote] = useState<string | null>(null);
+  const [isOffline, setIsOffline] = useState(false);
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const cameraStreamRef = useRef<MediaStream | null>(null);
   // Live subtitle in a call: the text of what Zaara just said, like the
@@ -991,6 +995,73 @@ export default function ChatBox() {
       cameraStreamRef.current = null;
     };
   }, []);
+
+  // Mobile audit: lift the composer above the iOS keyboard.
+  // visualViewport shrinks when the keyboard overlays the page;
+  // --zaara-kb feeds the sticky bar's padding (globals.css). Where
+  // the layout already resized (Chrome Android) the inset is 0.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const update = () => {
+      const px = keyboardInsetPx(window.innerHeight, vv.height, vv.offsetTop);
+      document.documentElement.style.setProperty("--zaara-kb", `${px}px`);
+    };
+    update();
+    vv.addEventListener("resize", update);
+    vv.addEventListener("scroll", update);
+    return () => {
+      vv.removeEventListener("resize", update);
+      vv.removeEventListener("scroll", update);
+      document.documentElement.style.removeProperty("--zaara-kb");
+    };
+  }, []);
+
+  // Mobile audit: honest offline banner. Old chats, notes and
+  // trackers live on this device and keep working offline; only
+  // new replies need the internet — say exactly that.
+  useEffect(() => {
+    const sync = () => setIsOffline(!navigator.onLine);
+    sync();
+    window.addEventListener("online", sync);
+    window.addEventListener("offline", sync);
+    return () => {
+      window.removeEventListener("online", sync);
+      window.removeEventListener("offline", sync);
+    };
+  }, []);
+
+  // Mobile audit: keep the screen awake during a call where the
+  // browser supports Wake Lock; re-ask when the tab returns to the
+  // front (the browser drops the lock when hidden). Unsupported or
+  // denied shows an honest note — never a fake promise.
+  useEffect(() => {
+    if (!inCall) {
+      setWakeLockNote(null);
+      return;
+    }
+    let handle: WakeLockHandle | null = null;
+    let cancelled = false;
+    const ask = async () => {
+      handle = await requestScreenWakeLock();
+      if (cancelled) {
+        void handle?.release().catch(() => {});
+        return;
+      }
+      setWakeLockNote(handle ? null : WAKE_LOCK_UNSUPPORTED_NOTE);
+    };
+    void ask();
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && !handle) void ask();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
+      void handle?.release().catch(() => {});
+      handle = null;
+    };
+  }, [inCall]);
 
   // Due schedules — "roz subah 8 baje mujhe X ki khabar do". Runs when
   // the app opens after the scheduled time (no server cron in V1, so
@@ -3631,6 +3702,7 @@ falTimeoutText(kind, hi),
     if (cameraStreamRef.current) return;
     if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia) {
       setCameraDenied(true);
+      setCameraDeniedHelp(permissionHelp("camera", "NotFoundError"));
       return;
     }
     try {
@@ -3647,8 +3719,10 @@ falTimeoutText(kind, hi),
       setCameraStream(stream);
       setCameraOn(true);
       setCameraDenied(false);
-    } catch {
+      setCameraDeniedHelp(null);
+    } catch (err) {
       setCameraDenied(true);
+      setCameraDeniedHelp(permissionHelp("camera", err instanceof Error ? err.name : undefined));
     }
   }, []);
 
@@ -4564,6 +4638,16 @@ falTimeoutText(kind, hi),
                   {cameraNote}
                 </p>
               )}
+              {micUnavailable && (
+                <p className="mt-2 shrink-0 px-2 text-center text-xs leading-relaxed text-amber-300" role="alert">
+                  {permissionHelp("mic")}
+                </p>
+              )}
+              {wakeLockNote && (
+                <p className="mt-2 shrink-0 px-2 text-center text-xs leading-relaxed text-[#b4b4b4]" aria-live="polite">
+                  {wakeLockNote}
+                </p>
+              )}
               {liveActive && cameraOn && (
                 <p
                   className={`mt-2 shrink-0 text-center text-xs ${liveVisionFlowing ? "text-emerald-300" : "text-amber-300"}`}
@@ -4744,8 +4828,8 @@ falTimeoutText(kind, hi),
             </div>
           </div>
           {cameraDenied && (
-            <p className="relative z-10 mt-3 shrink-0 text-center text-xs text-red-300" role="alert">
-              {ce("chat.cameraDenied")}
+            <p className="relative z-10 mx-auto mt-3 max-w-md shrink-0 px-4 text-center text-xs leading-relaxed text-red-300" role="alert">
+              {cameraDeniedHelp ?? ce("chat.cameraDenied")}
             </p>
           )}
           <div className="relative z-10 flex shrink-0 justify-center pb-5 pt-3">
@@ -4893,6 +4977,11 @@ falTimeoutText(kind, hi),
       {/* Notices and the composer — pinned to the bottom. */}
       <div className="sticky bottom-0 z-20 bg-gradient-to-t from-black via-black to-transparent px-5 pb-4 pt-8">
         <div className="mx-auto w-full max-w-3xl">
+          {isOffline && (
+            <p className="mb-2 rounded-2xl border border-amber-300/30 bg-amber-400/10 px-3 py-2 text-center text-xs leading-relaxed text-amber-200" role="status">
+              You are offline. Old chats, notes and trackers on this device still work — new replies need the internet.
+            </p>
+          )}
           {/* Quick prompts above the input bar, only while the chat is
               empty — the same fill-the-composer behaviour as the
               empty-state chips (tap fills, never auto-sends), for the
@@ -5182,7 +5271,7 @@ falTimeoutText(kind, hi),
               rows={1}
               disabled={thinking || inCall}
               aria-label={zaaraText(t("chat.placeholder"))}
-              className="max-h-[160px] min-h-[44px] flex-1 resize-none bg-transparent px-2 py-2 text-[15px] text-[#ececec] outline-none placeholder:text-[#b4b4b4] disabled:opacity-60"
+              className="max-h-[160px] min-h-[44px] min-w-0 flex-1 resize-none bg-transparent px-2 py-2 text-base text-[#ececec] outline-none placeholder:text-[#b4b4b4] disabled:opacity-60"
             />
             <MicButton
               dark
