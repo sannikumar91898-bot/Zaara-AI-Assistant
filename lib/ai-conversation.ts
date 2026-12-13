@@ -66,12 +66,151 @@ export function aiConversationLanguage(id: unknown): AiConversationLanguage {
 
 export type AiConversationSpeaker = "zaara" | "noor";
 
+/** Friendly conversation, or a respectful debate on opposite sides. */
+export type AiConversationMode = "conversation" | "debate";
+
+export function normalizeAiConversationMode(value: unknown): AiConversationMode {
+  return value === "debate" ? "debate" : "conversation";
+}
+
+/** Debate sides are fixed and shown honestly: Zaara FOR, Noor AGAINST. */
+export function aiConversationDebateSide(speaker: AiConversationSpeaker): "for" | "against" {
+  return speaker === "zaara" ? "for" : "against";
+}
+
 export interface AiConversationTurn {
   speaker: AiConversationSpeaker;
   name: string;
   languageId: string;
   text: string;
+  /** Actual engine that produced this turn, e.g. "Gemini" / "Groq Free". */
+  engineLabel?: string;
 }
+
+/* ------------------------------------------------------------------ */
+/* Engines: Zaara = Gemini, Noor = a different free engine if possible */
+/* ------------------------------------------------------------------ */
+
+export type AiConversationEngineId = "gemini" | "groq" | "openrouter";
+
+export const AI_CONVERSATION_ENGINE_LABELS: Record<AiConversationEngineId, string> = {
+  gemini: "Gemini",
+  groq: "Groq Free",
+  openrouter: "OpenRouter free",
+};
+
+export interface AiConversationEnginePlan {
+  zaara: AiConversationEngineId | null;
+  noor: AiConversationEngineId | null;
+  /** True when both characters must share one engine (honest label). */
+  sameEngine: boolean;
+  zaaraLabel: string;
+  noorLabel: string;
+}
+
+/**
+ * Pick engines from which server keys exist (booleans only — key
+ * values never leave the server). Zaara is Gemini; Noor prefers a
+ * different free engine (Groq, then OpenRouter). With only one key
+ * both share it and sameEngine says so honestly.
+ */
+export function planAiConversationEngines(available: {
+  gemini: boolean;
+  groq: boolean;
+  openrouter: boolean;
+}): AiConversationEnginePlan {
+  const zaara: AiConversationEngineId | null = available.gemini
+    ? "gemini"
+    : available.groq
+      ? "groq"
+      : available.openrouter
+        ? "openrouter"
+        : null;
+  const noorOrder: AiConversationEngineId[] = ["groq", "openrouter", "gemini"];
+  const noor =
+    noorOrder.find((e) => available[e] && e !== zaara) ??
+    (zaara && available[zaara] ? zaara : null);
+  return {
+    zaara,
+    noor,
+    sameEngine: Boolean(zaara && noor && zaara === noor),
+    zaaraLabel: zaara ? AI_CONVERSATION_ENGINE_LABELS[zaara] : "Not connected",
+    noorLabel: noor ? AI_CONVERSATION_ENGINE_LABELS[noor] : "Not connected",
+  };
+}
+
+/** Fallback order per speaker if the planned engine fails. */
+export function aiConversationEngineFallbacks(
+  speaker: AiConversationSpeaker,
+): AiConversationEngineId[] {
+  return speaker === "zaara"
+    ? ["gemini", "groq", "openrouter"]
+    : ["groq", "openrouter", "gemini"];
+}
+
+/* ------------------------------------------------------------------ */
+/* Script purity: Hindi = Devanagari only, Chinese = Han only, etc.   */
+/* ------------------------------------------------------------------ */
+
+const SCRIPT_RANGES: Record<string, RegExp> = {
+  devanagari: /[\u0900-\u097F]/,
+  han: /[\u4E00-\u9FFF\u3400-\u4DBF]/,
+  arabic: /[\u0600-\u06FF\u0750-\u077F\uFB50-\uFDFF\uFE70-\uFEFF]/,
+  bengali: /[\u0980-\u09FF]/,
+  tamil: /[\u0B80-\u0BFF]/,
+  telugu: /[\u0C00-\u0C7F]/,
+  gurmukhi: /[\u0A00-\u0A7F]/,
+  kana: /[\u3040-\u30FF]/,
+  hangul: /[\uAC00-\uD7AF]/,
+  latin: /[A-Za-z]/,
+};
+
+/** Scripts a language must use / must never leak into. */
+const LANGUAGE_SCRIPTS: Record<string, { required?: string; forbidden: string[]; rule: string }> = {
+  hi: { required: "devanagari", forbidden: ["arabic", "han", "kana", "hangul"], rule: "Hindi in Devanagari script ONLY — never Urdu/Arabic script, never Chinese characters, not even one word" },
+  mr: { required: "devanagari", forbidden: ["arabic", "han"], rule: "Marathi in Devanagari script ONLY — never Urdu/Arabic script or Chinese characters" },
+  zh: { required: "han", forbidden: ["devanagari", "arabic", "kana", "hangul"], rule: "Mandarin Chinese in Simplified Han characters ONLY — never Devanagari, Urdu/Arabic, Japanese kana or Korean characters" },
+  ur: { required: "arabic", forbidden: ["devanagari", "han"], rule: "Urdu script ONLY — never Devanagari or Chinese characters" },
+  ar: { required: "arabic", forbidden: ["devanagari", "han"], rule: "Arabic script ONLY — never Devanagari or Chinese characters" },
+  bn: { required: "bengali", forbidden: ["devanagari", "arabic", "han"], rule: "Bengali script ONLY" },
+  ta: { required: "tamil", forbidden: ["devanagari", "arabic", "han"], rule: "Tamil script ONLY" },
+  te: { required: "telugu", forbidden: ["devanagari", "arabic", "han"], rule: "Telugu script ONLY" },
+  pa: { required: "gurmukhi", forbidden: ["devanagari", "arabic", "han"], rule: "Punjabi in Gurmukhi script ONLY" },
+  ja: { forbidden: ["devanagari", "arabic", "hangul"], rule: "Japanese script ONLY — never Devanagari, Urdu/Arabic or Korean characters" },
+  ko: { required: "hangul", forbidden: ["devanagari", "arabic"], rule: "Korean Hangul ONLY — never Devanagari or Urdu/Arabic characters" },
+  hinglish: { required: "latin", forbidden: ["devanagari", "arabic", "han"], rule: "Hinglish in Roman (Latin) letters ONLY — never Devanagari, Urdu/Arabic or Chinese characters" },
+  en: { required: "latin", forbidden: ["devanagari", "arabic", "han"], rule: "English in Latin letters ONLY" },
+  es: { required: "latin", forbidden: ["devanagari", "arabic", "han"], rule: "Spanish in Latin letters ONLY" },
+  fr: { required: "latin", forbidden: ["devanagari", "arabic", "han"], rule: "French in Latin letters ONLY" },
+};
+
+export function aiConversationScriptRule(languageId: string): string {
+  return LANGUAGE_SCRIPTS[languageId]?.rule ?? "only the script of your language";
+}
+
+/** True when the reply is in the right script with no foreign-script leak. */
+export function aiConversationScriptPure(text: string, languageId: string): boolean {
+  const spec = LANGUAGE_SCRIPTS[languageId];
+  if (!spec) return true;
+  if (spec.required && !SCRIPT_RANGES[spec.required].test(text)) return false;
+  return !spec.forbidden.some((name) => SCRIPT_RANGES[name].test(text));
+}
+
+/**
+ * Last-resort cleanup: drop foreign-script characters (e.g. a Chinese
+ * word leaked into a Hindi line). A whole reply in the wrong script
+ * becomes empty here — the caller retries instead of showing it.
+ */
+export function stripForeignScript(text: string, languageId: string): string {
+  const spec = LANGUAGE_SCRIPTS[languageId];
+  if (!spec) return text;
+  let out = text;
+  for (const name of spec.forbidden) {
+    out = out.replace(new RegExp(SCRIPT_RANGES[name].source, "g"), " ");
+  }
+  return out.replace(/\s+/g, " ").replace(/\s+([।.!?,;:])/g, "$1").trim();
+}
+
 
 export function speakerForTurn(turnIndex: number): AiConversationSpeaker {
   return turnIndex % 2 === 0 ? "zaara" : "noor";
@@ -103,6 +242,7 @@ export function aiConversationTopicProblem(
 }
 
 export interface AiConversationRequest {
+  mode: AiConversationMode;
   topic: string;
   zaaraLanguageId: string;
   partnerLanguageId: string;
@@ -144,6 +284,7 @@ export function normalizeAiConversationRequest(
     });
   }
   return {
+    mode: normalizeAiConversationMode(body.mode),
     topic: topic.slice(0, AI_CONVERSATION_MAX_TOPIC_CHARS),
     zaaraLanguageId: aiConversationLanguage(body.zaaraLanguageId).id,
     partnerLanguageId: aiConversationLanguage(body.partnerLanguageId).id,
@@ -172,15 +313,31 @@ export function buildAiConversationPrompt(req: AiConversationRequest): {
     speaker === "zaara" ? AI_CONVERSATION_PARTNER_NAME : "Zaara";
   const last = req.history[req.history.length - 1];
   const isLastTurn = req.turnIndex === req.maxTurns - 1;
+  const debate = req.mode === "debate";
+  const side = aiConversationDebateSide(speaker);
   const system = [
-    `You are ${name}, a warm AI character in a friendly AI-to-AI conversation with ${otherName}. You are an AI character, never a real human, and you never claim a body, home or outside life.`,
+    debate
+      ? `You are ${name}, a warm AI character in a respectful AI-to-AI debate (behas) with ${otherName} on the topic. You argue ${side === "for" ? "FOR (paksh me)" : "AGAINST (vipaksh me)"} the topic; ${otherName} argues the opposite side. You are Zaara's own AI character, never a real human, never another company's AI, and you never claim a body, home or outside life.`
+      : `You are ${name}, a warm AI character in a friendly AI-to-AI conversation with ${otherName}. You are an AI character, never a real human, and you never claim a body, home or outside life.`,
     `Speak ONLY in ${language.promptName}. ${otherName} speaks ${otherLanguage.promptName}; you understand her fully and reply naturally in your own language. Do not translate her words back and do not mix languages.`,
-    "Say 1 to 3 short, natural sentences — like a real conversation, not an essay. No lists, no headings, no stage directions, no name prefix.",
+    `Script rule, strict: write ${aiConversationScriptRule(language.id)}. Even if your partner used another script, your reply stays in your own script.`,
+    debate
+      ? "Say 2 to 4 short, natural sentences — one clear point with a reason or example. No lists, no headings, no stage directions, no name prefix."
+      : "Say 1 to 3 short, natural sentences — like a real conversation, not an essay. No lists, no headings, no stage directions, no name prefix.",
+    debate
+      ? "Respectful behas always: attack the idea, never the person. No abuse, no mocking, no hate, no personal remarks. Acknowledge a good point honestly before answering it. The user is the judge and will vote at the end — win with logic and kindness, never by shouting or repeating."
+      : "",
     req.turnIndex === 0
-      ? "Open the conversation warmly and say something interesting about the topic, ending with a small question or thought for your partner."
-      : "Respond to what your partner just said, add one new thought of your own, and keep the conversation moving.",
+      ? debate
+        ? "Open the debate warmly, state your FOR position on the topic clearly, and give your strongest first reason."
+        : "Open the conversation warmly and say something interesting about the topic, ending with a small question or thought for your partner."
+      : debate
+        ? "Answer your opponent's last point directly (rebuttal), then add one new point for your side."
+        : "Respond to what your partner just said, add one new thought of your own, and keep the conversation moving.",
     isLastTurn
-      ? "This is the final turn: wrap up warmly in one or two sentences and say a gentle goodbye."
+      ? debate
+        ? "This is the final turn: give your closing argument in two sentences, thank your opponent respectfully, and leave the decision to the judge."
+        : "This is the final turn: wrap up warmly in one or two sentences and say a gentle goodbye."
       : "",
     req.kids
       ? "Kids mode: simple words, kind elder-sister warmth, animals/space/school/friendship energy. No romance, nothing scary, no adult topics, no personal questions."
@@ -197,7 +354,9 @@ export function buildAiConversationPrompt(req: AiConversationRequest): {
     transcript ? `Conversation so far:\n${transcript}` : "Conversation so far: (you speak first)",
     last
       ? `${otherName} just said the last line. Now reply as ${name} in ${language.promptName}.`
-      : `Now begin as ${name} in ${language.promptName}.`,
+      : debate
+        ? `Now open the debate as ${name} (${side}) in ${language.promptName}.`
+        : `Now begin as ${name} in ${language.promptName}.`,
   ].join("\n\n");
   return { system, user, speaker, language };
 }
@@ -210,18 +369,28 @@ export function cleanAiConversationReply(raw: string): string {
     .slice(0, AI_CONVERSATION_MAX_TURN_CHARS);
 }
 
+export type AiConversationJudgeVote = "zaara" | "noor" | "draw";
+
 export function formatAiConversationTranscript(
   topic: string,
   turns: AiConversationTurn[],
+  options?: { mode?: AiConversationMode; judgeVote?: AiConversationJudgeVote | "" },
 ): string {
   const lines = turns.map(
-    (t) => `${t.name} (${aiConversationLanguage(t.languageId).label}): ${t.text}`,
+    (t) =>
+      `${t.name} (${aiConversationLanguage(t.languageId).label}${t.engineLabel ? ` · ${t.engineLabel}` : ""}): ${t.text}`,
   );
+  const debate = options?.mode === "debate";
+  const vote = options?.judgeVote;
   return [
-    "Zaara AI-to-AI Conversation",
+    debate ? "Zaara AI-to-AI Debate" : "Zaara AI-to-AI Conversation",
     `Topic: ${topic}`,
+    ...(debate ? ["Sides: Zaara FOR · Noor AGAINST"] : []),
     "",
     ...lines,
+    ...(debate && vote
+      ? ["", `Judge vote: ${vote === "draw" ? "Draw" : vote === "zaara" ? "Zaara wins" : "Noor wins"}`]
+      : []),
     "",
     "Created & Architected by Sanni Thakur",
   ].join("\n");

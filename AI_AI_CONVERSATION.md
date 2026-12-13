@@ -43,3 +43,5 @@ The partner is Zaara's own character **Noor**. No other company's product name i
 ## Phone test after push
 
 Hard-refresh, chat menu → AI-to-AI Conversation, topic "baarish", Zaara Chinese, Noor Hindi, 6 turns, Start. Watch both avatars glow in turn, hear alternating voices, read the live transcript; tap Stop mid-way to confirm instant silence.
+
+Pushed: commit f3918e75 (parent c10aa128 human-like fix), 2026-12-14. Stamp rides next push.

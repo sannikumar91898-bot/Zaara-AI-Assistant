@@ -11,6 +11,9 @@ import {
   aiConversationLanguage,
   aiConversationTopicProblem,
   formatAiConversationTranscript,
+  type AiConversationEnginePlan,
+  type AiConversationJudgeVote,
+  type AiConversationMode,
   type AiConversationSpeaker,
   type AiConversationTurn,
 } from "@/lib/ai-conversation";
@@ -77,12 +80,19 @@ export default function AiConversationPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [hasSaved, setHasSaved] = useState(false);
+  const [engines, setEngines] = useState<AiConversationEnginePlan | null>(null);
+  const [mode, setMode] = useState<AiConversationMode>("conversation");
+  const [judgeVote, setJudgeVote] = useState<AiConversationJudgeVote | "">("");
   const stopRef = useRef(false);
   const abortRef = useRef<AbortController | null>(null);
   const latestTurnRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     setKids(normalizeAudienceMode(loadProfile().audienceMode) === "kids");
+    fetch("/api/ai-conversation")
+      .then((r) => r.json())
+      .then((d) => { if (d?.ok && d.engines) setEngines(d.engines); })
+      .catch(() => {});
     try {
       setHasSaved(Boolean(localStorage.getItem(AI_CONVERSATION_STORAGE_KEY)));
     } catch {
@@ -117,6 +127,7 @@ export default function AiConversationPage() {
     }
     setError("");
     setNotice("");
+    setJudgeVote("");
     setTurns([]);
     setRunning(true);
     stopRef.current = false;
@@ -132,6 +143,7 @@ export default function AiConversationPage() {
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
+            mode,
             topic: topic.trim(),
             zaaraLanguageId,
             partnerLanguageId,
@@ -144,8 +156,10 @@ export default function AiConversationPage() {
         const data = (await res.json().catch(() => null)) as {
           ok: boolean;
           turn?: AiConversationTurn;
+          engines?: AiConversationEnginePlan;
           error?: string;
         } | null;
+        if (data?.engines) setEngines(data.engines);
         setThinkingSpeaker("");
         if (stopRef.current) break;
         if (!res.ok || !data?.ok || !data.turn) {
@@ -163,13 +177,13 @@ export default function AiConversationPage() {
         }
       }
       if (!stopRef.current && history.length === maxTurns) {
-        setNotice("Conversation finished.");
+        setNotice(mode === "debate" ? "Debate finished — you are the judge. Vote below." : "Conversation finished.");
       }
       if (saveOn && history.length > 0) {
         try {
           localStorage.setItem(
             AI_CONVERSATION_STORAGE_KEY,
-            formatAiConversationTranscript(topic.trim(), history),
+            formatAiConversationTranscript(topic.trim(), history, { mode }),
           );
           setHasSaved(true);
         } catch {
@@ -183,9 +197,10 @@ export default function AiConversationPage() {
       setSpeakingSpeaker("");
       setThinkingSpeaker("");
     }
-  }, [topic, kids, maxTurns, zaaraLanguageId, partnerLanguageId, voiceOn, saveOn]);
+  }, [mode, topic, kids, maxTurns, zaaraLanguageId, partnerLanguageId, voiceOn, saveOn]);
 
-  const transcript = formatAiConversationTranscript(topic.trim() || "—", turns);
+  const transcript = formatAiConversationTranscript(topic.trim() || "—", turns, { mode, judgeVote });
+  const debateFinished = mode === "debate" && !running && turns.length === maxTurns && turns.length > 0;
 
   const copyTranscript = async () => {
     try {
@@ -228,7 +243,42 @@ export default function AiConversationPage() {
       <p className="mt-2 text-sm leading-6 text-[#bdbdbd]">
         Zaara and {AI_CONVERSATION_PARTNER_NAME} talk to each other, turn by turn,
         in the languages you choose. Pick a topic and press Start — watch the live transcript and listen to both voices.
-        Both are AI characters.
+        Both are Zaara&apos;s own AI characters.
+      </p>
+      <div className="mt-4 flex gap-2" role="group" aria-label="Mode">
+        {(
+          [
+            { id: "conversation" as const, label: "Conversation" },
+            { id: "debate" as const, label: "Debate" },
+          ]
+        ).map((m) => (
+          <button
+            key={m.id}
+            type="button"
+            disabled={running}
+            aria-pressed={mode === m.id}
+            onClick={() => { setMode(m.id); setJudgeVote(""); }}
+            className={`min-h-[44px] flex-1 rounded-xl border px-3 text-sm font-medium ${
+              mode === m.id
+                ? "border-pink-400 bg-pink-500/20 text-white"
+                : "border-white/15 bg-[#2f2f2f] text-[#d8d8d8]"
+            } disabled:opacity-50`}
+          >
+            {m.label}
+          </button>
+        ))}
+      </div>
+      {mode === "debate" && (
+        <p className="mt-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2 text-sm text-amber-100">
+          Debate: Zaara argues FOR the topic, {AI_CONVERSATION_PARTNER_NAME} argues AGAINST — respectful behas,
+          point by point. You are the judge and vote at the end.
+        </p>
+      )}
+      <p className="mt-2 text-sm leading-6 text-[#bdbdbd]">
+        Engines: Zaara runs on {engines?.zaaraLabel ?? "Gemini"} · {AI_CONVERSATION_PARTNER_NAME} runs on{" "}
+        {engines?.noorLabel ?? "a different free engine"}.
+        {engines?.sameEngine &&
+          " Right now both share the same engine — when a free Groq or OpenRouter key is added on the server, Noor will switch to that different engine automatically."}
       </p>
       {kids && (
         <p className="mt-2 rounded-xl border border-emerald-400/30 bg-emerald-400/10 px-3 py-2 text-sm text-emerald-200">
@@ -245,7 +295,7 @@ export default function AiConversationPage() {
         onChange={(e) => setTopic(e.target.value)}
         disabled={running}
         maxLength={160}
-        placeholder={kids ? "Animals, space, rain, school…" : "Monsoon, friendship, space, village life…"}
+        placeholder={mode === "debate" ? "Debate topic: mobile phones in school, village vs city…" : kids ? "Animals, space, rain, school…" : "Monsoon, friendship, space, village life…"}
         className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#2f2f2f] px-3 text-[16px] text-[#ececec] placeholder:text-[#8a8a8a] focus:outline-none focus:ring-2 focus:ring-pink-400/70 disabled:opacity-50"
       />
 
@@ -340,7 +390,7 @@ export default function AiConversationPage() {
             onClick={() => void start()}
             className="min-h-[48px] flex-1 rounded-2xl bg-pink-600 px-4 font-medium text-white transition hover:bg-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-300"
           >
-            Start conversation
+            {mode === "debate" ? "Start debate" : "Start conversation"}
           </button>
         ) : (
           <button
@@ -387,8 +437,16 @@ export default function AiConversationPage() {
                 {person.initial}
               </div>
               <p className="mt-2 font-semibold">{person.name}</p>
+              {mode === "debate" && (
+                <p className="text-xs font-semibold uppercase tracking-wide text-amber-200">
+                  {person.id === "zaara" ? "For" : "Against"}
+                </p>
+              )}
               <p className="text-xs text-[#bdbdbd]">
                 {aiConversationLanguage(person.languageId).label}
+              </p>
+              <p className="text-xs text-[#8a8a8a]">
+                Engine: {person.id === "zaara" ? (engines?.zaaraLabel ?? "Gemini") : (engines?.noorLabel ?? "—")}
               </p>
               <p className="mt-1 min-h-[20px] text-xs font-medium text-pink-200" aria-live="polite">
                 {speaking ? "Speaking now" : thinking ? "Thinking…" : active ? "" : running ? "Listening" : "Ready"}
@@ -441,6 +499,7 @@ export default function AiConversationPage() {
                 {turn.speaker === "zaara" ? "Z" : "N"}
               </span>
               {turn.name} · {aiConversationLanguage(turn.languageId).label}
+              {turn.engineLabel ? ` · ${turn.engineLabel}` : ""}
               {speakingSpeaker === turn.speaker && i === turns.length - 1 && (
                 <span className="normal-case text-pink-200">Speaking now</span>
               )}
@@ -456,6 +515,41 @@ export default function AiConversationPage() {
         )}
       </section>
 
+      {debateFinished && (
+        <section aria-label="Judge vote" className="mt-5 rounded-3xl border border-amber-400/30 bg-amber-400/10 p-4">
+          <h2 className="font-semibold">You are the judge — who won?</h2>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {(
+              [
+                { id: "zaara" as const, label: "Zaara wins" },
+                { id: "noor" as const, label: `${AI_CONVERSATION_PARTNER_NAME} wins` },
+                { id: "draw" as const, label: "Draw" },
+              ]
+            ).map((v) => (
+              <button
+                key={v.id}
+                type="button"
+                aria-pressed={judgeVote === v.id}
+                onClick={() => setJudgeVote(v.id)}
+                className={`min-h-[44px] rounded-xl border px-4 text-sm font-medium ${
+                  judgeVote === v.id
+                    ? "border-amber-300 bg-amber-400/25 text-white"
+                    : "border-white/15 bg-[#2f2f2f] text-[#d8d8d8]"
+                }`}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+          {judgeVote && (
+            <p className="mt-3 text-sm text-amber-100" aria-live="polite">
+              {judgeVote === "draw"
+                ? "Judge decision: Draw — both sides argued well."
+                : `Judge decision: ${judgeVote === "zaara" ? "Zaara" : AI_CONVERSATION_PARTNER_NAME} wins. Respect to both.`}
+            </p>
+          )}
+        </section>
+      )}
       {turns.length > 0 && (
         <div className="mt-5 flex flex-wrap gap-2">
           <button
