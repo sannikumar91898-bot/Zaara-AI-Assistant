@@ -56,6 +56,7 @@ import { clearAccount, scrubAccount, ACCOUNT_KEY } from "./account-transfer";
 import { clearCompanionState, clearReminders, scrubReminders, COMPANION_STATE_KEY, REMINDERS_KEY } from "./daily-companion";
 import { clearLongMemory, scrubLongMemory, removeLongMemoryForSession, LONG_MEMORY_KEY } from "./long-memory";
 import { clearDocuments, scrubDocuments, DOCUMENTS_KEY } from "./documents";
+import { clearStudio, scrubStudio, STUDIO_KEY } from "./studio";
 
 /** Storage keys that can hold user content (never tokens/settings). */
 const CONTENT_KEYS = [
@@ -82,6 +83,7 @@ const CONTENT_KEYS = [
   COMPANION_STATE_KEY,
   LONG_MEMORY_KEY,
   DOCUMENTS_KEY,
+  STUDIO_KEY,
 ];
 
 /**
@@ -173,6 +175,7 @@ export function deleteMemoryEverywhere(key: string): DeletionReport {
     scrubReminders(needle);
     scrubLongMemory(needle);
     scrubDocuments(needle);
+    scrubStudio(needle);
     scrubAutonomousLog(needle);
   }
   return {
@@ -250,6 +253,7 @@ export function clearAllMemoryEverywhere(): DeletionReport {
   clearCompanionState();
   clearLongMemory();
   clearDocuments();
+  clearStudio();
   saveSchedules([]);
   try {
     if (typeof window !== "undefined") {

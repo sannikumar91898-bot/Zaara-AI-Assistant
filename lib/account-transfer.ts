@@ -38,7 +38,7 @@ export const TRANSFER_KEYS = [
   "zaara.profile.v1", "zaara.memory.v1", "zaara.research-memory.v1",
   "zaara.learned-skills.v1", "zaara.science-lab.topics.v1",
   "zaara.science-lab.reports.v1", "zaara.sensor-readings.v1",
-  ACCOUNT_KEY, "zaara.long-memory.v1", "zaara.documents.v1",
+  ACCOUNT_KEY, "zaara.long-memory.v1", "zaara.documents.v1", "zaara.studio.v1",
 ] as const;
 export interface TransferBundle { app: "zaara"; version: 1; exportedAt: number; author: string; data: Record<string, string>; }
 export function exportTransferBundle(): string {

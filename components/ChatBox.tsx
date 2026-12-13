@@ -81,6 +81,7 @@ import { buildDocument, clearDocuments, detectDocumentCommand, documentFromChat,
 import { codingReply, detectCodingCommand } from "@/lib/coding-sandbox";
 import { buildTravelPlan, cheapEngineReply, connectorStatusReply, detectFutureDoorCommand, emailLoginReply, extensionReply, playStoreReply, pushReadiness, pushReply, travelReply, videoUnderstandReply } from "@/lib/future-doors";
 import { isPracticeCommand, runPracticeRound } from "@/lib/virtual-practice";
+import { detectStudioCommand, studioReply } from "@/lib/studio";
 import {
   ancientLanguageReply,
   bioacousticsReply,
@@ -2774,6 +2775,20 @@ falTimeoutText(kind, hi),
             else if (doorCmd!.kind === "email-login") reply = emailLoginReply(doors ? Boolean(doors.emailLoginBackendConfigured) : null, replyLocale);
             else reply = cheapEngineReply(doors ? { gemini: Boolean(engineMap?.gemini), groq: Boolean(engineMap?.groq), openrouter: Boolean(engineMap?.openrouter), deepseek: Boolean(doors.deepseekConfigured), qwen: Boolean(doors.qwenConfigured) } : null, replyLocale);
           }
+          persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
+          showSpeakingFor(reply);
+          return;
+        }
+      }
+
+      // Phases 31-50 studio commands (2026-12-13) — CSV, sheet,
+      // presentation/resume/email draft, calendar/habit/task/goal,
+      // budget/shopping/news honesty, flashcards/quiz, privacy.
+      // Typed chat only; kids get replies, nothing is saved.
+      if (!callActiveRef.current) {
+        const studioCmd = detectStudioCommand(text);
+        if (studioCmd) {
+          const reply = studioReply(studioCmd, locale === "hi" ? "hi" : "en", { kids: kidsTurn });
           persist({ ...withUser, messages: [...withUser.messages, makeAssistantMessage(reply)] });
           showSpeakingFor(reply);
           return;
