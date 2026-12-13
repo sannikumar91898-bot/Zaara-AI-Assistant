@@ -4419,6 +4419,15 @@ falTimeoutText(kind, hi),
                       setMenuSection(null);
                     }}
                   />
+                  <TopMenuLink
+                    icon="💬"
+                    title="AI-to-AI Conversation"
+                    href="/ai-conversation"
+                    onNavigate={() => {
+                      setTopMenuOpen(false);
+                      setMenuSection(null);
+                    }}
+                  />
                   {/* App language is always English (SANNI 2026-12-11) —
                       no picker here. Zaara still replies in the language
                       you speak; that follows your words, not a setting. */}

@@ -11,7 +11,7 @@
     "react": "18.3.1",
     "react-dom": "18.3.1"
   },
-  "description": "Zaara — Your smart personal AI assistant",
+  "description": "Zaara \u2014 Your smart personal AI assistant",
   "devDependencies": {
     "@capacitor/cli": "^7.6.11",
     "@types/node": "20.14.12",
@@ -66,7 +66,8 @@
     "check:song": "node scripts/check-song.mjs",
     "check:live-weather": "node scripts/check-live-weather.mjs",
     "check:browser-agent": "node scripts/check-browser-agent.mjs",
-    "check:human-like": "node scripts/check-human-like.mjs"
+    "check:human-like": "node scripts/check-human-like.mjs",
+    "check:ai-conversation": "node scripts/check-ai-conversation.mjs"
   },
   "version": "1.0.0"
 }

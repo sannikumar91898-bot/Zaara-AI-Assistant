@@ -88,3 +88,5 @@ phir hal; mazaak karo → halki-phulki; do shabd likho → chhota
 jawab; "tum insaan ho kya?" → imaandaar AI jawab; Live call par
 natural pause + mood mirroring; purani baat (exam/plan) ka
 natural zikr.
+
+Pushed: commit c10aa128 (parent 03367c32 browser power), 2026-12-14. Stamp rides next push.
