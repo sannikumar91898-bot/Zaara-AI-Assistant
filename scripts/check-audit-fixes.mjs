@@ -21,6 +21,7 @@ const load = (rel) => {
 };
 const M = load("lib/medical.ts");
 const R = load("lib/rolling-summary.ts");
+const C = load("lib/code.ts");
 const route = readFileSync(join(ROOT, "app/api/chat/route.ts"), "utf-8");
 
 let pass = 0, fail = 0;
@@ -116,6 +117,26 @@ check("coding temperature cold 0.2, chat warm 0.7", route.includes("codeIntent |
 check("all provider paths take temperature", (route.match(/temperature = 0\.7/g) || []).length >= 5);
 check("output tracing rule in code instruction", codeTs.includes("simulate the") && codeTs.includes("first print [10], second [10, 20]"));
 check("indentation rule in code instruction", codeTs.includes("exact 4 spaces per level"));
+
+/* --- Code intent precedence (live failure 2026-12-14) --- */
+const mutablePrompt = [
+  "Is Python code ka output batao aur bug theek karke 12 saal ke bacche jaise samjhao:",
+  "def add_sensor_reading(value, readings=[]):",
+  "    readings.append(value)",
+  "    return readings",
+  "print(add_sensor_reading(10))",
+  "print(add_sensor_reading(20))",
+].join("\n");
+const mutableIntent = C.detectCodeIntent(mutablePrompt);
+check("mutable-default unfenced is fix, not run", mutableIntent?.kind === "fix");
+check("mutable-default code extracted unfenced", Boolean(mutableIntent?.code?.includes("def add_sensor_reading") && mutableIntent.code.includes("print(add_sensor_reading(20))")));
+check("mutable-default language python", mutableIntent?.language === "python");
+check("output ask with code is explain", C.detectCodeIntent("Is code ka output batao:\nprint(2 + 3)\nprint(4 + 5)")?.kind === "explain");
+check("explicit run fenced still run", C.detectCodeIntent("ye code chalao:\n```python\nprint(2 + 3)\n```")?.kind === "run");
+check("explicit run unfenced still run with code", (() => { const i = C.detectCodeIntent("ye code chalao:\nprint(2 + 3)\nprint(4 + 5)"); return i?.kind === "run" && Boolean(i.code); })());
+check("output ask without code asks via run", C.detectCodeIntent("code ka output batao")?.kind === "run");
+check("science samjhao is not code", C.detectCodeIntent("bio-acoustics MFCC samjha kar batao") === null);
+check("write code still write", C.detectCodeIntent("python me fibonacci code likho")?.kind === "write");
 
 console.log(`\n${pass}/${pass + fail} PASS`);
 process.exit(fail ? 1 : 0);

@@ -56,17 +56,31 @@ const WRITE_SIGNALS = [
 const EXPLAIN_SIGNALS = [
   "code samjhao", "code ko samjhao", "is code ko samjhao", "ye code samjhao",
   "explain this code", "explain the code", "code ka matlab", "code kya karta",
-  "ye code kya karta", "code samjha do", "samjhao ye code",
+  "ye code kya karta", "code samjha do", "samjhao ye code", "bug samjhao",
+  "output batao aur samjhao", "output bhi batao", "samjha kar batao",
 ];
 const FIX_SIGNALS = [
   "error fix karo", "error theek karo", "bug fix karo", "code fix karo",
   "is code me error", "code me error hai", "fix this code", "fix the code",
-  "code theek karo", "galti theek karo", "debug karo",
+  "code theek karo", "galti theek karo", "debug karo", "bug theek",
+  "bug sahi karo", "theek karke samjhao", "theek karke batao",
+  "sahi karke samjhao", "galti batao aur theek",
 ];
+/** Explicit "run it" asks — these go to the safe sandbox. */
 const RUN_SIGNALS = [
   "code chalao", "ye code chalao", "is code ko chalao", "run this code",
-  "run the code", "code run karo", "code chala do", "output dikhao",
-  "code ka output",
+  "run the code", "code run karo", "code chala do", "chala kar dikhao",
+  "run karke dikhao",
+];
+/**
+ * "Tell me the output" asks — with code pasted these are trace/explain
+ * asks for the model, NOT sandbox runs (live failure 2026-12-14:
+ * "Is Python code ka output batao aur bug theek karke samjhao" hit
+ * the run branch and Zaara only asked for the code to be resent).
+ */
+const OUTPUT_SIGNALS = [
+  "output dikhao", "code ka output", "output batao", "output kya",
+  "kya output aayega", "output hoga",
 ];
 
 /** Extract the first fenced ``` code block, if the user pasted one. */
@@ -74,6 +88,42 @@ export function extractCodeBlock(text: string): { language: string; code: string
   const m = /```(\w*)\s*\n([\s\S]*?)```/.exec(text ?? "");
   if (!m) return null;
   return { language: (m[1] ?? "").toLowerCase(), code: (m[2] ?? "").trim() };
+}
+
+const CODE_LINE_RE =
+  /^\s*(def\s+\w+\s*\(|class\s+\w+|function\s+\w+\s*\(|import\s+[\w.]+|from\s+[\w.]+\s+import|print\s*\(|console\.log\s*\(|return\b|if\s+.+:\s*$|elif\s+.+:\s*$|else\s*:\s*$|for\s+.+:\s*$|while\s+.+:\s*$|try\s*:\s*$|except\b.*:\s*$|with\s+.+:\s*$|[A-Za-z_]\w*(?:\.\w+)?\s*(?:\+=|-=|\*=|\/=|=)\s*\S|.*\.\w+\s*\(.*\)\s*$|[}\])]+\s*;?\s*$)/;
+
+/**
+ * Extract pasted code that has NO ``` fence (live failure
+ * 2026-12-14: the mutable-default question pasted raw Python lines,
+ * extractCodeBlock found nothing, and Zaara asked for a resend).
+ * Finds the first..last code-looking line, keeps indentation and
+ * order exactly, and returns the surrounding prose as the task.
+ * Needs at least two code lines so ordinary chat never matches.
+ */
+export function extractUnfencedCode(
+  text: string,
+): { language: string; code: string; task: string } | null {
+  const lines = (text ?? "").split("\n");
+  const codeIdx: number[] = [];
+  lines.forEach((line, i) => {
+    if (line.trim() && CODE_LINE_RE.test(line)) codeIdx.push(i);
+  });
+  if (codeIdx.length < 2) return null;
+  const start = codeIdx[0];
+  const end = codeIdx[codeIdx.length - 1];
+  const code = lines.slice(start, end + 1).join("\n").trim();
+  if (code.length < 15) return null;
+  const task = [...lines.slice(0, start), ...lines.slice(end + 1)]
+    .join(" ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const language = /\bdef\s+\w+\s*\(|\bprint\s*\(/.test(code)
+    ? "python"
+    : /console\.log|function\s+\w+\s*\(/.test(code)
+      ? "javascript"
+      : "";
+  return { language, code, task };
 }
 
 export function detectCodeLanguage(text: string): string {
@@ -90,23 +140,46 @@ export function detectCodeLanguage(text: string): string {
 export function detectCodeIntent(text: string): CodeIntent | null {
   const lower = (text ?? "").toLowerCase();
   const block = extractCodeBlock(text);
-  const task = (text ?? "").replace(/```[\s\S]*?```/g, " ").replace(/\s+/g, " ").trim();
-  const language = detectCodeLanguage(text);
-  if (RUN_SIGNALS.some((s) => lower.includes(s))) {
-    return block ? { kind: "run", language, code: block.code, task } : { kind: "run", language, task };
+  const unfenced = block ? null : extractUnfencedCode(text);
+  const code = block?.code ?? unfenced?.code;
+  const task = block
+    ? (text ?? "").replace(/```[\s\S]*?```/g, " ").replace(/\s+/g, " ").trim()
+    : unfenced
+      ? unfenced.task
+      : (text ?? "").replace(/\s+/g, " ").trim();
+  const language =
+    block?.language || unfenced?.language || detectCodeLanguage(text);
+  const has = (signals: string[]) => signals.some((s) => lower.includes(s));
+  // Generic fix/explain wording ("theek karke batao") only counts as
+  // a code ask when code is pasted or code words are present — a
+  // science "samjha kar batao" must never become a code request.
+  const codeContext = Boolean(code) || /\b(code|python|program|bug|debug)\b/i.test(lower);
+  // Precedence (live failure 2026-12-14): fix/explain BEAT run/output.
+  // "code ka output batao aur bug theek karke samjhao" is a fix ask
+  // that also wants the traced output — the model answers it with
+  // the code instruction, never the sandbox resend request.
+  if (codeContext && has(FIX_SIGNALS)) {
+    return { kind: "fix", language, ...(code ? { code } : {}), task };
   }
-  if (FIX_SIGNALS.some((s) => lower.includes(s))) {
-    return { kind: "fix", language, ...(block ? { code: block.code } : {}), task };
+  if (codeContext && has(EXPLAIN_SIGNALS)) {
+    return { kind: "explain", language, ...(code ? { code } : {}), task };
   }
-  if (EXPLAIN_SIGNALS.some((s) => lower.includes(s))) {
-    return block ? { kind: "explain", language, code: block.code, task } : { kind: "explain", language, task };
+  if (has(RUN_SIGNALS)) {
+    return { kind: "run", language, ...(code ? { code } : {}), task };
   }
-  if (WRITE_SIGNALS.some((s) => lower.includes(s))) {
+  if (has(OUTPUT_SIGNALS)) {
+    // Output ask WITH pasted code = trace it (explain). Without code
+    // there is nothing to trace — ask for the code via the run path.
+    return code
+      ? { kind: "explain", language, code, task }
+      : { kind: "run", language, task };
+  }
+  if (has(WRITE_SIGNALS)) {
     return { kind: "write", language, task };
   }
-  // A pasted code block + a question about it is an explain request.
-  if (block && block.code.length > 20 && /kya|kaise|kyun|why|how|what|samjhao|explain|matlab/i.test(task)) {
-    return { kind: "explain", language, code: block.code, task };
+  // Pasted code (fenced or raw) + a question about it = explain.
+  if (code && code.length > 20 && /kya|kaise|kyun|why|how|what|samjhao|explain|matlab|output|bug/i.test(task)) {
+    return { kind: "explain", language, code, task };
   }
   return null;
 }

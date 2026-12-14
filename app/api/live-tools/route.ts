@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { cleanToolArg } from "@/lib/live-tools";
 import { fetchWeather } from "@/lib/weather";
 import { needsWebSearch, searchWithRealSources } from "@/lib/search";
+import { fetchNasa, formatNasaGuideReply, formatNasaReply } from "@/lib/nasa";
+import type { NasaKind } from "@/lib/nasa";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -17,10 +19,16 @@ export const maxDuration = 30;
  * forwards each toolCall here and returns our JSON to the model
  * as the toolResponse. Search keys, if set, stay in server env.
  *
- * Guards: only the two known tools, bounded args, the same
+ * LIVE NASA FIX 2026-12-14: satellite/NASA talk on a call got the
+ * model's own-knowledge answer because the call had no NASA tool.
+ * get_nasa_data now runs the same server fetchNasa as chat (key in
+ * Vercel env only); satellite/menu kinds return the deterministic
+ * honest guide. Shorter timeout than chat so a call never hangs.
+ *
+ * Guards: only the known tools, bounded args, the same
  * needsWebSearch gate as chat (general talk never searches),
  * per-IP rate limit. Failures are honest summaries the model
- * speaks plainly — never invented weather/news/price/score.
+ * speaks plainly — never invented weather/news/price/score/NASA.
  */
 
 const callLog = new Map<string, number[]>();
@@ -97,6 +105,38 @@ export async function POST(req: NextRequest) {
         ok: false,
         summary:
           "Search abhi fail ho gaya — imaandaari se kaho aur chat me wahi sawal likhne ko kaho, andaza mat lagao.",
+      });
+    }
+  }
+
+  if (name === "get_nasa_data") {
+    const kind = cleanToolArg(args.kind, 20).toLowerCase();
+    if (kind === "satellite" || kind === "menu") {
+      return NextResponse.json({
+        ok: true,
+        summary: formatNasaGuideReply(kind, "hi"),
+      });
+    }
+    if (!["apod", "neows", "donki", "eonet"].includes(kind)) {
+      return NextResponse.json({
+        ok: false,
+        summary: formatNasaGuideReply("menu", "hi"),
+      });
+    }
+    try {
+      const result = await fetchNasa(kind as NasaKind, {
+        timeoutMs: 12_000,
+      });
+      return NextResponse.json({
+        ok: result.ok,
+        summary: formatNasaReply(result, "hi").slice(0, 1800),
+        source: result.source,
+      });
+    } catch {
+      return NextResponse.json({
+        ok: false,
+        summary:
+          "NASA se abhi jawab nahi aaya — imaandaari se kaho, andaza mat lagao, aur chat me \"aaj ki NASA photo dikhao\" likhne ko kaho.",
       });
     }
   }

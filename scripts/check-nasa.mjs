@@ -38,12 +38,33 @@ check("explain-only not hijacked", N.detectNasaCommand("asteroid kya hota hai sa
 check("emotional not hijacked", N.detectNasaCommand("aaj man udaas hai") === null);
 check("toi still exoplanet, not nasa", N.detectNasaCommand("latest TOI dikhao") === null);
 
+/* ---- widening 2026-12-14: Devanagari, satellite, menu, order ---- */
+check("apod devanagari", N.detectNasaCommand("नासा की आज की फोटो दिखाओ")?.kind === "apod");
+check("apod photo-before-nasa order", N.detectNasaCommand("chand ki photo NASA se lao")?.kind === "apod");
+check("donki devanagari", N.detectNasaCommand("अंतरिक्ष मौसम का हाल बताओ")?.kind === "donki");
+check("eonet devanagari", N.detectNasaCommand("धरती की घटना दिखाओ")?.kind === "eonet");
+check("neows devanagari", N.detectNasaCommand("कोई क्षुद्रग्रह पास आ रहा है क्या")?.kind === "neows");
+check("satellite where is honest guide", N.detectNasaCommand("satellite abhi kahan hai, NASA se real data lao")?.kind === "satellite");
+check("iss where is honest guide", N.detectNasaCommand("ISS abhi kahan hai")?.kind === "satellite");
+check("upgrah devanagari guide", N.detectNasaCommand("उपग्रह अभी कहाँ है")?.kind === "satellite");
+check("satellite explain stays model", N.detectNasaCommand("satellite kya hota hai samjhao") === null);
+check("general nasa data menu", N.detectNasaCommand("NASA se data lao")?.kind === "menu");
+check("latest nasa khabar menu", N.detectNasaCommand("latest NASA khabar batao")?.kind === "menu");
+check("nasa devanagari menu", N.detectNasaCommand("नासा की ताज़ा खबर बताओ")?.kind === "menu");
+check("explain plus action still apod", N.detectNasaCommand("aaj ki NASA photo kya hai, dikhao")?.kind === "apod");
+check("earth events beats satellite word", N.detectNasaCommand("satellite se dekhi gayi dharti ki ghatna dikhao")?.kind === "eonet");
+const satReply = N.formatNasaGuideReply("satellite", "hi");
+check("satellite guide honest, offers doors", satReply.includes("live position") && satReply.includes("aaj ki NASA photo dikhao") && satReply.includes("Sanni Thakur"));
+check("menu guide lists four doors", ["APOD", "asteroid", "space weather", "earth events"].every((w) => N.formatNasaGuideReply("menu", "hi").includes(w)));
+
 /* ---- routing priority: NASA wins over fal/video + image gen ---- */
 check("fal veto: NASA photo is not fal", F.detectFalIntent("aaj ki NASA photo dikhao") === null);
 check("fal veto: APOD dikhao", F.detectFalIntent("APOD photo dikhao") === null);
 check("fal veto: asteroid video dikhao", F.detectFalIntent("asteroid paas aa raha hai, video dikhao") === null);
 check("fal veto: space weather photo", F.detectFalIntent("space weather ki photo dikhao") === null);
 check("fal veto: earth events photo", F.detectFalIntent("earth events ki photo dikhao") === null);
+check("fal veto: devanagari NASA photo is not fal", F.detectFalIntent("नासा की आज की फोटो दिखाओ") === null);
+check("fal veto: satellite guide is not fal", F.detectFalIntent("satellite abhi kahan hai, photo dikhao") === null);
 check("own photo video still fal", F.detectFalIntent("meri is photo se video banao") === "video");
 check("own photo avatar still fal", F.detectFalIntent("mera avatar banao") === "video");
 check("own photo image still fal", F.detectFalIntent("meri photo se ek achhi image banao") === "image");
@@ -151,6 +172,18 @@ check("stale reply marked cached", N.formatNasaReply(stale, "hi").includes("quot
 
 // normalize guard: empty/garbage payload -> null, never invented picture
 check("normalize garbage null", N.normalizeApodBasic([]) === null && N.normalizeApodBasic(null) === null && N.normalizeApodBasic([{ title: "" }]) === null);
+
+/* ---- live-call NASA tool (2026-12-14) ---- */
+const liveTools = readFileSync(join(ROOT, "lib/live-tools.ts"), "utf-8");
+check("live tool get_nasa_data declared", liveTools.includes('name: "get_nasa_data"') && liveTools.includes('"apod", "neows", "donki", "eonet", "satellite", "menu"'));
+check("live line tells model to call nasa tool", liveTools.includes("call get_nasa_data"));
+const liveRoute = readFileSync(join(ROOT, "app/api/live-tools/route.ts"), "utf-8");
+check("live route runs fetchNasa server-side", liveRoute.includes('name === "get_nasa_data"') && liveRoute.includes("fetchNasa(kind as NasaKind"));
+check("live route satellite guide deterministic", liveRoute.includes('kind === "satellite" || kind === "menu"'));
+const liveCore = readFileSync(join(ROOT, "lib/gemini-live-core.ts"), "utf-8");
+check("live prompt: nasa tool on this call", liveCore.includes("on THIS call you have the get_nasa_data tool"));
+check("live prompt: no cannot-fetch nasa line", !liveCore.includes("On this voice call you cannot fetch or show it yourself"));
+check("chat route guide before fal", routeSrc.includes('nasaCmd.kind === "satellite"') && routeSrc.indexOf("formatNasaGuideReply") < routeSrc.indexOf("detectFalIntent(lastUser.content)"));
 
 /* ---- source hygiene: key read server-side only ---- */
 const chatBox = readFileSync(join(ROOT, "components/ChatBox.tsx"), "utf-8");

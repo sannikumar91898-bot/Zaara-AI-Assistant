@@ -25,7 +25,7 @@ import {
   parseLightCurve,
   simulateLightCurve,
 } from "@/lib/exoplanet-live";
-import { detectNasaCommand, fetchNasa, formatNasaReply } from "@/lib/nasa";
+import { detectNasaCommand, fetchNasa, formatNasaGuideReply, formatNasaReply, type NasaKind } from "@/lib/nasa";
 import type { CodeIntent } from "@/lib/code";
 import { detectPublishIntent, instagramStatus, youtubeStatus } from "@/lib/publish";
 import { detectConnectGuideIntent, formatConnectGuide } from "@/lib/connect-guides";
@@ -1596,8 +1596,20 @@ export async function POST(req: NextRequest) {
   // honest, never invented data. Kids get the same facts, calm frame.
   if (lastUser) {
     const nasaCmd = detectNasaCommand(lastUser.content);
+    if (nasaCmd && (nasaCmd.kind === "satellite" || nasaCmd.kind === "menu")) {
+      // Deterministic guide (2026-12-14): satellite live tracking /
+      // camera does not exist and general NASA asks get the menu of
+      // real doors — answered here, never improvised by the model.
+      return NextResponse.json({
+        reply: formatNasaGuideReply(nasaCmd.kind, locale),
+        offline: false,
+        model: `nasa-${nasaCmd.kind}`,
+        mode: "nasa",
+        toolsUsed: [],
+      });
+    }
     if (nasaCmd) {
-      const result = await fetchNasa(nasaCmd.kind);
+      const result = await fetchNasa(nasaCmd.kind as NasaKind);
       return NextResponse.json({
         reply: formatNasaReply(result, locale, {
           kids: normalizeAudienceMode(body.audienceMode) === "kids",

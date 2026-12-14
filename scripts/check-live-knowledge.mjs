@@ -62,7 +62,8 @@ for (const needle of [
   "in-app Browser page", "/browser", "Chrome extension",
   "reads the current tab only when the user taps",
   "cannot control the user's own Chrome, their tabs or their history",
-  "never claim they do not exist",
+  "never claim they do not exist", "get_nasa_data",
+  "on THIS call you have the get_nasa_data tool",
 ]) {
   check(`live line knows: ${needle.slice(0, 44)}`, liveCore.includes(needle));
 }

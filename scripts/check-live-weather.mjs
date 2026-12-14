@@ -29,6 +29,8 @@ for (const needle of [
   "LIVE_TOOL_DECLARATIONS",
   'name: "get_weather"',
   'name: "search_web"',
+  'name: "get_nasa_data"',
+  "call get_nasa_data",
   "you HAVE tools here, use them, never refuse",
   'never say \\"live search main nahi kar sakti\\"',
   "never invent a temperature, price, score or headline",
@@ -66,6 +68,8 @@ for (const needle of [
   "process.env.TAVILY_API_KEY",
   "CALL_LIMIT",
   "Unknown tool.",
+  'name === "get_nasa_data"',
+  "fetchNasa(kind as NasaKind",
   "man se mat banao",
 ]) check(`route: ${needle.slice(0, 46)}`, route.includes(needle));
 
@@ -81,7 +85,7 @@ check("cancelled results dropped", live.includes("cancelledToolIds"));
 /* ---- chat persona EN+HI ---- */
 for (const needle of [
   "Weather and real-time search: you CAN check these",
-  "get_weather and search_web tools",
+  "get_weather, search_web and get_nasa_data tools",
   "Mausam aur real-time search: tum ye check KAR sakti ho",
   "temperature, khabar, price ya score man se kabhi mat banao",
 ]) check(`persona: ${needle.slice(0, 46)}`, persona.includes(needle));

@@ -30,13 +30,19 @@
  */
 
 import type { Locale } from "./types";
-import { detectNasaCommand, type NasaCommand, type NasaKind } from "./nasa-intent";
+import {
+  detectNasaCommand,
+  formatNasaGuideReply,
+  type NasaCommand,
+  type NasaGuideKind,
+  type NasaKind,
+} from "./nasa-intent";
 
 // Detection lives in lib/nasa-intent.ts (pure, client-safe) so the
 // chat UI and fal/image intent can honour NASA priority too.
 // Re-exported here so existing server imports keep working.
-export { detectNasaCommand };
-export type { NasaCommand, NasaKind };
+export { detectNasaCommand, formatNasaGuideReply };
+export type { NasaCommand, NasaGuideKind, NasaKind };
 
 /** Boolean only — the value itself never leaves the server. */
 export function nasaConfigured(env: Record<string, string | undefined> = process.env): boolean {
