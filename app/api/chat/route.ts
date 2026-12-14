@@ -316,6 +316,7 @@ async function callGroqOnce(
   history: IncomingMessage[],
   maxTokens: number,
   attempt: number,
+  temperature = 0.7,
 ): Promise<GroqResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), CHAT_CONFIG.timeoutMs);
@@ -329,7 +330,7 @@ async function callGroqOnce(
       body: JSON.stringify({
         model: CHAT_CONFIG.model,
         messages: [{ role: "system", content: system }, ...history],
-        temperature: 0.7,
+        temperature,
         max_tokens: maxTokens,
       }),
       signal: controller.signal,
@@ -363,6 +364,7 @@ async function callOpenRouterOnce(
   history: IncomingMessage[],
   maxTokens: number,
   attempt: number,
+  temperature = 0.7,
 ): Promise<GroqResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), OPENROUTER_CONFIG.timeoutMs);
@@ -378,7 +380,7 @@ async function callOpenRouterOnce(
       body: JSON.stringify({
         model: OPENROUTER_CONFIG.model,
         messages: [{ role: "system", content: system }, ...history],
-        temperature: 0.7,
+        temperature,
         max_tokens: maxTokens,
       }),
       signal: controller.signal,
@@ -410,6 +412,7 @@ async function callGeminiOnce(
   system: string,
   history: IncomingMessage[],
   maxTokens: number,
+  temperature = 0.7,
 ): Promise<GroqResult> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), GEMINI_CONFIG.timeoutMs);
@@ -428,7 +431,7 @@ async function callGeminiOnce(
             role: m.role === "assistant" ? "model" : "user",
             parts: [{ text: m.content }],
           })),
-          generationConfig: { temperature: 0.7, maxOutputTokens: maxTokens },
+          generationConfig: { temperature, maxOutputTokens: maxTokens },
         }),
         signal: controller.signal,
       },
@@ -596,6 +599,7 @@ async function startStreamAttempt(
   history: IncomingMessage[],
   maxTokens: number,
   controller: AbortController,
+  temperature = 0.7,
 ): Promise<StartedStream | null> {
   const timeout = setTimeout(() => controller.abort(), FIRST_BYTE_TIMEOUT_MS);
   let res: Response;
@@ -615,7 +619,7 @@ async function startStreamAttempt(
               role: m.role === "assistant" ? "model" : "user",
               parts: [{ text: m.content }],
             })),
-            generationConfig: { temperature: 0.7, maxOutputTokens: maxTokens },
+            generationConfig: { temperature, maxOutputTokens: maxTokens },
           }),
           signal: controller.signal,
         },
@@ -631,7 +635,7 @@ async function startStreamAttempt(
         body: JSON.stringify({
           model: attempt.model,
           messages: [{ role: "system", content: system }, ...history],
-          temperature: 0.7,
+          temperature,
           max_tokens: maxTokens,
           stream: true,
         }),
@@ -773,6 +777,7 @@ async function streamSimpleReply(
   locale: Locale,
   medicalLocale: "hi" | "en" | null = null,
   medicalCard: string | null = null,
+  temperature = 0.7,
 ): Promise<ReadableStream<Uint8Array> | null> {
   const groqKey = process.env.GROQ_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -808,7 +813,7 @@ async function streamSimpleReply(
     attempts.map((attempt) => {
       const controller = new AbortController();
       return {
-        start: () => startStreamAttempt(attempt, system, history, maxTokens, controller),
+        start: () => startStreamAttempt(attempt, system, history, maxTokens, controller, temperature),
         cancel: () => controller.abort(),
       };
     }),
@@ -2005,6 +2010,14 @@ export async function POST(req: NextRequest) {
   // Code answers get the detailed budget — a half-finished code block
   // is worse than a long answer.
   const maxTokens = codeIntent ? MAX_TOKENS_DETAILED : detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
+  // Coding tuning (benchmark round 2, 2026-12-14): code answers run
+  // cold (0.2) for exact syntax/output; warm chat stays 0.7.
+  const mathLogicAsk = Boolean(
+    lastUser &&
+      /\d/.test(lastUser.content) &&
+      /(hisaab|calculate|calculation|kitna|kitni|solve|equation|formula|step-by-step)/i.test(lastUser.content),
+  );
+  const chatTemperature = codeIntent || mathLogicAsk ? 0.2 : 0.7;
 
   // Language of this turn, detected from the user's own words — not
   // hard-coded to Hindi/English. The UI locale stays hi/en; this only
@@ -2220,6 +2233,7 @@ export async function POST(req: NextRequest) {
             timeline: lastUser?.content,
           })
         : null,
+      chatTemperature,
     );
     if (stream) {
       return new Response(stream, {
@@ -2244,7 +2258,7 @@ export async function POST(req: NextRequest) {
   const providerDetails: string[] = [];
   if (groqKey) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt);
+      const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt, chatTemperature);
       if (result.ok) {
         const finished = await maybeFinish(
           applyReplyPolish(stripStageDirections(result.reply)),
@@ -2274,7 +2288,7 @@ export async function POST(req: NextRequest) {
   // can talk romance freely where Gemini's filter refuses.
   if (openRouterKey) {
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt);
+      const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt, chatTemperature);
       if (result.ok) {
         const finished = await maybeFinish(
           applyReplyPolish(stripStageDirections(result.reply)),
@@ -2302,7 +2316,7 @@ export async function POST(req: NextRequest) {
 
   // 3) Gemini backup — e.g. when Groq signup is blocked or Groq stays down.
   if (geminiKey) {
-    const geminiResult = await callGeminiOnce(geminiKey, systemForChat, history, maxTokens);
+    const geminiResult = await callGeminiOnce(geminiKey, systemForChat, history, maxTokens, chatTemperature);
     if (geminiResult.ok) {
       const finished = await finishLongReply(
         applyReplyPolish(stripStageDirections(geminiResult.reply)),

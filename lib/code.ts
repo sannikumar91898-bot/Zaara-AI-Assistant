@@ -674,7 +674,18 @@ export function codeSystemInstruction(language: string, kind: string, locale: Lo
     `how to run it. Keep the code compact so it fits. If the user asked to explain/fix pasted code, ` +
     `quote the fixed code fully in the block. Never run shell commands, never access files/env/secrets. ` +
     `Python/numpy care: write np.linspace / np.arange / np.median — NEVER a doubled module prefix ` +
-    `like np.np.linspace (a real bug a user caught, 2026-12-13), and never range() with a float step.`
+    `like np.np.linspace (a real bug a user caught, 2026-12-13), and never range() with a float step. ` +
+    // Benchmark round 2 (2026-12-14): Zaara stated [10, 20] for BOTH
+    // prints (first was [10]) and broke indentation after
+    // "if readings is None:". Simulate, don't guess.
+    `OUTPUT ACCURACY (benchmark bug, 2026-12-14): before stating any output, silently simulate the ` +
+    `code line by line in order and write each print's output separately, exactly as it appears at ` +
+    `that moment — a list/dict printed early shows its state THEN, not after later appends/mutations ` +
+    `(first print [10], second [10, 20] — never repeat the final state for every print). ` +
+    `INDENTATION: exact 4 spaces per level; the line after def/if/elif/else/for/while/try/with is ` +
+    `always indented one more level, and dedent only when the block truly ends — re-scan the whole ` +
+    `block once before answering. Warm Hinglish explanation stays, but inside the code block only ` +
+    `exact syntax matters; explain with one simple everyday example when the user seems to be learning.`
   );
 }
 

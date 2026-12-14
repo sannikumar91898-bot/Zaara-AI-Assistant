@@ -100,5 +100,12 @@ check("fits-in-window gives empty summary", R.buildRollingSummary(msgs.slice(-12
 check("summary capped", summary.length <= 700);
 check("empty input safe", R.buildRollingSummary([], 12) === "");
 
+/* --- Coding tuning (benchmark round 2) --- */
+const codeTs = readFileSync(join(ROOT, "lib/code.ts"), "utf-8");
+check("coding temperature cold 0.2, chat warm 0.7", route.includes("codeIntent || mathLogicAsk ? 0.2 : 0.7"));
+check("all provider paths take temperature", (route.match(/temperature = 0\.7/g) || []).length >= 5);
+check("output tracing rule in code instruction", codeTs.includes("simulate the") && codeTs.includes("first print [10], second [10, 20]"));
+check("indentation rule in code instruction", codeTs.includes("exact 4 spaces per level"));
+
 console.log(`\n${pass}/${pass + fail} PASS`);
 process.exit(fail ? 1 : 0);
