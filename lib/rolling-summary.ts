@@ -22,12 +22,12 @@ export interface SummaryMessage {
   content: string;
 }
 
-const MAX_SUMMARY_CHARS = 700;
-const MAX_FACTS = 8;
+const MAX_SUMMARY_CHARS = 900;
+const MAX_FACTS = 10;
 
 /** Identifiers worth keeping verbatim: error codes, IDs, versions. */
 const IDENTIFIER_RE =
-  /\b(?:error(?:\s*code)?|code|id|otp|pin|version|model|order|ticket|roll(?:\s*no)?)\s*[:#-]?\s*[A-Za-z0-9][A-Za-z0-9_-]{2,}\b|\b[A-Z]{2,}[-_]\d[A-Za-z0-9_-]*\b|\b[A-Za-z]{1,4}\d{3,}[A-Za-z0-9_-]*\b/g;
+  /\b(?:error(?:\s*code)?|code|id|otp|pin|version|model|order|ticket|roll(?:\s*no)?)\s*[:#-]?\s*[A-Za-z0-9][A-Za-z0-9_-]{2,}\b|\b[A-Z]{2,}[-_]\d[A-Za-z0-9_-]*\b|\b[A-Za-z]{1,4}\d{3,}[A-Za-z0-9_-]*\b|\b(?:error|gateway|timeout|api)[^0-9]{0,20}\d{3}\b|\b\d{3}\s*(?:gateway|timeout|error)\b/gi;
 
 /** Stated facts: remember-this, my name/age/city, numbers with units. */
 const FACT_RE =
@@ -75,10 +75,12 @@ export function buildRollingSummary(
     // in the user's own words (clipped), never paraphrased.
     if (ids.length || FACT_RE.test(text)) push(text);
   }
-  // Topics: first and last older user messages frame the arc.
-  push(`Earlier topic: ${clip(olderUser[0].content, 110)}`);
-  if (olderUser.length > 1) {
-    push(`Later earlier topic: ${clip(olderUser[olderUser.length - 1].content, 110)}`);
+  // Topics: one short line per older user message, so "kitne
+  // topics par baat hui" can be answered from the summary alone
+  // (memory-test failure 2026-12-14: early topics + Error 504
+  // were forgotten once they slid out of the window).
+  for (const m of olderUser.slice(0, 8)) {
+    push(`Earlier user topic: ${clip(m.content, 90)}`);
   }
 
   const body = facts.map((f) => `- ${f}`).join("\n");

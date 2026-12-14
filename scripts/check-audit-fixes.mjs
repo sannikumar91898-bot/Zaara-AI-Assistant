@@ -97,8 +97,18 @@ const summary = R.buildRollingSummary(msgs, 12);
 check("old error code survives window", summary.includes("ERR-4821"));
 check("summary labelled as earlier words", summary.includes("Earlier in this same conversation"));
 check("fits-in-window gives empty summary", R.buildRollingSummary(msgs.slice(-12), 12) === "");
-check("summary capped", summary.length <= 700);
+check("summary capped", summary.length <= 900);
 check("empty input safe", R.buildRollingSummary([], 12) === "");
+const longChat = [
+  { role: "user", content: "API 504 Gateway Timeout de rahi hai, kya check karu?" },
+  { role: "assistant", content: "jawab" },
+  { role: "user", content: "3 geele kapde 2 ghante me sookhte hain, 9 kapde kitne ghante?" },
+  { role: "assistant", content: "jawab" },
+  ...Array.from({ length: 12 }, (_, i) => ({ role: i % 2 ? "assistant" : "user", content: `baad ki baat ${i}` })),
+];
+const longSummary = R.buildRollingSummary(longChat, 12);
+check("error 504 survives window", longSummary.includes("504"));
+check("early topics listed in summary", longSummary.includes("kapde") && longSummary.includes("Earlier user topic"));
 
 /* --- Coding tuning (benchmark round 2) --- */
 const codeTs = readFileSync(join(ROOT, "lib/code.ts"), "utf-8");
