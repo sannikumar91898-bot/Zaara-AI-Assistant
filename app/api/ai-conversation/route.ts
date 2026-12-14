@@ -257,6 +257,10 @@ export async function POST(req: NextRequest) {
       engineLabel: AI_CONVERSATION_ENGINE_LABELS[usedEngine],
     },
     engines: plan,
+    // Server-normalized mode + Soft/Tez intensity actually used
+    // (kids mode always comes back "soft", whatever was sent).
+    mode: request.mode,
+    intensity: request.intensity,
     turnIndex: request.turnIndex,
     totalTurns: request.turnIndex + 1,
     batchTurns: request.batchTurns,

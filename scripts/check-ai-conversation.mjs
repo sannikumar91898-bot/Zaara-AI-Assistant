@@ -117,5 +117,55 @@ check("page judge vote after stop/finish", page.includes('phase === "finished"')
 check("page transcript continues across batches", page.includes("turnsRef.current = [...history]") && page.includes("aiConversationContextHistory(history)"));
 check("route batch response fields", route.includes("batchDone") && route.includes("totalTurns"));
 
+
+// Roast Battle + Soft/Tez personality switch.
+check("roast mode normalized", m.normalizeAiConversationMode("roast") === "roast" && m.normalizeAiConversationMode("gaali") === "conversation");
+check("roast default tez, debate default soft", m.aiConversationDefaultIntensity("roast") === "tez" && m.aiConversationDefaultIntensity("debate") === "soft" && m.aiConversationDefaultIntensity("conversation") === "soft");
+const roastReq = m.normalizeAiConversationRequest({ mode: "roast", topic: "chai vs coffee", zaaraLanguageId: "hinglish", partnerLanguageId: "hinglish", turnIndex: 1, batchTurns: 6, kids: false, history: [{ speaker: "zaara", languageId: "hinglish", text: "Chai bina subah adhuri hai." }] });
+check("roast request defaults tez server-side", roastReq?.mode === "roast" && roastReq?.intensity === "tez");
+const roastPrompt = m.buildAiConversationPrompt(roastReq);
+check("roast prompt kadak taana point-by-point", roastPrompt.system.includes("Roast Battle") && roastPrompt.system.includes("kadak taana") && roastPrompt.system.includes("point-by-point"));
+check("roast prompt aag hogi gaali nahi", roastPrompt.system.includes("aag hogi, gaali nahi hogi") && roastPrompt.system.includes("NO gaali or profanity"));
+check("roast prompt no hate/personal/protected", roastPrompt.system.includes("no protected-class attacks") && roastPrompt.system.includes("never about a real person"));
+check("roast prompt judge fire point + vote", roastPrompt.system.includes("user is the judge") && roastPrompt.system.includes("fire point"));
+check("roast prompt 2-4 sentences + script rule", roastPrompt.system.includes("2 to 4 short") && roastPrompt.system.includes("Roman (Latin) letters ONLY"));
+check("roast prompt honest AI identity", roastPrompt.system.includes("never a real human"));
+const softRoastReq = m.normalizeAiConversationRequest({ mode: "roast", intensity: "soft", topic: "chai vs coffee", turnIndex: 0, batchTurns: 6, history: [] });
+const softRoastPrompt = m.buildAiConversationPrompt(softRoastReq);
+check("soft roast gentle, never kadak", softRoastReq?.intensity === "soft" && softRoastPrompt.system.includes("friendly teasing") && softRoastPrompt.system.includes("never kadak") && !softRoastPrompt.system.includes("Tez Roast Battle"));
+check("tez vs soft roast prompts differ", roastPrompt.system !== softRoastPrompt.system);
+const tezDebateReq = m.normalizeAiConversationRequest({ mode: "debate", intensity: "tez", topic: "mobile", turnIndex: 1, batchTurns: 6, history: [{ speaker: "zaara", languageId: "hi", text: "पक्ष।" }] });
+const tezDebatePrompt = m.buildAiConversationPrompt(tezDebateReq);
+check("tez debate sharper than soft debate", tezDebateReq?.intensity === "tez" && tezDebatePrompt.system.includes("Tez behas") && tezDebatePrompt.system !== debatePrompt.system && debatePrompt.system.includes("win with logic and kindness"));
+check("invalid intensity falls back to mode default", m.normalizeAiConversationIntensity("full-fight", "roast", false) === "tez" && m.normalizeAiConversationIntensity(undefined, "debate", false) === "soft");
+const kidsRoastReq = m.normalizeAiConversationRequest({ mode: "roast", intensity: "tez", topic: "animals", turnIndex: 1, batchTurns: 6, kids: true, history: [{ speaker: "zaara", languageId: "hi", text: "बिल्ली प्यारी है।" }] });
+check("kids roast tez forced soft server-side", kidsRoastReq?.intensity === "soft");
+const kidsRoastPrompt = m.buildAiConversationPrompt(kidsRoastReq);
+check("kids roast kind teasing only, never kadak", kidsRoastPrompt.system.includes("kind friendly teasing only") && kidsRoastPrompt.system.includes("never kadak") && !kidsRoastPrompt.system.includes("Tez Roast Battle"));
+check("kids debate tez forced soft", m.normalizeAiConversationIntensity("tez", "debate", true) === "soft");
+const fireTurns = [
+  { speaker: "zaara", name: "Zaara", languageId: "hinglish", text: "Kadak jawab.", engineLabel: "Gemini", fire: true },
+  { speaker: "noor", name: "Noor", languageId: "hinglish", text: "Usse kadak.", fire: true },
+  { speaker: "zaara", name: "Zaara", languageId: "hinglish", text: "Aakhri taana.", fire: true },
+  { speaker: "noor", name: "Noor", languageId: "hinglish", text: "Halka jawab." },
+];
+const fireScore = m.aiConversationFireScore(fireTurns);
+check("fire score counts user points only", fireScore.zaara === 2 && fireScore.noor === 1);
+const roastTranscript = m.formatAiConversationTranscript("chai vs coffee", fireTurns, { mode: "roast", intensity: "tez", judgeVote: "zaara" });
+check("roast transcript mode+intensity+score+vote+credit", roastTranscript.includes("Roast Battle") && roastTranscript.includes("Personality: Tez") && roastTranscript.includes("Score: Zaara 🔥 2 · Noor 🔥 1") && roastTranscript.includes("Judge vote: Zaara wins") && roastTranscript.includes("Created & Architected by Sanni Thakur"));
+check("roast transcript fire marker per turn", roastTranscript.includes("🔥: Kadak jawab."));
+const roastFinalReq = m.normalizeAiConversationRequest({ mode: "roast", topic: "chai", turnIndex: 5, batchTurns: 6, finalTurn: true, history: mkHistory(0, 5) });
+check("roast final turn closing roast to judge", m.buildAiConversationPrompt(roastFinalReq).system.includes("closing roast"));
+check("page roast battle mode + start", page.includes("Roast Battle") && page.includes("Start Roast Battle"));
+check("page soft/tez switch labels", page.includes("Soft — warm and gentle") && page.includes("Tez — sharp, kadak taana") && page.includes('aria-label="Personality"'));
+check("page roast defaults tez via mode switch", page.includes("aiConversationDefaultIntensity(m.id)"));
+check("page kids tez disabled + soft note", page.includes('kids && it.id === "tez"') && page.includes("Kids mode: Soft only"));
+check("page fire point toggle button 44px", page.includes("Give fire point") && page.includes("toggleFire(i)") && page.includes("min-h-[44px] min-w-[44px]"));
+check("page live scoreboard", page.includes('aria-label="Scoreboard"') && page.includes("aiConversationFireScore(turns)"));
+check("page judge vote for roast too", page.includes("competitive && phase === \"finished\"") || page.includes('competitive && phase === "finished"'));
+check("page sends intensity, transcript has score", page.includes("intensity: sess.intensity") && page.includes("score: fireScore"));
+check("route echoes server-normalized intensity", route.includes("intensity: request.intensity") && route.includes("mode: request.mode"));
+check("no gaali mode anywhere", !/mode:\s*"gaali"|"gaali"\s*as const/.test(lib + page));
+
 console.log(`\n${pass}/${pass + fail} PASS`);
 if (fail) process.exit(1);

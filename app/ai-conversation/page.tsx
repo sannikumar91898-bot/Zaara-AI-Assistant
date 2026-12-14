@@ -11,10 +11,14 @@ import {
   AI_CONVERSATION_STORAGE_KEY,
   aiConversationBatchNumber,
   aiConversationContextHistory,
+  aiConversationDefaultIntensity,
+  aiConversationFireScore,
+  aiConversationIsCompetitive,
   aiConversationLanguage,
   aiConversationTopicProblem,
   formatAiConversationTranscript,
   type AiConversationEnginePlan,
+  type AiConversationIntensity,
   type AiConversationJudgeVote,
   type AiConversationMode,
   type AiConversationSpeaker,
@@ -33,6 +37,11 @@ import { loadProfile } from "@/lib/memory";
  * "Keep going until Stop" runs batch after batch until Stop.
  * Quota honesty: every turn spends free AI quota and the server
  * rate-limits per connection, so a long run can pause honestly.
+ * Roast Battle + Soft/Tez switch: kadak taana, point-by-point
+ * jawab, a real user-awarded fire point per turn with a live
+ * scoreboard, judge vote at the end — aag hogi, gaali nahi hogi.
+ * Roast defaults Tez, debate defaults Soft; kids mode forces
+ * Soft (kind friendly teasing only, never kadak) on the server.
  * Stop ends fetching + speech at once; the judge vote appears
  * after Stop or Finish. Voices are the
  * free browser voices with different pitch per character; if the
@@ -46,6 +55,7 @@ type Phase = "idle" | "running" | "paused" | "finished";
 
 interface Session {
   mode: AiConversationMode;
+  intensity: AiConversationIntensity;
   topic: string;
   zaaraLanguageId: string;
   partnerLanguageId: string;
@@ -105,6 +115,7 @@ export default function AiConversationPage() {
   const [hasSaved, setHasSaved] = useState(false);
   const [engines, setEngines] = useState<AiConversationEnginePlan | null>(null);
   const [mode, setMode] = useState<AiConversationMode>("conversation");
+  const [intensity, setIntensity] = useState<AiConversationIntensity>("soft");
   const [judgeVote, setJudgeVote] = useState<AiConversationJudgeVote | "">("");
   const stopRef = useRef(false);
   const turnsRef = useRef<AiConversationTurn[]>([]);
@@ -140,7 +151,7 @@ export default function AiConversationPage() {
       try {
         localStorage.setItem(
           AI_CONVERSATION_STORAGE_KEY,
-          formatAiConversationTranscript(sess.topic, history, { mode: sess.mode, judgeVote: vote }),
+          formatAiConversationTranscript(sess.topic, history, { mode: sess.mode, intensity: sess.intensity, judgeVote: vote }),
         );
         setHasSaved(true);
       } catch {
@@ -176,6 +187,7 @@ export default function AiConversationPage() {
               signal: controller.signal,
               body: JSON.stringify({
                 mode: sess.mode,
+                intensity: sess.intensity,
                 topic: sess.topic,
                 zaaraLanguageId: sess.zaaraLanguageId,
                 partnerLanguageId: sess.partnerLanguageId,
@@ -221,9 +233,11 @@ export default function AiConversationPage() {
           if (!autoContinue) {
             setPhase("paused");
             setNotice(
-              sess.mode === "debate"
-                ? `Batch complete — ${history.length} turns so far. Continue the behas, keep going until Stop, or Finish and vote as judge.`
-                : `Batch complete — ${history.length} turns so far. Continue for another batch, keep going until Stop, or Finish.`,
+              sess.mode === "roast"
+                ? `Batch complete — ${history.length} turns so far. Give fire points, Continue the roast, keep going until Stop, or Finish and vote as judge.`
+                : sess.mode === "debate"
+                  ? `Batch complete — ${history.length} turns so far. Continue the behas, keep going until Stop, or Finish and vote as judge.`
+                  : `Batch complete — ${history.length} turns so far. Continue for another batch, keep going until Stop, or Finish.`,
             );
             return;
           }
@@ -235,7 +249,7 @@ export default function AiConversationPage() {
         saveTranscript(sess, history, "");
         setPhase("finished");
         setNotice(
-          sess.mode === "debate" && history.length >= 2
+          aiConversationIsCompetitive(sess.mode) && history.length >= 2
             ? "Stopped. You are the judge — vote below."
             : "Stopped. You can start a new conversation any time.",
         );
@@ -245,7 +259,7 @@ export default function AiConversationPage() {
           saveTranscript(sess, history, "");
           setPhase("finished");
           setNotice(
-            sess.mode === "debate" && history.length >= 2
+            aiConversationIsCompetitive(sess.mode) && history.length >= 2
               ? "Stopped. You are the judge — vote below."
               : "Stopped. You can start a new conversation any time.",
           );
@@ -281,7 +295,7 @@ export default function AiConversationPage() {
     if (sess) saveTranscript(sess, turnsRef.current, judgeVote);
     setPhase("finished");
     setNotice(
-      sess?.mode === "debate" && turnsRef.current.length >= 2
+      sess && aiConversationIsCompetitive(sess.mode) && turnsRef.current.length >= 2
         ? "Finished. You are the judge — vote below."
         : "Finished. You can start a new conversation any time.",
     );
@@ -295,6 +309,8 @@ export default function AiConversationPage() {
     }
     const sess: Session = {
       mode,
+      // Kids mode is soft only — the server enforces this too.
+      intensity: kids ? "soft" : intensity,
       topic: topic.trim(),
       zaaraLanguageId,
       partnerLanguageId,
@@ -309,7 +325,7 @@ export default function AiConversationPage() {
     turnsRef.current = [];
     setTurns([]);
     void runBatches(sess, false);
-  }, [mode, topic, kids, maxTurns, zaaraLanguageId, partnerLanguageId, voiceOn, saveOn, runBatches]);
+  }, [mode, intensity, topic, kids, maxTurns, zaaraLanguageId, partnerLanguageId, voiceOn, saveOn, runBatches]);
 
   const continueBatches = useCallback(
     (autoContinue: boolean) => {
@@ -322,12 +338,31 @@ export default function AiConversationPage() {
   );
 
   const activeMode = session?.mode ?? mode;
+  const activeIntensity: AiConversationIntensity = kids
+    ? "soft"
+    : (session?.intensity ?? intensity);
+  const competitive = aiConversationIsCompetitive(activeMode);
+  const fireScore = aiConversationFireScore(turns);
   const transcript = formatAiConversationTranscript(session?.topic ?? (topic.trim() || "—"), turns, {
     mode: activeMode,
+    intensity: activeIntensity,
     judgeVote,
+    score: fireScore,
   });
   // Judge vote opens after Stop or Finish — however many batches ran.
-  const debateFinished = activeMode === "debate" && phase === "finished" && turns.length >= 2;
+  const debateFinished = competitive && phase === "finished" && turns.length >= 2;
+
+  /** Real user-awarded fire point per turn — tap again to remove it. */
+  const toggleFire = (index: number) => {
+    const next = turnsRef.current.map((t, i) =>
+      i === index ? { ...t, fire: !t.fire } : t,
+    );
+    turnsRef.current = next;
+    setTurns(next);
+    if (sessionRef.current && phase === "finished") {
+      saveTranscript(sessionRef.current, next, judgeVote);
+    }
+  };
   const batchTurns = session?.batchTurns ?? maxTurns;
   const inputsLocked = running || phase === "paused";
 
@@ -379,6 +414,7 @@ export default function AiConversationPage() {
           [
             { id: "conversation" as const, label: "Conversation" },
             { id: "debate" as const, label: "Debate" },
+            { id: "roast" as const, label: "Roast Battle" },
           ]
         ).map((m) => (
           <button
@@ -386,7 +422,7 @@ export default function AiConversationPage() {
             type="button"
             disabled={inputsLocked}
             aria-pressed={mode === m.id}
-            onClick={() => { setMode(m.id); setJudgeVote(""); }}
+            onClick={() => { setMode(m.id); setIntensity(aiConversationDefaultIntensity(m.id)); setJudgeVote(""); }}
             className={`min-h-[44px] flex-1 rounded-xl border px-3 text-sm font-medium ${
               mode === m.id
                 ? "border-pink-400 bg-pink-500/20 text-white"
@@ -402,6 +438,49 @@ export default function AiConversationPage() {
           Debate: Zaara argues FOR the topic, {AI_CONVERSATION_PARTNER_NAME} argues AGAINST — respectful behas,
           point by point. You are the judge and vote at the end.
         </p>
+      )}
+      {mode === "roast" && (
+        <p className="mt-2 rounded-xl border border-orange-400/40 bg-orange-400/10 px-3 py-2 text-sm leading-6 text-orange-100">
+          Roast Battle 🔥 Zaara argues FOR, {AI_CONVERSATION_PARTNER_NAME} argues AGAINST — kadak taana,
+          point-by-point jawab, har baari par score. Aag hogi, gaali nahi hogi: sharp wit only,
+          no profanity, no personal attacks. Tap 🔥 on any turn to award a fire point;
+          you are the judge and vote at the end.
+        </p>
+      )}
+      {mode !== "conversation" && (
+        <div className="mt-3">
+          <span className="text-sm font-medium">Personality</span>
+          <div className="mt-1 flex gap-2" role="group" aria-label="Personality">
+            {(
+              [
+                { id: "soft" as const, label: "Soft — warm and gentle" },
+                { id: "tez" as const, label: "Tez — sharp, kadak taana" },
+              ]
+            ).map((it) => (
+              <button
+                key={it.id}
+                type="button"
+                disabled={inputsLocked || (kids && it.id === "tez")}
+                aria-pressed={activeIntensity === it.id}
+                onClick={() => setIntensity(it.id)}
+                className={`min-h-[44px] flex-1 rounded-xl border px-3 text-sm font-medium ${
+                  activeIntensity === it.id
+                    ? "border-orange-400 bg-orange-500/20 text-white"
+                    : "border-white/15 bg-[#2f2f2f] text-[#d8d8d8]"
+                } disabled:opacity-50`}
+              >
+                {it.label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs leading-5 text-[#a8a8a8]">
+            {kids
+              ? "Kids mode: Soft only — kind friendly teasing, never kadak."
+              : mode === "roast"
+                ? "Roast Battle starts Tez by default. Tez is sharp wit — never gaali, never personal."
+                : "Debate starts Soft by default. Switch to Tez for a firmer, sharper behas — still clean words only."}
+          </p>
+        </div>
       )}
       <p className="mt-2 text-sm leading-6 text-[#bdbdbd]">
         Engines: Zaara runs on {engines?.zaaraLabel ?? "Gemini"} · {AI_CONVERSATION_PARTNER_NAME} runs on{" "}
@@ -424,7 +503,7 @@ export default function AiConversationPage() {
         onChange={(e) => setTopic(e.target.value)}
         disabled={inputsLocked}
         maxLength={160}
-        placeholder={mode === "debate" ? "Debate topic: mobile phones in school, village vs city…" : kids ? "Animals, space, rain, school…" : "Monsoon, friendship, space, village life…"}
+        placeholder={mode === "roast" ? "Roast topic: chai vs coffee, village vs city, online vs offline class…" : mode === "debate" ? "Debate topic: mobile phones in school, village vs city…" : kids ? "Animals, space, rain, school…" : "Monsoon, friendship, space, village life…"}
         className="mt-1 min-h-[44px] w-full rounded-xl border border-white/15 bg-[#2f2f2f] px-3 text-[16px] text-[#ececec] placeholder:text-[#8a8a8a] focus:outline-none focus:ring-2 focus:ring-pink-400/70 disabled:opacity-50"
       />
 
@@ -553,12 +632,16 @@ export default function AiConversationPage() {
             className="min-h-[48px] flex-1 rounded-2xl bg-pink-600 px-4 font-medium text-white transition hover:bg-pink-500 focus:outline-none focus:ring-2 focus:ring-pink-300"
           >
             {phase === "finished"
-              ? mode === "debate"
-                ? "Start new debate"
-                : "Start new conversation"
-              : mode === "debate"
-                ? "Start debate"
-                : "Start conversation"}
+              ? mode === "roast"
+                ? "Start new Roast Battle"
+                : mode === "debate"
+                  ? "Start new debate"
+                  : "Start new conversation"
+              : mode === "roast"
+                ? "Start Roast Battle"
+                : mode === "debate"
+                  ? "Start debate"
+                  : "Start conversation"}
           </button>
         )}
       </div>
@@ -606,9 +689,11 @@ export default function AiConversationPage() {
                 {person.initial}
               </div>
               <p className="mt-2 font-semibold">{person.name}</p>
-              {activeMode === "debate" && (
+              {competitive && (
                 <p className="text-xs font-semibold uppercase tracking-wide text-amber-200">
                   {person.id === "zaara" ? "For" : "Against"}
+                  {" · 🔥 "}
+                  {person.id === "zaara" ? fireScore.zaara : fireScore.noor}
                 </p>
               )}
               <p className="text-xs text-[#bdbdbd]">
@@ -624,6 +709,21 @@ export default function AiConversationPage() {
           );
         })}
       </section>
+      {competitive && (
+        <section
+          aria-label="Scoreboard"
+          className="mt-3 flex items-center justify-center gap-3 rounded-2xl border border-orange-400/30 bg-orange-400/10 px-4 py-3 text-center"
+        >
+          <span className="font-semibold">Scoreboard</span>
+          <span aria-live="polite">
+            Zaara 🔥 {fireScore.zaara} · {AI_CONVERSATION_PARTNER_NAME} 🔥 {fireScore.noor}
+          </span>
+          <span className="text-xs text-[#bdbdbd]">
+            {activeMode === "roast" ? "Roast Battle" : "Debate"} ·{" "}
+            {activeIntensity === "tez" ? "Tez" : "Soft"}
+          </span>
+        </section>
+      )}
       {running && (
         <p className="mt-3 text-center text-sm text-[#bdbdbd]" aria-live="polite">
           Live · Turn {turns.length + (thinkingSpeaker ? 1 : 0)} total · Batch{" "}
@@ -675,6 +775,21 @@ export default function AiConversationPage() {
               )}
             </p>
             <p className="mt-1 leading-7">{turn.text}</p>
+            {competitive && (
+              <button
+                type="button"
+                aria-pressed={Boolean(turn.fire)}
+                aria-label={turn.fire ? `Remove fire point from ${turn.name}` : `Give fire point to ${turn.name}`}
+                onClick={() => toggleFire(i)}
+                className={`mt-2 inline-flex min-h-[44px] min-w-[44px] items-center gap-2 rounded-xl border px-3 text-sm font-medium ${
+                  turn.fire
+                    ? "border-orange-300 bg-orange-500/30 text-white"
+                    : "border-white/15 bg-black/20 text-[#d8d8d8]"
+                }`}
+              >
+                🔥 {turn.fire ? "Fire point given" : "Give fire point"}
+              </button>
+            )}
           </article>
         ))}
         {turns.length === 0 && !running && (
@@ -688,6 +803,10 @@ export default function AiConversationPage() {
       {debateFinished && (
         <section aria-label="Judge vote" className="mt-5 rounded-3xl border border-amber-400/30 bg-amber-400/10 p-4">
           <h2 className="font-semibold">You are the judge — who won?</h2>
+          <p className="mt-1 text-sm text-amber-100">
+            Fire score: Zaara 🔥 {fireScore.zaara} · {AI_CONVERSATION_PARTNER_NAME} 🔥 {fireScore.noor}
+            {" · "}{activeIntensity === "tez" ? "Tez" : "Soft"} {activeMode === "roast" ? "Roast Battle" : "debate"}
+          </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {(
               [

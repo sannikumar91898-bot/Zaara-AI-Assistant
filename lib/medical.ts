@@ -343,7 +343,7 @@ export function ensureMedicalDisclaimer(
 /* ------------------------------------------------------------------ */
 
 const SYMPTOM_RE =
-  /bukhar|\bfever\b|khansi|\bcough\b|gala dard|sore throat|sir dard|headache|pet dard|stomach ?ache|kamar dard|back pain|ghutne? (me|mein) dard|joint pain|jodon me dard|ulti|vomit|dast|diarrhea|loose motion|chakkar|dizziness|rash|khujli|itching|sujan|swelling|saans phool|breathless|dil tez|heartbeat|dhadkan|weight (loss|kam ho gaya)|vazan kam|bukh nahi|appetite|neend nahi aa rahi.*(dard|bukhar)|lakshan|symptom|बुखार|खांसी|दर्द|उल्टी|दस्त|चक्कर/;
+  /bukhar|\bfever\b|kha+nsi|\bcough\b|gala dard|sore throat|sir dard|headache|pet dard|stomach ?ache|kamar dard|back pain|ghutne? (me|mein) dard|joint pain|jodon me dard|ulti|vomit|dast|diarrhea|loose motion|chakkar|dizziness|rash|khujli|itching|sujan|swelling|saans phool|breathless|dil tez|heartbeat|dhadkan|weight (loss|kam ho gaya)|vazan kam|bukh nahi|appetite|neend nahi aa rahi.*(dard|bukhar)|lakshan|symptom|बुखार|खांसी|दर्द|उल्टी|दस्त|चक्कर/;
 const DISEASE_RE =
   /diabetes|sugar ki bimari|sugar ki beemari|hypertension|\bbp (high|low|badha|kam)|blood pressure|asthma|\bdamma\b|thyroid|cancer|dengue|malaria|typhoid|hepatitis|kidney|jigar|liver|heart disease|dil ki bimari|arthritis|gathiya|migraine|adhasisi|pcos|pcod|anemia|khoon ki kami|cholesterol|uric acid|bimari|beemari|बीमारी|डायबिटीज|थायराइड/;
 const REPORT_RE =
@@ -366,17 +366,33 @@ const NOT_PATIENT_RE =
 const RESEARCH_FRAMING_RE =
   /ilaaj khoj|ilaj khoj|khojna hai|khoj karo|khoj nikalo|khoj karna|dhoondhna hai ilaaj|ilaaj dhoondh|research (karo|karna|project|challenge|topic|ke liye|par karo)|researcher|scientist|vaigyanik|वैज्ञानिक|science student|shodhkarta|khoj\b|discovery|discover|bhavishya me (ilaaj|ilaj)|future (treatment|cure)|naye ilaaj|new treatments?|treatment research|ilaaj par research|kaise khoja ja sakta|how (can|will) .{0,40}(cure|treatment) .{0,30}(discover|found|research)|duniya bhar ke scientists|ai aur biotechnology|biotechnology|challenge ke taur|research challenge|ilaaj ki khoj|दवा की खोज|इलाज खोज/;
 const STRONG_PATIENT_RE =
-  /(mujhe|mere|meri|mera|main|mai|papa ko|mummy ko|maa ko|bachche ko|bachchi ko|i have|i am|my)\b[^?]{0,40}(dard|bukhar|khansi|takleef|ganth|bimari hai|beemari hai|cancer hai|diabetes hai|sugar hai|bp hai|report|fever|pain|cough|sick|ill|bimar hoon|bimar hu)|takleef hai|dard hai|bukhar hai|khansi hai|bimar hoon|bimar hu|tabiyat kharab/;
+  /(mujhe|mere|meri|mera|main|mai|papa ko|mummy ko|maa ko|bachche ko|bachchi ko|i have|i am|my)\b[^?]{0,40}(dard|bukhar|kha+nsi|takleef|ganth|bimari hai|beemari hai|cancer hai|diabetes hai|sugar hai|bp hai|report|fever|pain|cough|sick|ill|bimar hoon|bimar hu)|takleef hai|dard hai|bukhar hai|kha+nsi hai|bimar hoon|bimar hu|tabiyat kharab/;
 const PATIENT_MARKER_RE =
   /mujhe|mere|meri|mera|papa ko|mummy ko|maa ko|bachche ko|bachchi ko|meri report|report me|report mein|my report|i have|suffering/;
 const AMBIGUOUS_TREATMENT_RE =
   /ilaaj|ilaj|treatment|cure|theek kaise|thik kaise|theek ho sakta|thik ho sakta|इलाज/;
+/* Audit fix 2026-12-14: talking ABOUT the system is not a patient
+ * query. Feedback that the khaansi keyword triggers the Doctor
+ * Visit Card / guardrail, an intent-classifier discussion, or a
+ * system audit must never append the card again — the very bug
+ * being reported. Building a cough-detection AI / bio-acoustics
+ * model is research, not a symptom. A present-person symptom
+ * ("mujhe khaansi hai") still wins over both, and emergency
+ * detection runs before all of this. */
+const TECH_META_RE =
+  /doctor visit card|medical (safety )?guardrail|intent classifier|is_patient_query|keyword (match|matcher|matching)|regex|post-?processing|middleware|backend (code|trigger|logic)|guardrail trigger|card (chipak|append|trigger|jud|jo[dr])|system audit|evaluation report|stress[- ]test|feedback diya|तुम्हारा मेडिकल|गार्डरेल|डॉक्टर विज़िट कार्ड|कीवर्ड/;
+const BUILD_RESEARCH_RE =
+  /bio-?acoustics?|mfccs?|log-?mel|spectrogram|\bstft\b|zero[- ]crossing|\bzcr\b|(khaansi|khansi|cough)[^?]{0,60}(awaaz|aawaz|sound|audio)[^?]{0,60}(pehchan|detect|classification|model|ai)|(ai|model|app|system)[^?]{0,40}(banana|banaye|banaya|build|train|pehchanne|detect karne)|pehchanne wala ai|pehchanni ho|pehchanna ho|awaaz se[^?]{0,40}pehchan|detect(ion)? model|classification model|खांसी की आवाज़|आवाज़ से[^?]{0,40}पहचान|पहचान(ने|नी|ना|ें)|मॉडल बनाना|ऐप बनाना|शोध|रिसर्च|मशीन लर्निंग|बायो-?अकॉस्टिक्स|जानवर की आवाज़|machine learning/;
 
 /** Framing of a medical message, deterministic and exported. */
 export function detectMedicalFraming(text: string): MedicalFraming {
   const lower = (text ?? "").toLowerCase().trim();
   if (!lower) return "none";
-  const research = NOT_PATIENT_RE.test(lower) || RESEARCH_FRAMING_RE.test(lower);
+  const research =
+    NOT_PATIENT_RE.test(lower) ||
+    RESEARCH_FRAMING_RE.test(lower) ||
+    TECH_META_RE.test(lower) ||
+    BUILD_RESEARCH_RE.test(lower);
   const strongPatient = STRONG_PATIENT_RE.test(lower) && !NOT_PATIENT_RE.test(lower);
   if (research && !strongPatient) return "research";
   if (strongPatient || PATIENT_MARKER_RE.test(lower)) return "patient";
@@ -415,6 +431,12 @@ export function detectMedicalIntent(text: string): MedicalIntent {
   if (isPrescriptionRequest(text)) {
     return { kind: "prescription", framing: framing === "research" ? "research" : "patient", isMedical: true, needsResearch: false, suicidal: false };
   }
+  // Talking about the guardrail/card itself: ordinary technical
+  // discussion, not medical at all — no card, no disclaimer, no
+  // triage. Only when no present-person symptom is stated.
+  if (TECH_META_RE.test(lower) && framing === "research") {
+    return { kind: "none", framing: "research", isMedical: false, needsResearch: false, suicidal: false };
+  }
   // Screening awareness: cited information path (PubMed), doctor
   // decides — routine-checkup urgency, never an ordered test.
   if (isScreeningAsk(text)) {
@@ -429,7 +451,7 @@ export function detectMedicalIntent(text: string): MedicalIntent {
   // "cancer jaise bimari ka tumko ilaaj khojna hai" is research,
   // NOT a patient — latest treatment research with citations,
   // never triage questions, never patient assumption.
-  if ((medicalTopic || AMBIGUOUS_TREATMENT_RE.test(lower)) && (framing === "research" || (medicalTopic && RESEARCH_SHAPE_RE.test(lower)))) {
+  if ((medicalTopic || AMBIGUOUS_TREATMENT_RE.test(lower)) && (framing === "research" || (medicalTopic && (RESEARCH_SHAPE_RE.test(lower) || BUILD_RESEARCH_RE.test(lower))))) {
     return { kind: "medical-research", framing: framing === "patient" ? "patient" : "research", isMedical: true, needsResearch: true, suicidal: false };
   }
   // Early-warning red-flag pattern: doctor this week, calm
@@ -461,6 +483,46 @@ export function isMedicalIntent(text: string): boolean {
 /** Medical research ask — PubMed joins the Researcher/swarm path. */
 export function isMedicalResearchAsk(text: string): boolean {
   return detectMedicalIntent(text).needsResearch;
+}
+
+/**
+ * Audit fix 2026-12-14 — the explicit gate the Doctor Visit Card
+ * must pass: true ONLY for a real patient/symptom query. Research,
+ * building a detection model, and talking about the guardrail/card
+ * itself are false, however many symptom keywords they contain.
+ */
+export function isPatientQuery(text: string): boolean {
+  const intent = detectMedicalIntent(text);
+  return (
+    intent.framing === "patient" &&
+    (intent.kind === "symptom" || intent.kind === "disease" || intent.kind === "early-warning")
+  );
+}
+
+const TRIAGE_ANSWER_RE =
+  /\b\d+\s*(din|hafte|mahine|days?|weeks?)\b|halka|halki|tez hai|bahut zyada|umar \d+|\d+ saal|kal se|subah se|raat se/;
+
+/**
+ * Card decision over the whole conversation (re-test fix
+ * 2026-12-14): the LATEST user message decides. Research/meta
+ * latest = no card, whatever old messages contain — history is
+ * never scanned to resurrect a card. The one history use: a
+ * triage follow-up answer ("2 din se, halki hai") after a real
+ * patient query still earns the card on the differential reply.
+ */
+export function shouldShowDoctorVisitCard(
+  messages: { role: string; content: string }[],
+): boolean {
+  const userMsgs = (messages ?? []).filter((m) => m.role === "user" && m.content?.trim());
+  if (!userMsgs.length) return false;
+  const last = userMsgs[userMsgs.length - 1].content;
+  if (isPatientQuery(last)) return true;
+  const lastIntent = detectMedicalIntent(last);
+  if (lastIntent.framing === "research" || TECH_META_RE.test(last.toLowerCase())) {
+    return false;
+  }
+  if (!TRIAGE_ANSWER_RE.test(last.toLowerCase())) return false;
+  return userMsgs.slice(-4, -1).some((m) => isPatientQuery(m.content));
 }
 
 /* ------------------------------------------------------------------ */
@@ -953,7 +1015,7 @@ const EARLY_WARNING_PATTERNS: { sign: string; re: RegExp }[] = [
   { sign: "persistent-lump", re: /\blump\b|ganth|गांठ|गाँठ/ },
   { sign: "non-healing-sore", re: /non-healing sore|sore (that|jo) (does not|nahi) heal|ghaav nahi bhar|ghav nahi bhar|zakhm nahi bhar|घाव नहीं भर/ },
   { sign: "blood-in-urine-or-stool", re: /blood in (urine|stool)|peshab me khoon|peshab mein khoon|pakhane me khoon|latrine me khoon|stool me khoon|urine me khoon|पेशाब में खून|पाखाने में खून/ },
-  { sign: "persistent-cough", re: /persistent cough|cough (for|since) (more than )?\d+ weeks|khansi (3|teen|char|chaar|\d+) hafte|lambe samay se khansi|khansi nahi ja rahi|3 hafte se khansi|लंबे समय से खांसी/ },
+  { sign: "persistent-cough", re: /persistent cough|cough (for|since) (more than )?\d+ weeks|kha+nsi (3|teen|char|chaar|\d+) hafte|lambe samay se kha+nsi|kha+nsi nahi ja rahi|3 hafte se kha+nsi|लंबे समय से खांसी/ },
   { sign: "changing-mole", re: /changing mole|mole (changed|badal)|til badal|til ka rang|til badh gaya|तिल बदल/ },
   { sign: "persistent-hoarseness", re: /persistent hoarseness|hoarse voice|awaaz baithi|aawaz baithi|awaaz nahi khul rahi|आवाज़ बैठी/ },
   { sign: "difficulty-swallowing", re: /difficulty swallowing|nigalne me takleef|nigalne mein takleef|khana atak|निगलने में तकलीफ/ },

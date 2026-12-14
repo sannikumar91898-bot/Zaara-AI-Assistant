@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { CHAT_CONFIG, FAL_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } from "@/lib/config";
 import { isDetailedRequest, stripStageDirections, systemPromptFor, personaLocale } from "@/lib/persona";
 import { stripRoboticOpeners } from "@/lib/human-like";
+import { buildRollingSummary } from "@/lib/rolling-summary";
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
 import { firstSuccess } from "@/lib/stream-race";
@@ -40,6 +41,8 @@ import {
   earlyWarningReply,
   ensureDoctorVisitCard,
   ensureMedicalDisclaimer,
+  isPatientQuery,
+  shouldShowDoctorVisitCard,
   isPrescriptionRequest,
   kidsMedicalReply,
   medicalClarifyReply,
@@ -1078,15 +1081,15 @@ export async function POST(req: NextRequest) {
     const stocked = applyStockDisclaimer(stripRoboticOpeners(reply));
     let medicalPolished = stocked;
     const visualMedical = visualClassification.kind === "medical-report";
-    if (medicalIntent.isMedical || visualMedical) {
+    if (medicalIntent.isMedical || visualMedical || shouldShowDoctorVisitCard(incoming)) {
       medicalPolished = applyDiagnosisGuard(stocked, medicalLocale);
       // Doctor Visit Card ends every symptom/disease answer,
       // before the disclaimer — symptoms from the user's own
       // first symptom message, timeline from their latest words.
-      if (medicalIntent.kind === "symptom" || medicalIntent.kind === "disease") {
+      if (shouldShowDoctorVisitCard(incoming)) {
         const symptomMsg =
           incoming.find(
-            (m) => m.role === "user" && ["symptom", "disease"].includes(detectMedicalIntent(m.content).kind),
+            (m) => m.role === "user" && isPatientQuery(m.content),
           )?.content ?? lastUser?.content ?? "";
         medicalPolished = ensureDoctorVisitCard(medicalPolished, medicalLocale, {
           symptoms: symptomMsg,
@@ -2039,10 +2042,19 @@ export async function POST(req: NextRequest) {
     body.conlangMode && !conlangBlocked
       ? `\n\n${conlangModeInstruction((body.conlangDictionary ?? []).slice(0, 60))}`
       : "";
+  // Rolling Summary Buffer (audit fix 2026-12-14): facts from
+  // messages older than the recent window (error codes, stated
+  // facts) ride along extractively — no extra model call, no
+  // server storage, never for kids.
+  const rollingSummary =
+    audienceMode === "kids"
+      ? ""
+      : buildRollingSummary(incoming, CHAT_CONFIG.maxMessagesSent);
   const systemForChat =
     (detected.code === "en" || detected.code === "hi"
       ? systemWithPersona
       : `${systemWithPersona}\n${languageInstruction(detected)}`) +
+    (rollingSummary ? `\n\n${rollingSummary}` : "") +
     researchBlock +
     conlangBlock +
     (visualInstruction ? `\n\n${visualInstruction}` : "");
@@ -2198,12 +2210,12 @@ export async function POST(req: NextRequest) {
       maxTokens,
       isStockQuestion,
       locale,
-      medicalIntent.isMedical ? medicalLocale : null,
-      medicalIntent.kind === "symptom" || medicalIntent.kind === "disease"
+      medicalIntent.isMedical || shouldShowDoctorVisitCard(incoming) ? medicalLocale : null,
+      shouldShowDoctorVisitCard(incoming)
         ? buildDoctorVisitCard(medicalLocale, {
             symptoms:
               incoming.find(
-                (m) => m.role === "user" && ["symptom", "disease"].includes(detectMedicalIntent(m.content).kind),
+                (m) => m.role === "user" && isPatientQuery(m.content),
               )?.content ?? lastUser?.content ?? "",
             timeline: lastUser?.content,
           })
