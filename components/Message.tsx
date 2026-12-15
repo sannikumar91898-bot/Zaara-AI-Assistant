@@ -5,6 +5,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 import { useLanguage } from "@/lib/i18n";
 import VoiceButton from "@/components/VoiceButton";
 import type { ChatMessage } from "@/lib/types";
+import { withShareFooter } from "@/lib/config";
 
 /** Copy text, with a textarea fallback for older browsers. Shared with ChatBox (share chat). */
 export async function copyText(text: string): Promise<boolean> {
@@ -231,7 +232,9 @@ function Message({ message, isLast = false, onRegenerate, onContinue, streaming 
   };
 
   const onShare = async () => {
-    if (await shareText(message.text)) flashCopied();
+    // Shared text carries the pehchan line + creator credit + app URL.
+    // Plain Copy stays exact — only Share gets the footer.
+    if (await shareText(withShareFooter(message.text))) flashCopied();
   };
 
   const toggleFeedback = (next: Exclude<Feedback, null>) => {

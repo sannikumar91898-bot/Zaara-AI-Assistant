@@ -138,7 +138,7 @@ import { detectNasaCommand } from "@/lib/nasa-intent";
 import { falProgressText, falRetryText, falTimeoutText } from "@/lib/fal-progress";
 import { liveVisionFramePlan, pickVisionFrameAsync, visionFrameByteSize, visionFramePlan } from "@/lib/vision-frame";
 import { scheduleIdle } from "@/lib/idle";
-import { FAL_CONFIG } from "@/lib/config";
+import { FAL_CONFIG, PEHCHAN_LINE } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
 
 type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | "info" | null;
@@ -614,6 +614,26 @@ function canvasToJpegDataUrl(canvas: HTMLCanvasElement, quality: number): Promis
   });
 }
 
+/**
+ * Subah ka pal (Batch 2 feel) — a warm time-of-day line for the empty
+ * state. Pure and simple: morning / afternoon / evening / night, in
+ * Hinglish for the Hindi locale and English otherwise. The first name
+ * is used sparingly — only here, only when the user has shared it.
+ */
+function timeGreeting(hour: number, locale: string, firstName: string): string {
+  const name = firstName ? `, ${firstName}` : "";
+  if (locale === "hi") {
+    if (hour >= 5 && hour < 12) return `Subah ki namaste${name} — chai ho gayi?`;
+    if (hour >= 12 && hour < 17) return `Dopahar ki namaste${name} — din kaisa ja raha hai?`;
+    if (hour >= 17 && hour < 21) return `Shaam ki namaste${name} — din bhar ki thakan utaarein?`;
+    return `Raat ki namaste${name} — sukoon se baat karte hain.`;
+  }
+  if (hour >= 5 && hour < 12) return `Good morning${name} — chai done?`;
+  if (hour >= 12 && hour < 17) return `Good afternoon${name} — how is the day going?`;
+  if (hour >= 17 && hour < 21) return `Good evening${name} — shall we shake off the day?`;
+  return `Good night${name} — let's talk in peace.`;
+}
+
 export default function ChatBox() {
   const { locale, t } = useLanguage();
   const router = useRouter();
@@ -622,6 +642,12 @@ export default function ChatBox() {
   // only the controls, statuses and labels read English.
   const ce = (path: string) => translate("en", path);
   const [mounted, setMounted] = useState(false);
+  // Local hour for the subah-ka-pal greeting — set after mount only,
+  // so server and first client render always match (no hydration jump).
+  const [localHour, setLocalHour] = useState<number | null>(null);
+  useEffect(() => {
+    setLocalHour(new Date().getHours());
+  }, []);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   // The name this user gave her in chat ("tumhara naam Naina hai") —
   // her real name stays "Zaara"; the nickname is per-user, on-device.
@@ -4865,6 +4891,15 @@ falTimeoutText(kind, hi),
           <h1 className="mt-5 text-2xl font-semibold text-[#ececec]">
             {profile.name ? `${t("common.hello")}, ${firstNameOf(profile.name)}!` : greeting}
           </h1>
+          {/* Pehchan line (Batch 2 feel) — her one warm line, always
+              here in the empty state; the AI Assistant tag in the top
+              bar stays exactly as it was. */}
+          <p className="mt-2 text-[15px] font-medium text-pink-300">{PEHCHAN_LINE}</p>
+          {localHour !== null && (
+            <p className="mt-1 text-sm text-[#d8c7ea]">
+              {timeGreeting(localHour, locale, profile.name ? firstNameOf(profile.name) : "")}
+            </p>
+          )}
           <p className="mt-2 max-w-md text-sm leading-relaxed text-[#b4b4b4]">{zaaraText(t("chat.emptyText"))}</p>
           <p className="mt-6 text-sm font-medium text-[#ececec]">{t("chat.exampleTitle")}</p>
           <div className="mt-2 flex w-full max-w-md flex-wrap items-center justify-center gap-2">

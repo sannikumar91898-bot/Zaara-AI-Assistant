@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useLanguage } from "@/lib/i18n";
 import { copyText } from "@/components/Message";
-import { APP_CHAT_URL } from "@/lib/config";
+import { APP_CHAT_URL, withShareFooter } from "@/lib/config";
 
 type Feedback = "idle" | "copied" | "failed";
 
@@ -86,13 +86,13 @@ export default function ShareModal({
 
   const copyChat = async () => {
     if (!hasMessages) return; // Button is disabled too — never a fake copy.
-    if (await copyText(transcript)) flashCopied(setChatState);
+    if (await copyText(withShareFooter(transcript))) flashCopied(setChatState);
     else setChatState("failed");
   };
 
   const shareVia = async () => {
     if (!hasMessages) return;
-    const text = `${transcript}\n\n${APP_CHAT_URL}`;
+    const text = withShareFooter(transcript);
     if (nativeShare) {
       try {
         await navigator.share({ title: "Zaara chat", text });

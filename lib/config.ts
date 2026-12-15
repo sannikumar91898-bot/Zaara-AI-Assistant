@@ -24,6 +24,23 @@ export const SITE_URL =
 export const APP_CHAT_URL =
   "https://zaara-your-smart-personal-ai-assist.vercel.app/chat";
 
+/** Zaara's one-line pehchan (Batch 2 feel) — shown in the empty state
+ *  and carried in every shared message. Warm Hinglish by design; the
+ *  surrounding UI chrome stays English. */
+export const PEHCHAN_LINE = "Baat dil se, jawab dimaag se.";
+
+/** Clean credit footer appended to shared text (message Share and the
+ *  Share sheet's copy/share). No private data, no invented links —
+ *  only the pehchan line, the creator credit and the real app URL. */
+export const SHARE_CREDIT_FOOTER = `${PEHCHAN_LINE}\nZaara — Created & Architected by Sanni Thakur\n${APP_CHAT_URL}`;
+
+/** Append the credit footer once — never twice if it is already there. */
+export function withShareFooter(text: string): string {
+  const clean = text.trimEnd();
+  if (clean.endsWith(SHARE_CREDIT_FOOTER)) return clean;
+  return `${clean}\n\n—\n${SHARE_CREDIT_FOOTER}`;
+}
+
 /** V1 is free only — no paid plan, no payment, no per-minute meter. */
 export const IS_FREE_ONLY = true;
 
