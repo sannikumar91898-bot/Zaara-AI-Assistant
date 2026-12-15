@@ -53,6 +53,13 @@ export interface UserProfile {
    */
   audienceMode?: AudienceMode;
   /**
+   * When the user EXPLICITLY picked the audience mode (Settings, chat
+   * menu, or the Kids-mode banner). A stored "kids" WITHOUT this stamp
+   * is a stale/legacy flag (e.g. left over from testing) and is
+   * cleared back to the adult default on load — see loadProfile.
+   */
+  audienceModeSetAt?: number;
+  /**
    * Bigger text for easy reading (Senior mode turns it on; the user
    * can switch it off in Settings).
    */

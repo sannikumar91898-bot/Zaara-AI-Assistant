@@ -1644,7 +1644,7 @@ export default function ChatBox() {
   const startLiveScreenGuide = useCallback(async () => {
     setLiveScreenWarn(false);
     if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
-      setNoticeText("Live screen guide is off in Kids mode.");
+      setNoticeText("Live screen guide is off in Kids mode. If you are a grown-up, switch back: Settings \u2192 Who is using Zaara? \u2192 Young / Personal.");
       return;
     }
     if (!screenShareSupported()) {
@@ -3367,8 +3367,8 @@ falTimeoutText(kind, hi),
     const base = loadProfile();
     const next: UserProfile =
       mode === "senior"
-        ? { ...base, audienceMode: mode, largeText: true, voiceRate: 0.8 }
-        : { ...base, audienceMode: mode };
+        ? { ...base, audienceMode: mode, audienceModeSetAt: Date.now(), largeText: true, voiceRate: 0.8 }
+        : { ...base, audienceMode: mode, audienceModeSetAt: Date.now() };
     saveProfile(next);
     setProfile(next);
     setMenuSection(null);
@@ -3841,7 +3841,7 @@ falTimeoutText(kind, hi),
       whether she can see the user. Kids mode: vision stays OFF. */
   const toggleCamera = useCallback(async () => {
     if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
-      setCameraNote("Camera vision is off in Kids mode.");
+      setCameraNote("Camera vision is off in Kids mode. Grown-ups can switch back in Settings \u2192 Who is using Zaara? \u2192 Young / Personal.");
       return;
     }
     setCameraNote(null);
@@ -5302,7 +5302,7 @@ falTimeoutText(kind, hi),
               <button
                 type="button"
                 onClick={() => {
-                  const next = { ...loadProfile(), audienceMode: "kids" as const, largeText: false };
+                  const next = { ...loadProfile(), audienceMode: "kids" as const, audienceModeSetAt: Date.now(), largeText: false };
                   saveProfile(next);
                   setProfile(next);
                   setKidsSuggestion(false);

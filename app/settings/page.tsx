@@ -568,6 +568,18 @@ export default function SettingsPage() {
                 <p className="text-sm text-[#9a9a9a]">
                   One face, different styles — pick who is chatting. Kids mode is strictly safe: simple fun words, homework and stories only, no personal questions, no ads.
                 </p>
+                <p className="mt-2 text-sm font-medium text-[#ececec]">
+                  Current mode: {AUDIENCE_MODE_INFO.find((m) => m.mode === normalizeAudienceMode(profile.audienceMode))?.label}
+                </p>
+                {normalizeAudienceMode(profile.audienceMode) === "kids" && (
+                  <button
+                    type="button"
+                    onClick={() => update({ audienceMode: "young" as AudienceMode, audienceModeSetAt: Date.now() })}
+                    className="mt-2 flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
+                  >
+                    Turn off Kids mode (grown-up)
+                  </button>
+                )}
                 <div className="mt-3 grid grid-cols-2 gap-2" role="group" aria-label="Who is using Zaara?">
                   {AUDIENCE_MODE_INFO.map((info) => {
                     const selected = normalizeAudienceMode(profile.audienceMode) === info.mode;
@@ -579,8 +591,8 @@ export default function SettingsPage() {
                         onClick={() => {
                           const patch: Partial<UserProfile> =
                             info.mode === "senior"
-                              ? { audienceMode: info.mode as AudienceMode, largeText: true, voiceRate: 0.8 }
-                              : { audienceMode: info.mode as AudienceMode };
+                              ? { audienceMode: info.mode as AudienceMode, audienceModeSetAt: Date.now(), largeText: true, voiceRate: 0.8 }
+                              : { audienceMode: info.mode as AudienceMode, audienceModeSetAt: Date.now() };
                           update(patch);
                         }}
                         className={`relative rounded-2xl border px-3 py-2.5 text-left transition ${

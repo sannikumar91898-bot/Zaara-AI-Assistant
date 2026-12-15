@@ -85,6 +85,27 @@ export function normalizeAudienceMode(value: string | null | undefined): Audienc
   return isAudienceMode(value) ? value : DEFAULT_AUDIENCE_MODE;
 }
 
+/**
+ * Resolve the effective mode from a stored profile. Default is the
+ * adult/general "young" mode. Kids mode applies ONLY when it was
+ * explicitly chosen (audienceModeSetAt stamp present — Settings, chat
+ * menu, or the Kids banner). A stored "kids" with no stamp is a
+ * stale legacy/testing flag: it resolves to "young" so a returning
+ * adult is never trapped in Kids mode (SANNI phone bug 2026-12-15:
+ * Screen share blocked by a leftover Kids flag). Other explicit
+ * modes pass through unchanged.
+ */
+export function resolveAudienceMode(profile: {
+  audienceMode?: string | null;
+  audienceModeSetAt?: number | null;
+} | null | undefined): AudienceMode {
+  const mode = normalizeAudienceMode(profile?.audienceMode);
+  if (mode === "kids" && !(typeof profile?.audienceModeSetAt === "number" && profile.audienceModeSetAt > 0)) {
+    return DEFAULT_AUDIENCE_MODE;
+  }
+  return mode;
+}
+
 /* ------------------------------------------------------------------ */
 /* System-prompt guidance per mode (appended to the base persona)      */
 /* ------------------------------------------------------------------ */
@@ -243,8 +264,10 @@ export function examplesForMode(mode: AudienceMode, locale: Locale): string[] {
  */
 export function looksLikeChildMessage(text: string): boolean {
   const lower = (text ?? "").toLowerCase();
-  const age = lower.match(/(\d{1,2})\s*(saal|year|yrs|class|kaksha)/);
-  const young = age ? Number(age[1]) <= 13 : false;
-  const schoolWords = /homework|school|bachcha|bacha|padhai|teacher|mam|kaksha|class\s*\d/.test(lower);
-  return (young && schoolWords) || /main bachcha|i am a kid|i'm a kid|main chhota|i am \d+ years old/.test(lower);
+  // Self-identification only. Merely mentioning a child's age, school
+  // or homework (a parent/teacher/founder testing) must NOT suggest
+  // Kids mode — that false positive helped trap an adult in it.
+  if (/main (ek )?bachcha|main chhota bachcha|i am a kid|i'm a kid|i am a child/.test(lower)) return true;
+  const selfAge = lower.match(/(?:main|meri umar|my age is|i am|i'm)\s*(\d{1,2})\s*(saal|years? old|yrs)/);
+  return selfAge ? Number(selfAge[1]) <= 13 : false;
 }

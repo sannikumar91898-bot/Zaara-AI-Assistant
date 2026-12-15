@@ -56,7 +56,17 @@ function removeKey(key: string): void {
 
 export function loadProfile(): UserProfile {
   const stored = readJson<Partial<UserProfile>>(STORAGE_KEYS.profile, {});
-  return { ...DEFAULT_PROFILE, ...stored };
+  const profile = { ...DEFAULT_PROFILE, ...stored };
+  // Stale Kids flag fix (2026-12-15): "kids" stored without an
+  // explicit-choice stamp is a legacy/testing leftover, not a
+  // parent's deliberate choice. Clear it back to the adult default
+  // and persist, so chat, call, camera and screen share agree.
+  // Explicit Kids mode (stamped in Settings/menu/banner) is kept.
+  if (profile.audienceMode === "kids" && !(typeof profile.audienceModeSetAt === "number" && profile.audienceModeSetAt > 0)) {
+    profile.audienceMode = "young";
+    writeJson(STORAGE_KEYS.profile, profile);
+  }
+  return profile;
 }
 
 export function saveProfile(profile: UserProfile): void {
