@@ -73,6 +73,7 @@ import { addManualReading, addedReadingReply, detectSensorCommand, readingsSumma
 import { accountReply, detectAccountCommand } from "@/lib/account-transfer";
 import { memoryHealthReply } from "@/lib/memory-strength";
 import { captureScreenFrame, detectScreenCommand, screenGuideReply, screenKidsReply, screenShareSupported } from "@/lib/screen-share";
+import { startLiveScreen, LIVE_SCREEN_WARNING_EN, LIVE_SCREEN_WARNING_HI, type LiveScreenHandle } from "@/lib/live-screen";
 import { appOpenCompanionMessage, detectReminderCommand, reminderDigestLines, reminderReply } from "@/lib/daily-companion";
 import { detectLifeModeCommand, lifeModeReply } from "@/lib/life-modes";
 import { loadMemoryEntries, loadSessions } from "@/lib/memory";
@@ -214,8 +215,9 @@ function TopMenuLink({
   return (
     <Link
       href={href}
+      prefetch
       onClick={onNavigate}
-      className="flex min-h-[44px] w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/10"
+      className="flex min-h-[44px] w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/10 active:scale-[0.98]"
     >
       <span aria-hidden className="w-6 shrink-0 text-center text-xl">
         {icon}
@@ -637,6 +639,15 @@ function timeGreeting(hour: number, locale: string, firstName: string): string {
 export default function ChatBox() {
   const { locale, t } = useLanguage();
   const router = useRouter();
+  // Smoothness (2026-12-15): warm Settings/Connectors routes while
+  // idle so taps open instantly (Next.js prefetch, no reload).
+  useEffect(() => {
+    const t = setTimeout(() => {
+      router.prefetch("/settings");
+      router.prefetch("/connectors");
+    }, 1500);
+    return () => clearTimeout(t);
+  }, [router]);
   // Call-screen chrome is ALWAYS in English — SANNI's rule.
   // Her spoken words/subtitles stay in the user's language;
   // only the controls, statuses and labels read English.
@@ -668,6 +679,13 @@ export default function ChatBox() {
   // next message — shown as a preview chip above the composer.
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [pendingFile, setPendingFile] = useState<{ name: string; size: number } | null>(null);
+  // Live Screen Guide (2026-12-15): explicit tap + warning first,
+  // LIVE bar with big Stop, frames RAM-only, kids off.
+  const [liveScreenWarn, setLiveScreenWarn] = useState(false);
+  const [liveScreenOn, setLiveScreenOn] = useState(false);
+  const [liveGuideText, setLiveGuideText] = useState("");
+  const liveScreenRef = useRef<LiveScreenHandle | null>(null);
+  const liveGuideBusyRef = useRef(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1018,6 +1036,10 @@ export default function ChatBox() {
       abortRef.current?.abort();
       if (speakVisualTimerRef.current) clearTimeout(speakVisualTimerRef.current);
       stopSpeaking();
+      liveScreenRef.current?.stop();
+      liveScreenRef.current = null;
+      setLiveScreenOn(false);
+      setLiveScreenWarn(false);
       cameraStreamRef.current?.getTracks().forEach((track) => track.stop());
       cameraStreamRef.current = null;
     };
@@ -1612,6 +1634,64 @@ export default function ChatBox() {
       setSpeaking(false);
     }, ms);
   }, []);
+
+  const stopLiveScreenGuide = useCallback(() => {
+    liveScreenRef.current?.stop();
+    liveScreenRef.current = null;
+    setLiveScreenOn(false);
+  }, []);
+
+  const startLiveScreenGuide = useCallback(async () => {
+    setLiveScreenWarn(false);
+    if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
+      setNoticeText("Live screen guide is off in Kids mode.");
+      return;
+    }
+    if (!screenShareSupported()) {
+      setNoticeText("Live screen sharing is not supported in this browser — send a screenshot photo instead and I will guide you from that.");
+      return;
+    }
+    const handle = await startLiveScreen({
+      onFrame: (frame) => {
+        // Skip while a guidance reply is in flight — no queue, no lag.
+        if (liveGuideBusyRef.current) return;
+        liveGuideBusyRef.current = true;
+        void (async () => {
+          try {
+            const res = await fetch("/api/vision", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ image: frame, mode: "screen-guide", locale: locale === "hi" ? "hi" : "en" }),
+            });
+            if (res.ok) {
+              const data = (await res.json()) as { description?: string };
+              const text = data.description?.trim();
+              if (text) {
+                setLiveGuideText(text);
+                showSpeakingFor(text);
+              }
+            }
+          } catch {
+            // Frame dropped; next frame tries again. Nothing saved.
+          } finally {
+            liveGuideBusyRef.current = false;
+          }
+        })();
+      },
+      onEnded: () => {
+        liveScreenRef.current = null;
+        setLiveScreenOn(false);
+        setNoticeText(locale === "hi" ? "Live screen band ho gaya — ab main tumhari screen nahi dekh sakti. Kuch save nahi hua." : "Live screen stopped — I can no longer see your screen. Nothing was saved.");
+      },
+    });
+    if (!handle) {
+      setNoticeText(locale === "hi" ? "Live screen shuru nahi ho paya — manzoori nahi mili ya browser ne roka. Koi baat nahi, screenshot photo bhej do, main waisa hi guide kar dungi." : "Live screen could not start — permission was not given or the browser blocked it. No worry: send a screenshot photo and I will guide you the same way.");
+      return;
+    }
+    liveScreenRef.current = handle;
+    setLiveGuideText(locale === "hi" ? "Main tumhari screen dekh rahi hoon — ek pal ruko, pehla step batati hoon." : "I can see your screen — one moment, I will tell you the first step.");
+    setLiveScreenOn(true);
+  }, [locale, profile?.audienceMode, showSpeakingFor]);
 
   /** Fetch Zaara's reply for the given messages and append it. */
   /** One small JPEG frame from the call camera, or null. Call-only: the camera stream exists only during a call.
@@ -4755,11 +4835,37 @@ falTimeoutText(kind, hi),
             tabIndex={-1}
             className="pointer-events-none absolute h-px w-px opacity-0"
           />
+          {/* Live Screen Guide in-call (2026-12-15): warning first,
+              then LIVE bar with big Stop — same guards as chat. */}
+          {liveScreenWarn && (
+            <div role="alertdialog" aria-label="Live screen guide warning" className="relative z-10 mx-auto mb-3 w-full max-w-md shrink-0 rounded-2xl border border-amber-300/40 bg-black/70 px-4 py-3 text-sm text-white backdrop-blur-md">
+              <p className="font-medium">Live screen guide</p>
+              <p className="mt-1 text-white/85">{locale === "hi" ? LIVE_SCREEN_WARNING_HI : LIVE_SCREEN_WARNING_EN}</p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={() => void startLiveScreenGuide()} className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]">Start live guide</button>
+                <button type="button" onClick={() => setLiveScreenWarn(false)} className="flex min-h-[44px] items-center rounded-full border border-white/30 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-white/10">Cancel</button>
+              </div>
+            </div>
+          )}
+          {liveScreenOn && (
+            <div role="status" aria-label="Live screen guide is on" className="relative z-10 mx-auto mb-3 w-full max-w-md shrink-0 rounded-2xl border border-red-400/50 bg-black/70 px-4 py-3 text-sm text-white backdrop-blur-md">
+              <div className="flex items-center gap-2">
+                <span aria-hidden className="inline-block h-3 w-3 animate-pulse rounded-full bg-red-500" />
+                <span className="font-semibold tracking-wide">LIVE</span>
+                <span className="text-white/85">Screen guide on — nothing recorded or saved.</span>
+              </div>
+              {liveGuideText && <p className="mt-2 text-[15px]">{liveGuideText}</p>}
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={() => liveScreenRef.current?.lookNow()} className="flex min-h-[44px] items-center rounded-full border border-white/30 px-4 py-1.5 text-sm font-medium text-white transition hover:bg-white/10">Look now</button>
+                <button type="button" onClick={stopLiveScreenGuide} className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-red-600 px-4 py-2 text-base font-semibold text-white transition hover:bg-red-500">Stop live screen</button>
+              </div>
+            </div>
+          )}
           {/* Call controls — premium video-call style: an active control is
               a solid white circle, an off/muted one is dark glass with a
               red slash, End call is red. Same handlers, labels and aria
               as before; only the look changed. */}
-          <div className="relative z-10 flex shrink-0 items-start justify-center gap-4 sm:gap-5">
+          <div className="relative z-10 flex shrink-0 flex-wrap items-start justify-center gap-3 px-2 sm:gap-5">
             <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
@@ -4852,6 +4958,56 @@ falTimeoutText(kind, hi),
             <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
+                onClick={() => {
+                  if (liveScreenOn) { stopLiveScreenGuide(); return; }
+                  if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
+                    setCameraNote("Live screen guide is off in Kids mode.");
+                    return;
+                  }
+                  if (!screenShareSupported()) {
+                    setCameraNote("Live screen sharing is not supported in this browser — send a screenshot photo instead.");
+                    return;
+                  }
+                  setLiveScreenWarn(true);
+                }}
+                aria-label={liveScreenOn ? "Stop live screen guide" : "Start live screen guide"}
+                aria-pressed={liveScreenOn}
+                title="Screen share"
+                className={`relative flex h-14 w-14 items-center justify-center rounded-full transition active:scale-95 ${
+                  liveScreenOn
+                    ? "bg-red-500 text-white shadow-lg shadow-red-900/60"
+                    : "bg-white/20 text-white ring-1 ring-white/30 hover:bg-white/25"
+                }`}
+              >
+                <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="2.5" y="4" width="19" height="13" rx="2.5" />
+                  <path d="M12 17v3M8.5 20h7M12 13.5v-6M9.5 10 12 7.5 14.5 10" />
+                </svg>
+                {liveScreenOn && (
+                  <span aria-hidden className="absolute right-1.5 top-1.5 h-2.5 w-2.5 animate-pulse rounded-full bg-white ring-2 ring-red-500/70" />
+                )}
+              </button>
+              <span className="text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">Screen share</span>
+            </div>
+            <div className="flex w-16 flex-col items-center gap-2">
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                aria-label="Photos"
+                title="Photos"
+                className="relative flex h-14 w-14 items-center justify-center rounded-full bg-white/20 text-white ring-1 ring-white/30 transition hover:bg-white/25 active:scale-95"
+              >
+                <svg aria-hidden width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="5" width="18" height="14" rx="2.5" />
+                  <circle cx="8.5" cy="10" r="1.6" />
+                  <path d="m5 17 4.5-4.5 3 3L16 12l3 3" />
+                </svg>
+              </button>
+              <span className="text-xs font-medium text-white/90 [text-shadow:0_1px_6px_rgba(0,0,0,0.9)]">Photos</span>
+            </div>
+            <div className="flex w-16 flex-col items-center gap-2">
+              <button
+                type="button"
                 onClick={() => endCall()}
                 aria-label={ce("chat.endCall")}
                 className="flex h-14 w-14 items-center justify-center rounded-full bg-red-500 text-white shadow-lg shadow-red-900/60 ring-2 ring-white/35 transition hover:bg-red-400 active:scale-95"
@@ -4913,7 +5069,7 @@ falTimeoutText(kind, hi),
                   setInput(text);
                   inputRef.current?.focus();
                 }}
-                className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
+                className="flex min-h-[44px] items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
               >
                 {text}
               </button>
@@ -4951,7 +5107,7 @@ falTimeoutText(kind, hi),
             </div>
           ))}
           {thinking && (
-            <div className="flex items-center gap-3 py-1" role="status">
+            <div className="flex min-h-[64px] items-start gap-3 py-1" role="status" aria-label="Zaara is replying">
               <span className="sr-only">{zaaraText(t("chat.thinking"))}</span>
               <Image
                 src="/avatar/zaara-face.webp"
@@ -4960,15 +5116,20 @@ falTimeoutText(kind, hi),
                 height={36}
                 className="h-9 w-9 shrink-0 rounded-full object-cover ring-2 ring-pink-400/70"
               />
-              <span className="flex items-center gap-1.5">
-                {[0, 1, 2].map((i) => (
-                  <span
-                    key={i}
-                    aria-hidden
-                    className="typing-dot h-2 w-2 rounded-full bg-pink-400"
-                    style={{ animationDelay: `${i * 0.2}s` }}
-                  />
-                ))}
+              <span className="flex flex-col gap-2 pt-1" aria-hidden>
+                <span className="flex items-center gap-1.5">
+                  {[0, 1, 2].map((i) => (
+                    <span
+                      key={i}
+                      className="typing-dot h-2 w-2 rounded-full bg-pink-400"
+                      style={{ animationDelay: `${i * 0.2}s` }}
+                    />
+                  ))}
+                </span>
+                {/* Shimmer lines sized like reply text — the reply
+                    lands in the same space, no layout jump. */}
+                <span className="h-3.5 w-56 max-w-[60vw] animate-pulse rounded-full bg-white/12" />
+                <span className="h-3.5 w-40 max-w-[45vw] animate-pulse rounded-full bg-white/10" />
               </span>
             </div>
           )}
@@ -5041,13 +5202,47 @@ falTimeoutText(kind, hi),
                     setInput(text);
                     inputRef.current?.focus();
                   }}
-                  className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
+                  className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/15 px-4 py-2 text-sm text-[#ececec] transition hover:bg-[#2f2f2f] active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
                   {text}
                 </button>
               ))}
             </div>
           )}
+          {liveScreenWarn && (
+            <div role="alertdialog" aria-label="Live screen guide warning" className="mb-2 rounded-2xl border border-amber-300/40 bg-amber-400/10 px-4 py-3 text-sm text-[#ececec]">
+              <p className="font-medium">Live screen guide</p>
+              <p className="mt-1 text-[#d8d8d8]">{locale === "hi" ? LIVE_SCREEN_WARNING_HI : LIVE_SCREEN_WARNING_EN}</p>
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={() => void startLiveScreenGuide()} className="flex min-h-[44px] items-center rounded-full bg-[#3a83f7] px-4 py-1.5 text-sm font-medium text-white transition hover:bg-[#2f74e0]">
+                  Start live guide
+                </button>
+                <button type="button" onClick={() => setLiveScreenWarn(false)} className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/10">
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
+
+          {liveScreenOn && (
+            <div role="status" aria-label="Live screen guide is on" className="mb-2 rounded-2xl border border-red-400/50 bg-red-500/10 px-4 py-3 text-sm text-[#ececec]">
+              <div className="flex items-center gap-2">
+                <span aria-hidden className="inline-block h-3 w-3 animate-pulse rounded-full bg-red-500" />
+                <span className="font-semibold tracking-wide">LIVE</span>
+                <span className="text-[#d8d8d8]">Zaara is guiding from your screen — nothing is recorded or saved.</span>
+              </div>
+              {liveGuideText && <p className="mt-2 text-[15px]">{liveGuideText}</p>}
+              <div className="mt-3 flex gap-2">
+                <button type="button" onClick={() => liveScreenRef.current?.lookNow()} className="flex min-h-[44px] items-center rounded-full border border-white/25 px-4 py-1.5 text-sm font-medium text-[#ececec] transition hover:bg-white/10">
+                  Look now
+                </button>
+                <button type="button" onClick={stopLiveScreenGuide} className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-red-600 px-4 py-2 text-base font-semibold text-white transition hover:bg-red-500">
+                  Stop live screen
+                </button>
+              </div>
+            </div>
+          )}
+
           {notice && (
             <div
               role={notice === "stopped" || notice === "info" ? "status" : "alert"}
@@ -5066,7 +5261,7 @@ falTimeoutText(kind, hi),
                   onClick={regenerate}
                   className="flex min-h-[44px] shrink-0 items-center rounded-full bg-blush-500 px-4 py-1.5 text-xs font-semibold text-white transition hover:bg-blush-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70"
                 >
-                  {t("common.tryAgain")}
+                  Retry
                 </button>
               )}
             </div>
@@ -5298,6 +5493,25 @@ falTimeoutText(kind, hi),
                   >
                     <span aria-hidden className="text-lg">🖥️</span> Share screen
                   </button>
+                  <button
+                    type="button"
+                    disabled={inCall || liveScreenOn}
+                    onClick={() => {
+                      setPlusMenuOpen(false);
+                      if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
+                        setNoticeText("Live screen guide is off in Kids mode.");
+                        return;
+                      }
+                      if (!screenShareSupported()) {
+                        setNoticeText("Live screen sharing is not supported in this browser — send a screenshot photo instead.");
+                        return;
+                      }
+                      setLiveScreenWarn(true);
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
+                  >
+                    <span aria-hidden className="text-lg">🔴</span> Live screen guide
+                  </button>
                 </div>
               )}
             </div>
@@ -5348,16 +5562,14 @@ falTimeoutText(kind, hi),
                 type="button"
                 onClick={() => void startCall()}
                 disabled={inCall}
-                aria-label={t("chat.call")}
-                title={t("chat.call")}
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#3a83f7] text-white transition hover:bg-[#2f74e0] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 disabled:opacity-50"
+                aria-label="Call Zaara"
+                title="Call"
+                className="flex h-11 min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-gradient-to-r from-[#3a83f7] to-[#7c4dff] px-4 text-sm font-semibold text-white shadow-lg shadow-blue-900/40 transition hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70 active:scale-95 disabled:opacity-50"
               >
-                <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                  <rect x="3" y="9" width="3" height="6" rx="1.5" />
-                  <rect x="8" y="6" width="3" height="12" rx="1.5" />
-                  <rect x="13" y="9" width="3" height="6" rx="1.5" />
-                  <rect x="18" y="6" width="3" height="12" rx="1.5" />
+                <svg aria-hidden width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.79 19.79 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z" />
                 </svg>
+                Call
               </button>
             )}
           </form>

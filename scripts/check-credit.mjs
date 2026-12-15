@@ -64,7 +64,9 @@ check("copyright year 2026", C.ZAARA_COPYRIGHT_YEAR === 2026);
 check(
   "about line",
   C.ZAARA_ABOUT_LINE ===
-    "Zaara — Your smart personal AI assistant. Created & Architected by Sanni Thakur.",
+    "Zaara — Your smart personal AI assistant. Founder: Sanni Thakur | Developed by: Sanni Thakur & Team. Created & Architected by Sanni Thakur." &&
+    C.ZAARA_FOUNDER_LINE ===
+      "Founder: Sanni Thakur | Developed by: Sanni Thakur & Team",
 );
 check(
   "research header/footer timestamped",
@@ -84,16 +86,16 @@ check("append empty untouched", C.appendResearchCredit("  ") === "  ");
 
 check(
   "guidance EN names creator, no other",
-  C.CREDIT_GUIDANCE_EN.includes("Sanni Thakur created me") &&
+  C.CREDIT_GUIDANCE_EN.includes("jiske founder Sanni Thakur hain") && C.CREDIT_GUIDANCE_EN.includes("Sanni Thakur aur unki team ne banaya hai") &&
     C.CREDIT_GUIDANCE_EN.includes("Never name any other"),
 );
 check(
   "guidance HI warm line",
-  C.CREDIT_GUIDANCE_HI.includes("Mujhe Sanni Thakur ne banaya hai"),
+  C.CREDIT_GUIDANCE_HI.includes("jiske founder Sanni Thakur hain, aur ise Sanni Thakur aur unki team ne banaya hai"),
 );
-check("kids EN+HI", C.CREDIT_KIDS_EN.includes("Sanni Thakur made me") &&
-  C.CREDIT_KIDS_HI.includes("Mujhe Sanni Thakur ne banaya hai"));
-check("live line", C.CREDIT_LIVE_LINE.includes("Sanni Thakur created you"));
+check("kids EN+HI", C.CREDIT_KIDS_EN.includes("Sanni Thakur and his team made me") &&
+  C.CREDIT_KIDS_HI.includes("Mujhe Sanni Thakur aur unki team ne banaya hai"));
+check("live line", C.CREDIT_LIVE_LINE.includes("Sanni Thakur is your founder"));
 
 check(
   "persona carries credit EN+HI",

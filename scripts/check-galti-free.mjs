@@ -33,6 +33,9 @@ const code = loadLib("lib/code.ts");
 const persona = read("lib/persona.ts");
 const orchestrator = read("lib/orchestrator.ts");
 const message = read("components/Message.tsx");
+const retry = loadLib("lib/auto-retry.ts");
+const ancient = loadLib("lib/ancient-wisdom.ts");
+const chatLib = read("lib/chat.ts");
 const chatRoute = read("app/api/chat/route.ts");
 
 // --- 1. Markdown saaf: raw ** # | kabhi screen par nahi ---
@@ -50,6 +53,38 @@ ok("aadha stream hua **bold bhi raw nahi dikhta",
   md.parseInline("ye **aadha").every((t) => !t.text.includes("*")));
 ok("Message renderer naye parser se judaa hai",
   message.includes("parseMarkdownBlocks") && message.includes("<table"));
+// SANNI phone Test 2 (2026-12-15): 5 bade sheher table.
+const citySample =
+  "India ke **5 bade sheher**:\n\n| Sheher | Khaasiyat |\n|---|---|\n| Delhi | Rajdhani |\n| Mumbai | Film aur paisa |\n| Bengaluru | IT hub |\n| Chennai | Samundar kinara |\n| Kolkata | Sanskriti |";
+const cityBlocks = md.parseMarkdownBlocks(citySample);
+const cityTable = cityBlocks.find((b) => b.kind === "table");
+ok("5-sheher table: asli table, 5 rows, sahi headers",
+  !!cityTable && cityTable.headers.join(",") === "Sheher,Khaasiyat" &&
+    cityTable.rows.length === 5 && cityTable.rows[0][0] === "Delhi" &&
+    cityTable.rows[4][0] === "Kolkata");
+const cityPlain = md.markdownToPlainText(citySample);
+ok("5-sheher table: plain me raw pipe/** nahi",
+  !cityPlain.includes("|") && !cityPlain.includes("**"));
+
+// --- 1b. Auto-retry + evidence leak (phone evidence 2026-12-15) ---
+ok("auto-retry: koi shabd nahi + fail = ek silent retry",
+  retry.shouldAutoRetry({ tokensReceived: 0, failed: true, consequential: false, attempts: 0 }) === true &&
+  retry.AUTO_RETRY_DELAY_MS === 2000);
+ok("auto-retry: aadha jawab = dobara nahi",
+  retry.shouldAutoRetry({ tokensReceived: 3, failed: true, consequential: false, attempts: 0 }) === false);
+ok("auto-retry: pakka action (Gmail/image) = dobara nahi",
+  retry.shouldAutoRetry({ tokensReceived: 0, failed: true, consequential: true, attempts: 0 }) === false);
+ok("auto-retry: dusri fail ke baad error, teesri koshish nahi",
+  retry.shouldAutoRetry({ tokensReceived: 0, failed: true, consequential: false, attempts: 1 }) === false);
+ok("sendChat wrapper retry istemal karta hai",
+  chatLib.includes("shouldAutoRetry") && chatLib.includes("gmailConfirmedSend"));
+ok("MFCC aasan bhasha = heritage NAHI",
+  ancient.detectAncientWisdomIntent("MFCC kya hota hai, aasan bhasha me samjhao").isHeritage === false);
+ok("yog aasan = heritage hai",
+  ancient.detectAncientWisdomIntent("yog aasan kaise karun").isHeritage === true);
+ok("science jawab se evidence paragraph strip",
+  !ancient.stripEvidenceLeak("MFCC jawab.\n\n" + ancient.evidenceLevelNote("en"), false).includes("evidence levels") &&
+  ancient.stripEvidenceLeak("Jawab.\n\n" + ancient.evidenceLevelNote("en"), true).includes("evidence levels"));
 
 // --- 2. Routing: chhota kaam tez, mushkil kaam bada dimaag ---
 ok("namaste = fast tier", routing.classifyTask("Namaste Zaara").tier === "fast");

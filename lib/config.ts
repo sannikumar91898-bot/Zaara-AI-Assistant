@@ -32,7 +32,7 @@ export const PEHCHAN_LINE = "Baat dil se, jawab dimaag se.";
 /** Clean credit footer appended to shared text (message Share and the
  *  Share sheet's copy/share). No private data, no invented links —
  *  only the pehchan line, the creator credit and the real app URL. */
-export const SHARE_CREDIT_FOOTER = `${PEHCHAN_LINE}\nZaara — Created & Architected by Sanni Thakur\n${APP_CHAT_URL}`;
+export const SHARE_CREDIT_FOOTER = `${PEHCHAN_LINE}\nZaara — Created & Architected by Sanni Thakur\n— Shared via Zaara (Founder: Sanni Thakur)\n${APP_CHAT_URL}`;
 
 /** Append the credit footer once — never twice if it is already there. */
 export function withShareFooter(text: string): string {

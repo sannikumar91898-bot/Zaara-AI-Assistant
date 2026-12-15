@@ -63,6 +63,7 @@ import { classifyVisualContent, visualExpertInstruction } from "@/lib/visual-kno
 import {
   detectAncientWisdomIntent,
   ensureHeritageSafety,
+  stripEvidenceLeak,
   heavyDoseRefusalReply,
 } from "@/lib/ancient-wisdom";
 import { isWeaponDesignRequest, weaponRefusalReply } from "@/lib/simulation";
@@ -1130,7 +1131,7 @@ export async function POST(req: NextRequest) {
           healthRelated: ancientIntent.healthRelated,
           serious: ancientIntent.severity === "serious",
         })
-      : medicalPolished;
+      : stripEvidenceLeak(medicalPolished, false);
     // Generated-code guard (exoplanet feedback 2026-12-13): a doubled
     // module prefix inside a code block (np.np.linspace) is repaired
     // before the reply leaves; prose discussing the bug is untouched.

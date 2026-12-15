@@ -11,6 +11,7 @@ import { greetingFor, isDetailedRequest } from "@/lib/persona";
 import { firstNameOf } from "@/lib/names";
 import { detectRememberCommand, rememberReply } from "@/lib/persona-files";
 import { isConlangModeOn, loadLearnedWords } from "@/lib/conlang";
+import { AUTO_RETRY_DELAY_MS, shouldAutoRetry } from "@/lib/auto-retry";
 
 export interface ChatTurn {
   role: ChatRole;
@@ -186,7 +187,7 @@ export interface SendChatResult {
  * the server does the same detection, so this flag is a hint, not a must.
  * On any failure, returns a calm, honest message instead of a fake reply.
  */
-export async function sendChat({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode, learnedSkills, researchMemories, researchUpdates }: SendChatOptions): Promise<SendChatResult> {
+async function sendChatOnce({ messages, locale, name, assistantName, memories, tone, vision, signal, gmailToken, gmailScopes, gmailConfirmedSend, orchestrator, autonomous, audienceMode, continueFrom, onToken, attachedImage, callMode, learnedSkills, researchMemories, researchUpdates }: SendChatOptions): Promise<SendChatResult> {
   const lastUser = [...messages].reverse().find((m) => m.role === "user");
   const detailed = lastUser ? isDetailedRequest(lastUser.text) : false;
 
@@ -359,6 +360,42 @@ export async function sendChat({ messages, locale, name, assistantName, memories
     ...(data.jobs ? { jobs: data.jobs } : {}),
     ...(data.superBrain ? { superBrain: data.superBrain } : {}),
   };
+}
+
+/**
+ * sendChat with ONE silent auto-retry (2026-12-15): no word
+ * received + network/server failure + no consequential action
+ * (confirmed Gmail send / image-video generation) -> wait ~2s
+ * and try once more, user taps nothing. Partial streamed reply
+ * is never retried. Error reply only after the second failure.
+ */
+export async function sendChat(opts: SendChatOptions): Promise<SendChatResult> {
+  let tokensReceived = 0;
+  const wrapped: SendChatOptions = opts.onToken
+    ? {
+        ...opts,
+        onToken: (token, fullText) => {
+          tokensReceived += 1;
+          opts.onToken?.(token, fullText);
+        },
+      }
+    : opts;
+  const first = await sendChatOnce(wrapped);
+  const consequential = Boolean(opts.gmailConfirmedSend || opts.attachedImage);
+  if (
+    !shouldAutoRetry({
+      tokensReceived,
+      failed: first.offline,
+      consequential,
+      attempts: 0,
+      aborted: opts.signal?.aborted,
+    })
+  ) {
+    return first;
+  }
+  await new Promise((r) => setTimeout(r, AUTO_RETRY_DELAY_MS));
+  if (opts.signal?.aborted) return first;
+  return sendChatOnce(wrapped);
 }
 
 /* ---- "Remember this" — explicit save commands (Step 3) ---- */

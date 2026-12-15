@@ -9,6 +9,7 @@ const scene = read("components/MoodScene.tsx");
 const glow = read("lib/mood-glow.ts");
 const memory = read("lib/memory.ts");
 const vision = read("lib/vision-frame.ts");
+import { existsSync } from "node:fs";
 const checks = [
   ["Message row memoised", msg.includes("export default memo(Message)")],
   ["Message text parse memoised", msg.includes("useMemo(() => renderMessageText(message.text)")],
@@ -31,6 +32,14 @@ const checks = [
   ["Lip-sync var throttled", glow.includes("frameAt - lastTickAt < 33") && glow.includes("analyserBuffers")],
   ["Sessions cached + idle write", memory.includes("sessionsCacheRaw") && memory.includes("scheduleIdle")],
   ["Deletion writes immediately", memory.includes("const shrank") && memory.includes("flushSessionsWrite();")],
+  // Smoothness (2026-12-15): optimistic + prefetch + skeleton.
+  ["Optimistic user message persisted before fetch", chat.includes("persist(withUser)")],
+  ["Typing dots while thinking", chat.includes("typing-dot")],
+  ["Route prefetch settings/connectors idle", chat.includes('router.prefetch("/settings")') && chat.includes('router.prefetch("/connectors")')],
+  ["Menu links prefetch + tap feedback", chat.includes("prefetch") && chat.includes("active:scale-95")],
+  ["Skeleton loading settings/connectors/chat", existsSync(new URL("../app/settings/loading.tsx", import.meta.url)) && existsSync(new URL("../app/connectors/loading.tsx", import.meta.url)) && existsSync(new URL("../app/chat/loading.tsx", import.meta.url))],
+  ["Error rollback: message kept + Retry affordance", chat.includes('setNotice("sendFailed")') && chat.includes("Retry") && chat.includes("const regenerate")],
+  ["Thinking shimmer text lines, no layout shift", chat.includes("min-h-[64px]") && chat.includes("animate-pulse rounded-full bg-white/12")],
   ["Passive resize listener", chat.includes('addEventListener("resize", update, { passive: true })')],
 ];
 let fail = 0;

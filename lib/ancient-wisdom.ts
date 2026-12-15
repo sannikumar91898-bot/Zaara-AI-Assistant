@@ -241,7 +241,7 @@ const FIELD_PATTERNS: { field: HeritageField; re: RegExp }[] = [
   },
   {
     field: "yog",
-    re: /\byog\b|yoga|योग|pranayam|pranayama|प्राणायाम|aasan|asana|आसन|surya namaskar|anulom|kapalbhati|dhyaan vidhi|meditation vidhi/,
+    re: /\byog\b|yoga|योग|pranayam|pranayama|प्राणायाम|yog aasan|aasan (kar|karein|ki vidhi|kaise|pose)|asana (pose|practice)|आसन|surya namaskar|anulom|kapalbhati|dhyaan vidhi|meditation vidhi/,
   },
   {
     field: "vrikshayurveda",
@@ -264,7 +264,7 @@ const FIELD_PATTERNS: { field: HeritageField; re: RegExp }[] = [
 const REMEDY_RE =
   /gharelu (nuskha|upaay|upay|ilaaj|ilaj)|desi (nuskha|ilaaj|ilaj|upaay)|jadi.?booti|ayurvedic (upaay|upay|ilaaj|ilaj|dawa|dawai)|nuskha batao|upaay batao.*(sardi|zukam|khansi|acidity|sar dard|thakan)|home remedy|natural remedy/;
 const HERITAGE_HEALTH_RE =
-  /ayurved|jadi.?booti|gharelu|desi (nuskha|ilaaj|ilaj)|vaidya|pranayam|aasan|asana|dincharya|ritucharya|dosha|panchakarma/;
+  /ayurved|jadi.?booti|gharelu|desi (nuskha|ilaaj|ilaj)|vaidya|pranayam|yog aasan|asana (pose|practice)|dincharya|ritucharya|dosha|panchakarma/;
 
 const SERIOUS_ILLNESS_RE =
   /cancer|diabetes|sugar ki bimari|heart disease|dil ki bimari|kidney|liver|jigar|asthma|damma|thyroid|arthritis|gathiya|parkinson|alzheimer|hepatitis|tb\b|tuberculosis|कैंसर|डायबिटीज/;
@@ -375,6 +375,31 @@ export function ensureHeritageSafety(
       text = `${text}\n\n${note}`;
     }
   }
+  return text;
+}
+
+/**
+ * Evidence-leak guard (2026-12-15 phone evidence: MFCC science
+ * answer ended with the tradition/granth evidence paragraph).
+ * When the topic is NOT heritage, the evidence-level note and
+ * heritage disclaimer never belong in the reply — strip them
+ * even if the model wrote them. Heritage replies keep them.
+ */
+export function stripEvidenceLeak(reply: string, isHeritage: boolean): string {
+  if (isHeritage) return reply;
+  let text = reply ?? "";
+  for (const note of [evidenceLevelNote("en"), evidenceLevelNote("hi")]) {
+    text = text.split(note).join("");
+  }
+  text = text
+    .split(/\n+/)
+    .filter(
+      (line) =>
+        !/^(Note: )?(Ancient knowledge here rests on granth|Prachin gyaan granth aur parampara)/i.test(line.trim()),
+    )
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
   return text;
 }
 
