@@ -5,6 +5,7 @@ import Link from "next/link";
 import {
   GMAIL_SCOPES,
   clearGmailConnection,
+  gmailConnectionState,
   hasGoogleScope,
   loadGmailConnection,
   type GmailConnection,
@@ -232,7 +233,10 @@ export default function ConnectorsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const googleConnected = gmail !== null;
+  // Galti-Free 2026-12-15: honest state from the stored connection —
+  // expired access token WITH a refresh token is still connected
+  // (it renews silently); expired without one is not faked.
+  const googleConnected = gmailConnectionState(gmail) === "connected";
   const driveConnected = hasGoogleScope(gmail, GMAIL_SCOPES.drive);
   const calendarConnected = hasGoogleScope(gmail, GMAIL_SCOPES.calendar);
   const youtubeScopeOn = hasGoogleScope(gmail, GMAIL_SCOPES.youtube);

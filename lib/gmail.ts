@@ -92,7 +92,52 @@ export function googleAuthScopes(forConnector?: GoogleConnectorKind | null): str
 /** True when the stored connection's token carries this scope. */
 export function hasGoogleScope(conn: GmailConnection | null, scope: string): boolean {
   if (!conn?.scopes) return false;
-  return conn.scopes.split(" ").includes(scope);
+  const granted = conn.scopes.split(/\s+/).filter(Boolean);
+  if (granted.includes(scope)) return true;
+  // Google sometimes echoes the short form ("youtube.upload") instead
+  // of the full URL — that used to read as "Not connected".
+  const short = scope.replace("https://www.googleapis.com/auth/", "");
+  return granted.includes(short);
+}
+
+/**
+ * GALTI-FREE FIX (2026-12-15) — false "Not connected" root cause:
+ * every re-consent REPLACED the stored connection with only the
+ * scopes requested that time. Connect YouTube, later reconnect
+ * Gmail-only, and the stored token lost youtube.upload (and often
+ * the refresh token, which Google only returns on first consent) —
+ * so Gmail/YouTube rows flipped back to "Not connected" even though
+ * the user had really connected. Merging keeps the union of scopes
+ * and the old refresh token for the SAME account; a different
+ * account replaces cleanly (never mix two people's grants).
+ */
+export function mergeGmailConnection(
+  existing: GmailConnection | null,
+  next: GmailConnection,
+): GmailConnection {
+  if (!existing || existing.email.toLowerCase() !== next.email.toLowerCase()) return next;
+  const scopes = Array.from(
+    new Set(
+      [...(existing.scopes ?? "").split(/\s+/), ...(next.scopes ?? "").split(/\s+/)].filter(
+        Boolean,
+      ),
+    ),
+  ).join(" ");
+  return {
+    ...next,
+    refreshToken: next.refreshToken ?? existing.refreshToken,
+    scopes: scopes || next.scopes,
+  };
+}
+
+/** Honest display state: expired-with-refresh is still connected. */
+export function gmailConnectionState(
+  conn: GmailConnection | null,
+  now: number = Date.now(),
+): "connected" | "expired" | "not-connected" {
+  if (!conn) return "not-connected";
+  if (conn.expiresAt - now > 60_000) return "connected";
+  return conn.refreshToken ? "connected" : "expired";
 }
 
 export function loadGmailConnection(): GmailConnection | null {

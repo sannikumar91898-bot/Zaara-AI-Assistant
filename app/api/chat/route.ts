@@ -3,6 +3,7 @@ import { CHAT_CONFIG, FAL_CONFIG, GEMINI_CONFIG, OPENROUTER_CONFIG, SITE_URL } f
 import { isDetailedRequest, stripStageDirections, systemPromptFor, personaLocale } from "@/lib/persona";
 import { stripRoboticOpeners } from "@/lib/human-like";
 import { buildRollingSummary } from "@/lib/rolling-summary";
+import { classifyTask, type TaskTier } from "@/lib/task-routing";
 import { buildPersonaBlock } from "@/lib/persona-files";
 import { detectChatLanguage, languageInstruction, needsOrchestrator, runOrchestrator } from "@/lib/orchestrator";
 import { firstSuccess } from "@/lib/stream-race";
@@ -778,6 +779,7 @@ async function streamSimpleReply(
   medicalLocale: "hi" | "en" | null = null,
   medicalCard: string | null = null,
   temperature = 0.7,
+  tier: TaskTier = "standard",
 ): Promise<ReadableStream<Uint8Array> | null> {
   const groqKey = process.env.GROQ_API_KEY;
   const openRouterKey = process.env.OPENROUTER_API_KEY;
@@ -804,20 +806,32 @@ async function streamSimpleReply(
       gemini: true,
     });
   }
-  // Race, don't queue: every provider starts at once and the first
-  // one to answer headers wins (lib/stream-race.ts). A slow provider
-  // no longer blocks the fast one — the first token arrives as fast
-  // as the fastest provider, not as slow as the slowest. Losers are
-  // aborted the moment a winner is picked.
-  const winner = await firstSuccess(
-    attempts.map((attempt) => {
-      const controller = new AbortController();
-      return {
-        start: () => startStreamAttempt(attempt, system, history, maxTokens, controller, temperature),
-        cancel: () => controller.abort(),
-      };
-    }),
-  );
+  // Galti-Free routing (2026-12-15): fast tier races every provider
+  // (pehla shabd sabse tez engine se); standard/hard try Gemini main
+  // first and only fall to Groq → OpenRouter if it cannot start.
+  const race = (list: StreamAttempt[]) =>
+    firstSuccess(
+      list.map((attempt) => {
+        const controller = new AbortController();
+        return {
+          start: () => startStreamAttempt(attempt, system, history, maxTokens, controller, temperature),
+          cancel: () => controller.abort(),
+        };
+      }),
+    );
+  let winner = null;
+  if (tier !== "fast") {
+    const geminiAttempt = attempts.filter((a) => a.label === "gemini");
+    if (geminiAttempt.length) winner = await race(geminiAttempt);
+    if (!winner) {
+      const backups = attempts.filter((a) => a.label !== "gemini");
+      // Backup kram: Groq pehla, OpenRouter dusra.
+      backups.sort((a, b) => (a.label === "groq" ? -1 : b.label === "groq" ? 1 : 0));
+      winner = await race(backups);
+    }
+  } else {
+    winner = await race(attempts);
+  }
   if (!winner) return null;
   return wrapProviderStream(winner, isStockQuestion, locale, medicalLocale, medicalCard);
 }
@@ -2021,15 +2035,18 @@ export async function POST(req: NextRequest) {
   const history = incoming.slice(-CHAT_CONFIG.maxMessagesSent);
   // Code answers get the detailed budget — a half-finished code block
   // is worse than a long answer.
-  const maxTokens = codeIntent ? MAX_TOKENS_DETAILED : detailed ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
-  // Coding tuning (benchmark round 2, 2026-12-14): code answers run
-  // cold (0.2) for exact syntax/output; warm chat stays 0.7.
-  const mathLogicAsk = Boolean(
-    lastUser &&
-      /\d/.test(lastUser.content) &&
-      /(hisaab|calculate|calculation|kitna|kitni|solve|equation|formula|step-by-step)/i.test(lastUser.content),
-  );
-  const chatTemperature = codeIntent || mathLogicAsk ? 0.2 : 0.7;
+  // Galti-Free routing (2026-12-15, lib/task-routing.ts): kaam ke
+  // hisaab se tier — fast chhota kaam, hard coding/research/maths
+  // (cold temperature, detailed budget), standard roz ki baat.
+  // Engine wahi: Gemini main → Groq backup → OpenRouter free.
+  const taskRoute = classifyTask(lastUser?.content ?? "", {
+    codeIntent: Boolean(codeIntent),
+    detailed,
+    callMode,
+    hasVision: Boolean(body.vision?.trim()),
+  });
+  const maxTokens = taskRoute.budget === "detailed" ? MAX_TOKENS_DETAILED : MAX_TOKENS_SHORT;
+  const chatTemperature = taskRoute.temperature;
 
   // Language of this turn, detected from the user's own words — not
   // hard-coded to Hindi/English. The UI locale stays hi/en; this only
@@ -2246,6 +2263,7 @@ export async function POST(req: NextRequest) {
           })
         : null,
       chatTemperature,
+      taskRoute.tier,
     );
     if (stream) {
       return new Response(stream, {
@@ -2266,11 +2284,38 @@ export async function POST(req: NextRequest) {
       ? { reply, truncated }
       : finishLongReply(reply, truncated, history, locale);
 
-  // 1) Groq first, with retry + backoff (deadline-budgeted).
+  // Provider waterfall in task-route order (Galti-Free 2026-12-15):
+  // standard/hard Gemini main → Groq backup → OpenRouter free;
+  // fast Groq → Gemini → OpenRouter. Retry+backoff per provider,
+  // deadline-budgeted; quota (429) falls to the next engine.
   const providerDetails: string[] = [];
-  if (groqKey) {
+  const providerCalls: Record<
+    string,
+    { key?: string; model: string; call: (attempt: number) => Promise<GroqResult> }
+  > = {
+    gemini: {
+      key: geminiKey,
+      model: GEMINI_CONFIG.model,
+      call: () => callGeminiOnce(geminiKey as string, systemForChat, history, maxTokens, chatTemperature),
+    },
+    groq: {
+      key: groqKey,
+      model: CHAT_CONFIG.model,
+      call: (attempt) =>
+        callGroqOnce(groqKey as string, systemForChat, history, maxTokens, attempt, chatTemperature),
+    },
+    openrouter: {
+      key: openRouterKey,
+      model: OPENROUTER_CONFIG.model,
+      call: (attempt) =>
+        callOpenRouterOnce(openRouterKey as string, systemForChat, history, maxTokens, attempt, chatTemperature),
+    },
+  };
+  for (const providerId of taskRoute.providerOrder) {
+    const provider = providerCalls[providerId];
+    if (!provider.key) continue;
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      const result = await callGroqOnce(groqKey, systemForChat, history, maxTokens, attempt, chatTemperature);
+      const result = await provider.call(attempt);
       if (result.ok) {
         const finished = await maybeFinish(
           applyReplyPolish(stripStageDirections(result.reply)),
@@ -2279,7 +2324,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           reply: finished.reply,
           offline: false,
-          model: CHAT_CONFIG.model,
+          model: provider.model,
+          route: taskRoute.tier,
           ...(codeIntent ? { mode: "code" } : {}),
           ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
         });
@@ -2294,57 +2340,6 @@ export async function POST(req: NextRequest) {
           : RETRY_DELAYS_MS[attempt];
       await sleep(delay);
     }
-  }
-
-  // 2) OpenRouter next — SANNI's key (2026-12-08). This is the model that
-  // can talk romance freely where Gemini's filter refuses.
-  if (openRouterKey) {
-    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
-      const result = await callOpenRouterOnce(openRouterKey, systemForChat, history, maxTokens, attempt, chatTemperature);
-      if (result.ok) {
-        const finished = await maybeFinish(
-          applyReplyPolish(stripStageDirections(result.reply)),
-          Boolean(result.truncated),
-        );
-        return NextResponse.json({
-          reply: finished.reply,
-          offline: false,
-          model: OPENROUTER_CONFIG.model,
-          ...(codeIntent ? { mode: "code" } : {}),
-          ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
-        });
-      }
-      if (result.detail) providerDetails.push(result.detail);
-      if (!result.retryable || attempt === RETRY_DELAYS_MS.length || elapsedMs() > 32000) {
-        break;
-      }
-      const delay =
-        "delayMs" in result && typeof result.delayMs === "number"
-          ? result.delayMs
-          : RETRY_DELAYS_MS[attempt];
-      await sleep(delay);
-    }
-  }
-
-  // 3) Gemini backup — e.g. when Groq signup is blocked or Groq stays down.
-  if (geminiKey) {
-    const geminiResult = await callGeminiOnce(geminiKey, systemForChat, history, maxTokens, chatTemperature);
-    if (geminiResult.ok) {
-      const finished = await finishLongReply(
-        applyReplyPolish(stripStageDirections(geminiResult.reply)),
-        Boolean(geminiResult.truncated),
-        history,
-        locale,
-      );
-      return NextResponse.json({
-        reply: finished.reply,
-        offline: false,
-        model: GEMINI_CONFIG.model,
-        ...(codeIntent ? { mode: "code" } : {}),
-        ...(finished.truncated ? { truncated: true, canContinue: true } : {}),
-      });
-    }
-    if (geminiResult.detail) providerDetails.push(geminiResult.detail);
   }
 
   // All providers failed (or no usable key): honest, calm fallback.

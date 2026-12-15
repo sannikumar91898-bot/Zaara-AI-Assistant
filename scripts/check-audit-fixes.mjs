@@ -113,7 +113,12 @@ check("early topics listed in summary", longSummary.includes("kapde") && longSum
 
 /* --- Coding tuning (benchmark round 2) --- */
 const codeTs = readFileSync(join(ROOT, "lib/code.ts"), "utf-8");
-check("coding temperature cold 0.2, chat warm 0.7", route.includes("codeIntent || mathLogicAsk ? 0.2 : 0.7"));
+// Galti-Free 2026-12-15: temperature ab lib/task-routing.ts se aata hai
+// (coding/maths 0.2, warm chat 0.7) — niyam wahi, jagah nayi.
+const taskRouting = readFileSync(join(ROOT, "lib/task-routing.ts"), "utf-8");
+check("coding temperature cold 0.2, chat warm 0.7",
+  route.includes("chatTemperature = taskRoute.temperature") &&
+  taskRouting.includes("temperature: 0.2") && taskRouting.includes("temperature: 0.7"));
 check("all provider paths take temperature", (route.match(/temperature = 0\.7/g) || []).length >= 5);
 check("output tracing rule in code instruction", codeTs.includes("simulate the") && codeTs.includes("first print [10], second [10, 20]"));
 check("indentation rule in code instruction", codeTs.includes("exact 4 spaces per level"));

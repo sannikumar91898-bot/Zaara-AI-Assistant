@@ -35,6 +35,9 @@ export function gmailAuthUrl(
     scope: forConnector ? googleAuthScopes(forConnector) : GMAIL_AUTH_SCOPES,
     access_type: "offline",
     prompt: "consent",
+    // Galti-Free 2026-12-15: keep previously granted scopes on the
+    // new token, so reconnecting Gmail never drops YouTube/Drive.
+    include_granted_scopes: "true",
     state,
   });
   return `${GOOGLE_AUTH_URL}?${params.toString()}`;

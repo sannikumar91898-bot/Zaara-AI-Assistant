@@ -64,10 +64,27 @@ export async function GET(req: NextRequest) {
   // lands on ?gmail=save-failed, and the Connectors page only shows
   // the success banner when a stored connection really exists.
   const saveFailedLanding = "/connectors?gmail=save-failed";
+  // Galti-Free 2026-12-15: merge with the stored connection for the
+  // SAME account (union of scopes + keep old refresh token) instead
+  // of replacing it — replacing was the false "Not connected" cause
+  // after a Gmail-only reconnect dropped the YouTube scope. Mirrors
+  // mergeGmailConnection in lib/gmail.ts.
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Connecting Gmail…</title></head><body><script>
     try {
-      localStorage.setItem(${JSON.stringify(GMAIL_STORAGE_KEY)}, ${payload});
-      if (localStorage.getItem(${JSON.stringify(GMAIL_STORAGE_KEY)}) !== ${payload}) throw new Error("verify failed");
+      var next = ${payload};
+      var key = ${JSON.stringify(GMAIL_STORAGE_KEY)};
+      try {
+        var prev = JSON.parse(localStorage.getItem(key) || "null");
+        if (prev && prev.email && next.email && prev.email.toLowerCase() === next.email.toLowerCase()) {
+          var seen = {};
+          ((prev.scopes || "") + " " + (next.scopes || "")).split(/\\s+/).forEach(function (s) { if (s) seen[s] = 1; });
+          next.scopes = Object.keys(seen).join(" ");
+          if (!next.refreshToken && prev.refreshToken) next.refreshToken = prev.refreshToken;
+        }
+      } catch (e2) {}
+      var merged = JSON.stringify(next);
+      localStorage.setItem(key, merged);
+      if (localStorage.getItem(key) !== merged) throw new Error("verify failed");
       location.replace(${JSON.stringify(landing)});
     } catch (e) {
       location.replace(${JSON.stringify(saveFailedLanding)});

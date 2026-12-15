@@ -6,6 +6,7 @@ import { useLanguage } from "@/lib/i18n";
 import VoiceButton from "@/components/VoiceButton";
 import type { ChatMessage } from "@/lib/types";
 import { withShareFooter } from "@/lib/config";
+import { parseInline, parseMarkdownBlocks } from "@/lib/markdown-clean";
 
 /** Copy text, with a textarea fallback for older browsers. Shared with ChatBox (share chat). */
 export async function copyText(text: string): Promise<boolean> {
@@ -166,43 +167,118 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
   );
 }
 
-/** Inline `code` inside a prose segment — small pill, no block. */
-function renderInlineCode(text: string): ReactNode[] {
-  return text.split(/(`[^`\n]+`)/g).map((part, i) =>
-    part.startsWith("`") && part.endsWith("`") && part.length > 2 ? (
-      <code key={i} className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[13px] text-[#ececec]">
-        {part.slice(1, -1)}
-      </code>
-    ) : (
-      <span key={i}>{part}</span>
-    ),
-  );
+/** Inline tokens (bold/italic/code/link) — Galti-Free 2026-12-15:
+ *  raw ** # | markers never reach the screen; see lib/markdown-clean. */
+function renderInline(text: string): ReactNode[] {
+  return parseInline(text).map((tok, i) => {
+    switch (tok.kind) {
+      case "bold":
+        return <strong key={i} className="font-semibold text-white">{tok.text}</strong>;
+      case "italic":
+        return <em key={i}>{tok.text}</em>;
+      case "bold-italic":
+        return (
+          <strong key={i} className="font-semibold text-white">
+            <em>{tok.text}</em>
+          </strong>
+        );
+      case "strike":
+        return <s key={i}>{tok.text}</s>;
+      case "code":
+        return (
+          <code key={i} className="rounded-md bg-white/10 px-1.5 py-0.5 font-mono text-[13px] text-[#ececec]">
+            {tok.text}
+          </code>
+        );
+      case "link":
+        return (
+          <a key={i} href={tok.href} target="_blank" rel="noreferrer" className="text-pink-300 underline">
+            {tok.text}
+          </a>
+        );
+      default:
+        return <span key={i}>{tok.text}</span>;
+    }
+  });
 }
 
 /**
- * Render a reply: plain prose stays a pre-wrapped paragraph (as
- * before), fenced ``` blocks become CodeBlocks with a copy button.
- * A reply with no code renders exactly like it used to.
+ * Render a reply with clean formatting: headings, bold/italic,
+ * lists, real tables, quotes and code blocks. Plain prose stays a
+ * pre-wrapped paragraph exactly as before.
  */
 function renderMessageText(text: string): ReactNode[] {
-  // split() with 2 capture groups -> [prose, lang, code, prose, lang, code, ...]
-  const parts = text.split(/```(\w*)\n?([\s\S]*?)```/g);
-  const nodes: ReactNode[] = [];
-  for (let i = 0; i < parts.length; i += 3) {
-    const prose = parts[i] ?? "";
-    if (prose.trim() !== "") {
-      nodes.push(
-        <p key={`p-${i}`} className="whitespace-pre-wrap">
-          {renderInlineCode(prose)}
-        </p>,
-      );
+  return parseMarkdownBlocks(text).map((block, i) => {
+    switch (block.kind) {
+      case "code":
+        return <CodeBlock key={i} lang={block.lang} code={block.code} />;
+      case "heading": {
+        const cls =
+          block.level <= 2
+            ? "mt-3 text-[17px] font-semibold text-white first:mt-0"
+            : "mt-2.5 text-[15px] font-semibold text-white first:mt-0";
+        return (
+          <p key={i} className={cls}>
+            {renderInline(block.text)}
+          </p>
+        );
+      }
+      case "list": {
+        const Tag = block.ordered ? "ol" : "ul";
+        return (
+          <Tag
+            key={i}
+            className={`my-1.5 space-y-1 pl-5 ${block.ordered ? "list-decimal" : "list-disc"}`}
+          >
+            {block.items.map((item, j) => (
+              <li key={j}>{renderInline(item)}</li>
+            ))}
+          </Tag>
+        );
+      }
+      case "table":
+        return (
+          <div key={i} className="my-2 overflow-x-auto rounded-2xl border border-white/10">
+            <table className="w-full border-collapse text-left text-[13px]">
+              <thead>
+                <tr className="bg-white/5">
+                  {block.headers.map((h, j) => (
+                    <th key={j} className="border-b border-white/10 px-3 py-2 font-semibold text-white">
+                      {renderInline(h)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {block.rows.map((row, r) => (
+                  <tr key={r} className="odd:bg-white/[0.02]">
+                    {row.map((cell, c) => (
+                      <td key={c} className="border-b border-white/5 px-3 py-2 align-top">
+                        {renderInline(cell)}
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        );
+      case "quote":
+        return (
+          <blockquote key={i} className="my-2 border-l-2 border-pink-400/60 pl-3 text-[#d8d8d8]">
+            {renderInline(block.text)}
+          </blockquote>
+        );
+      case "rule":
+        return <hr key={i} className="my-3 border-white/10" />;
+      default:
+        return (
+          <p key={i} className="whitespace-pre-wrap">
+            {renderInline(block.text)}
+          </p>
+        );
     }
-    const code = parts[i + 2];
-    if (code !== undefined) {
-      nodes.push(<CodeBlock key={`c-${i}`} lang={parts[i + 1] ?? ""} code={code.replace(/\n$/, "")} />);
-    }
-  }
-  return nodes;
+  });
 }
 
 function Message({ message, isLast = false, onRegenerate, onContinue, streaming = false }: MessageProps) {
