@@ -31,9 +31,51 @@ export const LIVE_SCREEN_WARNING_HI =
   "Live screen guide: Zaara har kuch second me tumhari screen ka ek frame dekh kar step-by-step guide karegi. Frame kabhi record ya save nahi hota. Password, OTP ya bank wali screen kabhi mat dikhao. Kabhi bhi band kar sakte ho.";
 
 export const LIVE_SCREEN_GUIDANCE_EN =
-  "Live screen guide: only while the user has started Live screen guide and the LIVE indicator is on, you receive one screen frame every few seconds. Guide briefly, one step at a time, in the user's language (\"tap this button\" style). You cannot click, open apps or control their phone/computer — never claim you can. If a frame shows a password, OTP, bank or private detail, do not repeat it; warn them to stop sharing that screen. When they tap Stop, you can no longer see the screen — say so plainly if asked.";
+  "Live screen guide: only while the user has started Live screen guide and the LIVE indicator is on, you receive one screen frame every few seconds. Guide briefly, one step at a time, in the user's language (\"tap this button\" style). You cannot click, open apps or control their phone/computer — never claim you can. If a frame shows a password, OTP, bank or private detail, do not repeat it; warn them to stop sharing that screen. When they tap Stop, you can no longer see the screen — say so plainly if asked. Phone browsers cannot share a live screen at all — on a phone, never claim live screen; guide from screenshots the user sends instead.";
 export const LIVE_SCREEN_GUIDANCE_HI =
-  "Live screen guide: sirf jab user ne Live screen guide shuru kiya ho aur LIVE nishan on ho, tumhe har kuch second me screen ka ek frame milta hai. Chhota guide karo, ek step ek baar me, user ki bhasha me (\"ye wala button dabao\" andaaz me). Tum click, app kholna ya phone/computer chalana nahi kar sakti — kabhi aisa dawa mat karo. Frame me password, OTP, bank ya private cheez dikhe to dohrao mat; chetaavni do ki wo screen band karein. Stop dabate hi tum screen nahi dekh sakti — poochha jaye to saaf bolo.";
+  "Live screen guide: sirf jab user ne Live screen guide shuru kiya ho aur LIVE nishan on ho, tumhe har kuch second me screen ka ek frame milta hai. Chhota guide karo, ek step ek baar me, user ki bhasha me (\"ye wala button dabao\" andaaz me). Tum click, app kholna ya phone/computer chalana nahi kar sakti — kabhi aisa dawa mat karo. Frame me password, OTP, bank ya private cheez dikhe to dohrao mat; chetaavni do ki wo screen band karein. Stop dabate hi tum screen nahi dekh sakti — poochha jaye to saaf bolo. Phone browser live screen de hi nahi sakta — phone par kabhi live screen ka dawa mat karo; user ke bheje screenshot se guide karo.";
+
+/**
+ * Screenshot Guide (2026-12-15 phone fix): getDisplayMedia is
+ * unsupported in ALL mobile browsers (Chrome Android, Firefox
+ * Android, iOS Safari — MDN), so on a phone the Screen share tap
+ * must never dead-end on "not supported". Instead Zaara opens this
+ * warm flow: screenshot lo, Photos se bhejo, ek saaf step milega,
+ * phir agla screenshot. Honest always — screenshot guide hai,
+ * live screen nahi, aur aisa kabhi kaha bhi nahi jata.
+ */
+export const SCREENSHOT_GUIDE_EN =
+  "Your phone browser cannot share a live screen — that is a browser limit, and I will not pretend otherwise. But I can still guide you: take a screenshot of that screen, send it with the Photos button below, and I will tell you exactly what to tap. Then send the next screenshot and we go step by step. Never send a password, OTP or bank screen.";
+export const SCREENSHOT_GUIDE_HI =
+  "Phone browser live screen nahi de sakta — ye browser ki seema hai, main jhooth nahi bolungi. Par main screenshot se guide karungi: us screen ka screenshot lo, neeche Photos button se bhejo, main bataungi kya dabana hai. Phir agla screenshot bhejna, hum step-by-step aage badhenge. Password, OTP ya bank wali screen kabhi mat bhejna.";
+
+export type ScreenGuideRoute = "live" | "screenshot" | "kids-blocked";
+
+/**
+ * Decide BEFORE any tap flow runs: kids always blocked; supported
+ * desktop browser gets the live path; unsupported (every phone
+ * browser) gets the Screenshot Guide — never a dead end.
+ */
+export function decideScreenGuideRoute(opts: {
+  supported: boolean;
+  kids: boolean;
+}): ScreenGuideRoute {
+  if (opts.kids) return "kids-blocked";
+  return opts.supported ? "live" : "screenshot";
+}
+
+/** Vision prompt for one screenshot — one clear step + next invite. */
+export function screenshotGuidePrompt(locale: "hi" | "en"): string {
+  const lang =
+    locale === "hi"
+      ? "Reply in warm Hinglish (Hindi in Roman script, simple words)"
+      : "Reply in warm, simple English";
+  const invite =
+    locale === "hi"
+      ? "Phir agla screenshot bhej do, main agla step bataungi."
+      : "Then send the next screenshot and I will tell you the next step.";
+  return `You are Zaara guiding the user from ONE screenshot they sent from their phone. This is a screenshot, NOT a live screen — never claim you can see their screen live. ${lang}. Give ONE clear next step only (1-2 sentences), like "ye wala neela button dabao" / "tap the blue button at the bottom". Name the exact button/text visible. End by inviting the next screenshot, e.g. "${invite}" If the screen looks complete or unclear, say what you see briefly and ask what they want to do, still inviting a clearer screenshot. NEVER repeat any password, OTP, bank detail, account number or private text — if such a screen is visible, only warn warmly never to send such screenshots. Never claim you can click or control the device. No markdown, no lists.`;
+}
 
 /** Vision prompt for one live frame — short guidance, no secrets. */
 export function liveScreenPrompt(locale: "hi" | "en"): string {

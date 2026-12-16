@@ -37,8 +37,26 @@ ok("kids mode OFF",
   chat.includes("Live screen guide is off in Kids mode"));
 ok("permission denial handled warmly",
   chat.includes("permission was not given or the browser blocked it"));
-ok("unsupported browser honest",
-  chat.includes("not supported in this browser"));
+ok("unsupported (phone) -> Screenshot Guide, never dead-end",
+  chat.includes("openScreenshotGuide") &&
+  chat.includes("Screenshot Guide") &&
+  !chat.includes("not supported in this browser") &&
+  lib.includes("Phone browser live screen nahi de sakta") &&
+  lib.includes("screenshot se guide karungi"));
+ok("screenshot guide: big Photos button opens existing upload",
+  chat.includes("Photos — send screenshot") &&
+  chat.includes("Send next screenshot") &&
+  chat.includes("screenshotGuideArmedRef.current = true") &&
+  chat.includes("photoInputRef.current?.click()") &&
+  chat.includes("min-h-[48px] flex-1"));
+ok("screenshot sent -> vision step + next invite, chat and in-call",
+  chat.includes('mode: "screenshot-guide"') &&
+  vision.includes('"screenshot-guide"') &&
+  lib.includes("agla screenshot bhej do") &&
+  chat.includes("appendAssistantMessage(text)") &&
+  chat.includes("setPendingImage(image)"));
+ok("route decided before tap flow",
+  chat.includes("decideScreenGuideRoute") && chat.includes("onScreenShareTap"));
 ok("guide only, no control claim",
   lib.includes("cannot") && lib.includes("control") &&
   persona.includes("LIVE_SCREEN_GUIDANCE_EN") &&
@@ -56,6 +74,19 @@ new Function("module", "exports", "require", js)(mod, mod.exports,
 ok("prompt Hinglish short step",
   mod.exports.liveScreenPrompt("hi").includes("Hinglish") &&
   mod.exports.liveScreenPrompt("hi").includes("ONE short next step"));
+ok("route: unsupported->screenshot, supported->live, kids->blocked",
+  mod.exports.decideScreenGuideRoute({ supported: false, kids: false }) === "screenshot" &&
+  mod.exports.decideScreenGuideRoute({ supported: true, kids: false }) === "live" &&
+  mod.exports.decideScreenGuideRoute({ supported: true, kids: true }) === "kids-blocked" &&
+  mod.exports.decideScreenGuideRoute({ supported: false, kids: true }) === "kids-blocked");
+ok("screenshot prompt honest: not live, one step, next invite, no secrets",
+  mod.exports.screenshotGuidePrompt("hi").includes("NOT a live screen") &&
+  mod.exports.screenshotGuidePrompt("hi").includes("ONE clear next step") &&
+  mod.exports.screenshotGuidePrompt("hi").includes("agla screenshot") &&
+  mod.exports.screenshotGuidePrompt("hi").includes("NEVER repeat any password"));
+ok("no fake live-screen claim on phone in persona guidance",
+  lib.includes("never claim live screen") &&
+  lib.includes("phone par kabhi live screen ka dawa mat karo"));
 
 ok("call bottom row: Camera | Screen share | Photos big round buttons",
   chat.includes('title="Screen share"') && chat.includes('title="Photos"') &&

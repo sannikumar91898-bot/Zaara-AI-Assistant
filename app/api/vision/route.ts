@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { GEMINI_CONFIG } from "@/lib/config";
-import { liveScreenPrompt } from "@/lib/live-screen";
+import { liveScreenPrompt, screenshotGuidePrompt } from "@/lib/live-screen";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -59,12 +59,14 @@ export async function POST(req: NextRequest) {
                 // never repeated. Default: deep visual inspection.
                 text: body.mode === "screen-guide"
                   ? liveScreenPrompt(body.locale === "hi" ? "hi" : "en")
+                  : body.mode === "screenshot-guide"
+                    ? screenshotGuidePrompt(body.locale === "hi" ? "hi" : "en")
                   : "Inspect this image deeply and report only what is actually visible, in English. If it mainly shows a person: their expression and mood (happy, tired, sad, excited, calm), where they seem to be, and what they seem to be doing — never identify the person, never guess name, age or identity. If it shows a document, medical report, X-ray/scan, science diagram, machine/electrical equipment, crop leaf/plant, or any object with text: transcribe the visible text and numbers faithfully, note colours, shapes and any abnormalities or damage, and say plainly which parts are unclear or unreadable. Plain facts only, no guessing beyond what is visible, no diagnosis.",
               },
             ],
           },
         ],
-        generationConfig: body.mode === "screen-guide" ? { temperature: 0.3, maxOutputTokens: 160 } : { temperature: 0.4, maxOutputTokens: 600 },
+        generationConfig: body.mode === "screen-guide" || body.mode === "screenshot-guide" ? { temperature: 0.3, maxOutputTokens: 160 } : { temperature: 0.4, maxOutputTokens: 600 },
       }),
       signal: controller.signal,
     });

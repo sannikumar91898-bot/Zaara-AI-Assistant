@@ -25,7 +25,7 @@ export const SCREEN_KIDS_EN =
 export const SCREEN_KIDS_HI =
   "Bachchon ke liye screen share band hai. Bachcha kahe to bolo kisi bade ko bulao, aur jo tasveer woh bataye usi par baat karo.";
 export const SCREEN_LIVE_LINE =
-  "Screen: you cannot see the user's screen on a call. If they ask, tell them to tap Share screen in chat (+) or send a screenshot photo — one frame, with their permission, never live watching.";
+  "Screen: you cannot see the user's screen on a call, and phone browsers cannot share a live screen at all — never claim live screen on a phone. If they ask, tell them to tap Screen share: on a computer it starts the live guide with their permission; on a phone it opens Screenshot Guide — they send a screenshot with Photos and you guide step by step from each screenshot.";
 
 /** True when this browser can even offer screen capture. */
 export function screenShareSupported(): boolean {
@@ -50,11 +50,11 @@ export function screenGuideReply(locale: "hi" | "en", supported: boolean): strin
   if (locale === "hi") {
     return supported
       ? "Chat ke + button me \"Share screen\" dabao — browser manzoori maangega, phir ek frame mere paas attachment ban kar aayega. Apna sawal likh kar Send dabao, main frame dekh kar samjhaungi. Recording nahi hoti, lagataar nahi dekhti, kuch save nahi hota. Password/OTP/bank wali screen kabhi mat dikhana."
-      : "Is browser/phone par screen share nahi chal sakta — ye browser ki seema hai, main jhooth nahi bolungi. Us screen ka screenshot lekar photo bhej do, main use dekh kar waisa hi samjha dungi.";
+      : "Phone browser live screen nahi de sakta — ye browser ki seema hai, main jhooth nahi bolungi. Par main screenshot se guide karungi: Screen share dabao, screenshot lo, Photos se bhejo, main bataungi kya dabana hai. Phir agla screenshot bhejna, step-by-step aage badhenge.";
   }
   return supported
     ? "Tap \"Share screen\" in the chat + menu — the browser will ask your permission, then one frame arrives here as an attachment. Write your question and tap Send; I will look at that frame and explain. No recording, no continuous watching, nothing saved. Never show a password, OTP or bank screen."
-    : "Screen sharing cannot run in this browser/phone — that is a browser limit, and I will not pretend otherwise. Take a screenshot of that screen and send it as a photo; I will explain it the same way.";
+    : "Your phone browser cannot share a live screen — that is a browser limit, and I will not pretend otherwise. But I can guide you from screenshots: tap Screen share, take a screenshot, send it with Photos, and I will tell you what to tap. Then send the next screenshot, step by step.";
 }
 
 export function screenKidsReply(locale: "hi" | "en"): string {

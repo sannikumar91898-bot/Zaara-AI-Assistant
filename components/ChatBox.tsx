@@ -73,7 +73,7 @@ import { addManualReading, addedReadingReply, detectSensorCommand, readingsSumma
 import { accountReply, detectAccountCommand } from "@/lib/account-transfer";
 import { memoryHealthReply } from "@/lib/memory-strength";
 import { captureScreenFrame, detectScreenCommand, screenGuideReply, screenKidsReply, screenShareSupported } from "@/lib/screen-share";
-import { startLiveScreen, LIVE_SCREEN_WARNING_EN, LIVE_SCREEN_WARNING_HI, type LiveScreenHandle } from "@/lib/live-screen";
+import { startLiveScreen, decideScreenGuideRoute, LIVE_SCREEN_WARNING_EN, LIVE_SCREEN_WARNING_HI, SCREENSHOT_GUIDE_EN, SCREENSHOT_GUIDE_HI, type LiveScreenHandle } from "@/lib/live-screen";
 import { appOpenCompanionMessage, detectReminderCommand, reminderDigestLines, reminderReply } from "@/lib/daily-companion";
 import { detectLifeModeCommand, lifeModeReply } from "@/lib/life-modes";
 import { loadMemoryEntries, loadSessions } from "@/lib/memory";
@@ -686,6 +686,14 @@ export default function ChatBox() {
   const [liveGuideText, setLiveGuideText] = useState("");
   const liveScreenRef = useRef<LiveScreenHandle | null>(null);
   const liveGuideBusyRef = useRef(false);
+  // Screenshot Guide (2026-12-15 phone fix): phone browsers cannot
+  // getDisplayMedia at all, so Screen share there opens this warm
+  // flow instead of a dead-end "not supported". Armed = the next
+  // picked photo is a guide screenshot, answered with one step.
+  const [screenshotGuideOpen, setScreenshotGuideOpen] = useState(false);
+  const [screenshotGuideText, setScreenshotGuideText] = useState("");
+  const [screenshotGuideBusy, setScreenshotGuideBusy] = useState(false);
+  const screenshotGuideArmedRef = useRef(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1641,6 +1649,74 @@ export default function ChatBox() {
     setLiveScreenOn(false);
   }, []);
 
+  /**
+   * One screenshot in, one clear step out (phone Screenshot Guide).
+   * Chat: the step lands as her message. In-call: the screenshot is
+   * attached for after the call and the step shows in the guide bar
+   * above the call controls. Panel stays open for the next shot.
+   */
+  const runScreenshotGuide = useCallback(
+    async (image: string) => {
+      const hi = locale === "hi";
+      setScreenshotGuideBusy(true);
+      setScreenshotGuideText(hi ? "Screenshot dekh rahi hoon — ek pal ruko…" : "Looking at your screenshot — one moment…");
+      try {
+        const res = await fetch("/api/vision", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ image, mode: "screenshot-guide", locale: hi ? "hi" : "en" }),
+        });
+        const data = res.ok ? ((await res.json()) as { description?: string }) : null;
+        const text = data?.description?.trim();
+        if (!text) throw new Error("vision-failed");
+        setScreenshotGuideText(text);
+        if (callActiveRef.current) {
+          // Attach for after the call; guide text lives in the bar.
+          setPendingImage(image);
+          setPendingFile(null);
+        } else {
+          appendAssistantMessage(text);
+          showSpeakingFor(text);
+        }
+      } catch {
+        const retry = hi
+          ? "Screenshot saaf nahi padh payi — koi baat nahi, ek aur screenshot Photos se bhej do, main phir guide karungi."
+          : "I could not read that screenshot clearly — no worry, send another one with Photos and I will guide you again.";
+        setScreenshotGuideText(retry);
+        if (!callActiveRef.current) appendAssistantMessage(retry);
+      } finally {
+        setScreenshotGuideBusy(false);
+      }
+    },
+    [appendAssistantMessage, locale, showSpeakingFor],
+  );
+
+  const openScreenshotGuide = useCallback(() => {
+    setLiveScreenWarn(false);
+    setScreenshotGuideText("");
+    setScreenshotGuideOpen(true);
+  }, []);
+
+  /**
+   * Screen share tap, decided BEFORE the flow: kids blocked,
+   * supported desktop → live warning, phone/unsupported →
+   * Screenshot Guide. Never a dead end.
+   */
+  const onScreenShareTap = useCallback(() => {
+    if (liveScreenOn) { stopLiveScreenGuide(); return; }
+    const route = decideScreenGuideRoute({
+      supported: screenShareSupported(),
+      kids: normalizeAudienceMode(profile?.audienceMode) === "kids",
+    });
+    if (route === "kids-blocked") {
+      const msg = "Live screen guide is off in Kids mode. If you are a grown-up, switch back: Settings \u2192 Who is using Zaara? \u2192 Young / Personal.";
+      if (callActiveRef.current) setCameraNote(msg); else setNoticeText(msg);
+      return;
+    }
+    if (route === "screenshot") { openScreenshotGuide(); return; }
+    setLiveScreenWarn(true);
+  }, [liveScreenOn, openScreenshotGuide, profile?.audienceMode, stopLiveScreenGuide]);
+
   const startLiveScreenGuide = useCallback(async () => {
     setLiveScreenWarn(false);
     if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
@@ -1648,7 +1724,8 @@ export default function ChatBox() {
       return;
     }
     if (!screenShareSupported()) {
-      setNoticeText("Live screen sharing is not supported in this browser — send a screenshot photo instead and I will guide you from that.");
+      // Phone browser: no live screen exists here — Screenshot Guide.
+      openScreenshotGuide();
       return;
     }
     const handle = await startLiveScreen({
@@ -1691,7 +1768,7 @@ export default function ChatBox() {
     liveScreenRef.current = handle;
     setLiveGuideText(locale === "hi" ? "Main tumhari screen dekh rahi hoon — ek pal ruko, pehla step batati hoon." : "I can see your screen — one moment, I will tell you the first step.");
     setLiveScreenOn(true);
-  }, [locale, profile?.audienceMode, showSpeakingFor]);
+  }, [locale, openScreenshotGuide, profile?.audienceMode, showSpeakingFor]);
 
   /** Fetch Zaara's reply for the given messages and append it. */
   /** One small JPEG frame from the call camera, or null. Call-only: the camera stream exists only during a call.
@@ -1804,10 +1881,15 @@ export default function ChatBox() {
         setNotice("info");
         return;
       }
+      if (screenshotGuideArmedRef.current) {
+        screenshotGuideArmedRef.current = false;
+        void runScreenshotGuide(small);
+        return;
+      }
       setPendingImage(small);
       setPendingFile(null);
     },
-    [downscaleToJpeg],
+    [downscaleToJpeg, runScreenshotGuide],
   );
 
   /** A picked file: images go through the photo path, the rest attach by name. */
@@ -3027,6 +3109,9 @@ falTimeoutText(kind, hi),
             if (kidsTurn) reply = screenKidsReply(replyLocale);
             else if (screenCmd.kind === "guide" || !screenShareSupported()) {
               reply = screenGuideReply(replyLocale, screenShareSupported());
+              // Phone: open the Screenshot Guide panel with the reply
+              // so the Photos button is right there — no dead end.
+              if (!screenShareSupported()) openScreenshotGuide();
             } else {
               const frame = await captureScreenFrame();
               if (frame) {
@@ -3263,7 +3348,7 @@ falTimeoutText(kind, hi),
 
       await fetchReply(withUser.messages);
     },
-    [appendAssistantMessage, clearSpeakVisual, fetchReply, locale, pendingFile, pendingGmailSend, pendingImage, persist, profile?.audienceMode, runFalGeneration, runResearchTopicUpdate, runLabRoundClient, session, showSpeakingFor, thinking],
+    [appendAssistantMessage, clearSpeakVisual, fetchReply, locale, openScreenshotGuide, pendingFile, pendingGmailSend, pendingImage, persist, profile?.audienceMode, runFalGeneration, runResearchTopicUpdate, runLabRoundClient, session, showSpeakingFor, thinking],
   );
 
   // The call loop calls send() from recognition callbacks, which must
@@ -3458,6 +3543,8 @@ falTimeoutText(kind, hi),
       setLiveActive(false);
       setLiveFallbackNote(false);
       setCameraNote(null);
+      screenshotGuideArmedRef.current = false;
+      setScreenshotGuideOpen(false);
       resetMoodGlow();
       if (callRetryRef.current) {
         clearTimeout(callRetryRef.current);
@@ -4861,6 +4948,17 @@ falTimeoutText(kind, hi),
               </div>
             </div>
           )}
+          {screenshotGuideOpen && (
+            <div role="status" aria-label="Screenshot Guide" className="relative z-10 mx-auto mb-3 w-full max-w-md shrink-0 rounded-2xl border border-sky-300/40 bg-black/70 px-4 py-3 text-sm text-white backdrop-blur-md">
+              <p className="font-medium">Screenshot Guide</p>
+              <p className="mt-1 text-white/85">{locale === "hi" ? SCREENSHOT_GUIDE_HI : SCREENSHOT_GUIDE_EN}</p>
+              {screenshotGuideText && <p className="mt-2 text-[15px]" aria-live="polite">{screenshotGuideText}</p>}
+              <div className="mt-3 flex gap-2">
+                <button type="button" disabled={screenshotGuideBusy} onClick={() => { screenshotGuideArmedRef.current = true; photoInputRef.current?.click(); }} className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-[#3a83f7] px-4 py-2 text-base font-semibold text-white transition hover:bg-[#2f74e0] disabled:opacity-60">{screenshotGuideText && !screenshotGuideBusy ? "Send next screenshot" : "Photos — send screenshot"}</button>
+                <button type="button" onClick={() => { screenshotGuideArmedRef.current = false; setScreenshotGuideOpen(false); }} className="flex min-h-[48px] items-center rounded-full border border-white/30 px-4 py-2 text-sm font-medium text-white transition hover:bg-white/10">Done</button>
+              </div>
+            </div>
+          )}
           {/* Call controls — premium video-call style: an active control is
               a solid white circle, an off/muted one is dark glass with a
               red slash, End call is red. Same handlers, labels and aria
@@ -4958,18 +5056,7 @@ falTimeoutText(kind, hi),
             <div className="flex w-16 flex-col items-center gap-2">
               <button
                 type="button"
-                onClick={() => {
-                  if (liveScreenOn) { stopLiveScreenGuide(); return; }
-                  if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
-                    setCameraNote("Live screen guide is off in Kids mode.");
-                    return;
-                  }
-                  if (!screenShareSupported()) {
-                    setCameraNote("Live screen sharing is not supported in this browser — send a screenshot photo instead.");
-                    return;
-                  }
-                  setLiveScreenWarn(true);
-                }}
+                onClick={onScreenShareTap}
                 aria-label={liveScreenOn ? "Stop live screen guide" : "Start live screen guide"}
                 aria-pressed={liveScreenOn}
                 title="Screen share"
@@ -5243,6 +5330,18 @@ falTimeoutText(kind, hi),
             </div>
           )}
 
+          {screenshotGuideOpen && (
+            <div role="status" aria-label="Screenshot Guide" className="mb-2 rounded-2xl border border-sky-300/40 bg-sky-400/10 px-4 py-3 text-sm text-[#ececec]">
+              <p className="font-medium">Screenshot Guide</p>
+              <p className="mt-1 text-[#d8d8d8]">{locale === "hi" ? SCREENSHOT_GUIDE_HI : SCREENSHOT_GUIDE_EN}</p>
+              {screenshotGuideText && <p className="mt-2 text-[15px]" aria-live="polite">{screenshotGuideText}</p>}
+              <div className="mt-3 flex gap-2">
+                <button type="button" disabled={screenshotGuideBusy} onClick={() => { screenshotGuideArmedRef.current = true; photoInputRef.current?.click(); }} className="flex min-h-[48px] flex-1 items-center justify-center rounded-full bg-[#3a83f7] px-4 py-2 text-base font-semibold text-white transition hover:bg-[#2f74e0] disabled:opacity-60">{screenshotGuideText && !screenshotGuideBusy ? "Send next screenshot" : "Photos — send screenshot"}</button>
+                <button type="button" onClick={() => { screenshotGuideArmedRef.current = false; setScreenshotGuideOpen(false); }} className="flex min-h-[48px] items-center rounded-full border border-white/20 px-4 py-2 text-sm font-medium text-[#ececec] transition hover:bg-white/10">Done</button>
+              </div>
+            </div>
+          )}
+
           {notice && (
             <div
               role={notice === "stopped" || notice === "info" ? "status" : "alert"}
@@ -5477,7 +5576,7 @@ falTimeoutText(kind, hi),
                           return;
                         }
                         if (!screenShareSupported()) {
-                          setNoticeText("Screen sharing is not supported in this browser — send a screenshot photo instead.");
+                          openScreenshotGuide();
                           return;
                         }
                         const frame = await captureScreenFrame();
@@ -5498,15 +5597,7 @@ falTimeoutText(kind, hi),
                     disabled={inCall || liveScreenOn}
                     onClick={() => {
                       setPlusMenuOpen(false);
-                      if (normalizeAudienceMode(profile?.audienceMode) === "kids") {
-                        setNoticeText("Live screen guide is off in Kids mode.");
-                        return;
-                      }
-                      if (!screenShareSupported()) {
-                        setNoticeText("Live screen sharing is not supported in this browser — send a screenshot photo instead.");
-                        return;
-                      }
-                      setLiveScreenWarn(true);
+                      onScreenShareTap();
                     }}
                     className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[15px] text-[#ececec] transition hover:bg-white/10 disabled:opacity-50"
                   >
