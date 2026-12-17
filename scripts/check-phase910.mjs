@@ -36,8 +36,8 @@ ok("exact filenames no spaces", clips.includes("idle.mp4, listening.mp4, thinkin
 ok("missing clip honest", clips.includes("AVATAR_CLIP_MISSING_NOTE") && clips.includes("Nothing fake, face never changes"));
 ok("face never changes", clips.includes("face never changes") || clips.includes("Face NEVER changes"));
 const settings = read("app/settings/page.tsx");
-ok("settings clip guide", settings.includes("AVATAR_CLIP_UPLOAD_STEPS") && settings.includes("promptHint"));
-ok("settings missing note", settings.includes("AVATAR_CLIP_MISSING_NOTE"));
+ok("settings no clip dev guide", !settings.includes("AVATAR_CLIP_UPLOAD_STEPS"));
+ok("settings no clip missing note", !settings.includes("AVATAR_CLIP_MISSING_NOTE"));
 const va = read("components/VideoAvatar.tsx");
 ok("video avatar photo fallback", va.includes("photo") && va.includes("clipSrc"));
 ok("legacy spaced retry once", va.includes("LEGACY_SRC"));

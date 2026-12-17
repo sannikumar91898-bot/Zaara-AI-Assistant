@@ -1,3 +1,4 @@
+import { salaamFor } from "@/lib/time-greeting";
 /**
  * Phase 12 — Daily companion (2026-12-13).
  * Morning digest upgrade + local reminders + gentle mood check-in.
@@ -164,12 +165,12 @@ export function appOpenCompanionMessage(locale: "hi" | "en", now = new Date()): 
   if (due.length) {
     const lines = due.slice(0, 5).map((r) => `• ${r.text}`).join("\n");
     return locale === "hi"
-      ? `Subah ki salaam... aaj ye yaad dilana tha:\n${lines}\nAur batao, aaj man kaisa hai?`
-      : `Good morning... a gentle reminder for today:\n${lines}\nAnd tell me, how is your heart today?`;
+      ? `${salaamFor("hi", now)}... aaj ye yaad dilana tha:\n${lines}\nAur batao, aaj man kaisa hai?`
+      : `${salaamFor("en", now)}... a gentle reminder for today:\n${lines}\nAnd tell me, how is your heart today?`;
   }
   return locale === "hi"
-    ? "Subah ki salaam... aaj man kaisa hai? Kuch khaas plan hai, ya bas aaram wala din?"
-    : "Good morning... how is your heart today? Any special plan, or a restful day?";
+    ? `${salaamFor("hi", now)}... aaj man kaisa hai? Kuch khaas plan hai, ya bas aaram wala din?`
+    : `${salaamFor("en", now)}... how is your heart today? Any special plan, or a restful day?`;
 }
 export function clearCompanionState(): void {
   try { window.localStorage.removeItem(COMPANION_STATE_KEY); } catch { /* noop */ }

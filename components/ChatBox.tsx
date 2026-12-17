@@ -73,7 +73,7 @@ import { addManualReading, addedReadingReply, detectSensorCommand, readingsSumma
 import { accountReply, detectAccountCommand } from "@/lib/account-transfer";
 import { memoryHealthReply } from "@/lib/memory-strength";
 import { captureScreenFrame, detectScreenCommand, screenGuideReply, screenKidsReply, screenShareSupported } from "@/lib/screen-share";
-import { startLiveScreen, decideScreenGuideRoute, LIVE_SCREEN_WARNING_EN, LIVE_SCREEN_WARNING_HI, SCREENSHOT_GUIDE_EN, SCREENSHOT_GUIDE_HI, type LiveScreenHandle } from "@/lib/live-screen";
+import { startLiveScreen, decideScreenGuideRoute, zaaraNative, LIVE_SCREEN_WARNING_EN, LIVE_SCREEN_WARNING_HI, SCREENSHOT_GUIDE_EN, SCREENSHOT_GUIDE_HI, type LiveScreenHandle } from "@/lib/live-screen";
 import { appOpenCompanionMessage, detectReminderCommand, reminderDigestLines, reminderReply } from "@/lib/daily-companion";
 import { detectLifeModeCommand, lifeModeReply } from "@/lib/life-modes";
 import { loadMemoryEntries, loadSessions } from "@/lib/memory";
@@ -141,6 +141,7 @@ import { liveVisionFramePlan, pickVisionFrameAsync, visionFrameByteSize, visionF
 import { scheduleIdle } from "@/lib/idle";
 import { FAL_CONFIG, PEHCHAN_LINE } from "@/lib/config";
 import type { AssistantTone, AvatarState, ChatMessage, ChatSession, Locale, UserProfile } from "@/lib/types";
+import { salaamFor } from "@/lib/time-greeting";
 
 type NoticeKind = "sendFailed" | "stopped" | "callUnavailable" | "info" | null;
 
@@ -187,14 +188,14 @@ function TopMenuItem({
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="flex min-h-[44px] w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/10 disabled:opacity-50"
+      className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-white/10 active:bg-white/10 disabled:opacity-50"
     >
       <span aria-hidden className="w-6 shrink-0 text-center text-xl">
         {icon}
       </span>
       <span className="min-w-0 flex-1">
         <span className="block text-[15px] font-medium text-[#ececec]">{title}</span>
-        {subtitle && <span className="mt-0.5 block text-xs text-[#9a9a9a]">{subtitle}</span>}
+        {subtitle && <span className="block truncate text-xs leading-4 text-[#9a9a9a]">{subtitle}</span>}
       </span>
     </button>
   );
@@ -217,7 +218,7 @@ function TopMenuLink({
       href={href}
       prefetch
       onClick={onNavigate}
-      className="flex min-h-[44px] w-full items-center gap-3.5 rounded-xl px-3 py-2.5 text-left transition hover:bg-white/10 active:scale-[0.98]"
+      className="flex min-h-[44px] w-full items-center gap-3 rounded-xl px-2.5 py-1.5 text-left transition hover:bg-white/10 active:scale-[0.98] active:bg-white/10"
     >
       <span aria-hidden className="w-6 shrink-0 text-center text-xl">
         {icon}
@@ -1284,8 +1285,8 @@ export default function ChatBox() {
       if (summaries.length) {
         const head =
           locale === "hi"
-            ? "Subah ki salaam... tumhari research topics ki roz ki jaanch ho gayi."
-            : "Good morning... the daily check on your research topics is done.";
+            ? `${salaamFor("hi")}... tumhari research topics ki roz ki jaanch ho gayi.`
+            : `${salaamFor("en")}... the daily check on your research topics is done.`;
         appendAssistantMessage(`${head}\n\n${summaries.join("\n\n")}`);
       }
     })();
@@ -1378,8 +1379,8 @@ export default function ChatBox() {
       if (report) {
         const head =
           locale === "hi"
-            ? "Subah ki salaam... Science Lab ka round ho gaya, Discovery Report taiyaar hai."
-            : "Good morning... the Science Lab round is done, your Discovery Report is ready.";
+            ? `${salaamFor("hi")}... Science Lab ka round ho gaya, Discovery Report taiyaar hai.`
+            : `${salaamFor("en")}... the Science Lab round is done, your Discovery Report is ready.`;
         appendAssistantMessage(`${head}\n\n${report}`);
       }
     })();
@@ -1646,7 +1647,30 @@ export default function ChatBox() {
   const stopLiveScreenGuide = useCallback(() => {
     liveScreenRef.current?.stop();
     liveScreenRef.current = null;
+    zaaraNative()?.stopScreenShare();
     setLiveScreenOn(false);
+  }, []);
+
+  // Zaara Android app: native live-screen guide text + ended events
+  // arrive through these window callbacks (MediaProjection path).
+  useEffect(() => {
+    const w = window as unknown as {
+      __zaaraNativeGuide?: (text: string) => void;
+      __zaaraNativeEnded?: () => void;
+    };
+    w.__zaaraNativeGuide = (text: string) => {
+      if (text) {
+        setLiveGuideText(text);
+        setLiveScreenOn(true);
+      }
+    };
+    w.__zaaraNativeEnded = () => {
+      setLiveScreenOn(false);
+    };
+    return () => {
+      delete w.__zaaraNativeGuide;
+      delete w.__zaaraNativeEnded;
+    };
   }, []);
 
   /**
@@ -1707,6 +1731,7 @@ export default function ChatBox() {
     const route = decideScreenGuideRoute({
       supported: screenShareSupported(),
       kids: normalizeAudienceMode(profile?.audienceMode) === "kids",
+      native: zaaraNative() !== null,
     });
     if (route === "kids-blocked") {
       const msg = "Live screen guide is off in Kids mode. If you are a grown-up, switch back: Settings \u2192 Who is using Zaara? \u2192 Young / Personal.";
@@ -1714,8 +1739,16 @@ export default function ChatBox() {
       return;
     }
     if (route === "screenshot") { openScreenshotGuide(); return; }
+    if (route === "native") {
+      // Android app: native warning + system consent + LIVE bubble
+      // are handled by the app; guide text returns via callback.
+      setLiveGuideText(locale === "hi" ? "Live screen shuru ho raha hai — phone ki ijazat wale box me Start now dabana." : "Live screen is starting — tap Start now on the phone permission box.");
+      setLiveScreenOn(true);
+      zaaraNative()?.startScreenShare();
+      return;
+    }
     setLiveScreenWarn(true);
-  }, [liveScreenOn, openScreenshotGuide, profile?.audienceMode, stopLiveScreenGuide]);
+  }, [liveScreenOn, locale, openScreenshotGuide, profile?.audienceMode, stopLiveScreenGuide]);
 
   const startLiveScreenGuide = useCallback(async () => {
     setLiveScreenWarn(false);
@@ -4540,12 +4573,8 @@ falTimeoutText(kind, hi),
               <span className="text-[15px] font-medium">{t("chat.newChat")}</span>
             </button>
           </div>
-          {/* Honest transparency (UI Batch 3): a small tag that says
-              this is an AI assistant. It changes nothing about how
-              Zaara talks — her warm, loving tone stays exactly as is. */}
-          <span className="flex shrink-0 items-center gap-1 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-medium text-[#c9a7e8]">
-            <span aria-hidden>✦</span> {t("chat.aiTag")}
-          </span>
+          {/* Header stays clean (SANNI 2026-12-16: pill kharab lag raha tha). AI transparency lives as small text in the empty state + About. */}
+          <span className="flex-1" />
           <div className="relative">
             <button
               type="button"
@@ -4571,7 +4600,7 @@ falTimeoutText(kind, hi),
                   }}
                   className="fixed inset-0 z-30 cursor-default"
                 />
-                <div className="chat-scroll absolute right-0 top-12 z-40 max-h-[calc(100dvh-6rem)] w-72 space-y-0.5 overflow-y-auto rounded-2xl border border-white/15 bg-[#2f2f2f] p-2 shadow-[0_20px_60px_rgba(0,0,0,0.7)]">
+                <div role="menu" aria-label={t("chat.menu")} className="chat-scroll absolute right-0 top-12 z-40 max-h-[70dvh] w-[min(17rem,calc(100vw-2rem))] space-y-0 overflow-y-auto overscroll-contain rounded-[20px] border border-white/10 bg-[#2b2b2e]/95 p-1.5 shadow-[0_24px_64px_rgba(0,0,0,0.72)] backdrop-blur">
                   <TopMenuItem
                     icon="🎙️"
                     title={t("chat.menuVoiceLanguage")}
@@ -5138,6 +5167,7 @@ falTimeoutText(kind, hi),
               here in the empty state; the AI Assistant tag in the top
               bar stays exactly as it was. */}
           <p className="mt-2 text-[15px] font-medium text-pink-300">{PEHCHAN_LINE}</p>
+          <p className="mt-1 text-[11px] tracking-wide text-[#9a8fb5]">{t("chat.aiTag")}</p>
           {localHour !== null && (
             <p className="mt-1 text-sm text-[#d8c7ea]">
               {timeGreeting(localHour, locale, profile.name ? firstNameOf(profile.name) : "")}

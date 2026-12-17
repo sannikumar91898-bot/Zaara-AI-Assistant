@@ -2,20 +2,49 @@
 
 import Link from "next/link";
 import AvatarBox from "@/components/AvatarBox";
-import { useLanguage } from "@/lib/i18n";
-import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
+import {
+  ZAARA_ARCHITECT_LINE,
+  ZAARA_COPYRIGHT_YEAR,
+  ZAARA_FOUNDER_LINE,
+} from "@/lib/credit";
+
+const WHAT_SHE_DOES = [
+  {
+    title: "Talks with you, in your language",
+    text: "Chat or call — Zaara listens patiently and replies in the language you speak, warmly and clearly, like someone who knows you.",
+  },
+  {
+    title: "Remembers what matters",
+    text: "Your name, your plans, the thread of your last conversation — Zaara remembers, so you never have to start from zero.",
+  },
+  {
+    title: "Guides you on your screen",
+    text: "Stuck somewhere? In the Zaara app and on a computer she can guide you from your live screen with your permission; on a phone browser she guides you step by step from screenshots you send.",
+  },
+  {
+    title: "Thinks carefully, answers honestly",
+    text: "For hard questions Zaara researches, checks her own work, and says plainly when something is a candidate and not yet proven. No fear, no pressure, no made-up answers.",
+  },
+] as const;
 
 const VALUES = [
-  { titleKey: "about.value1Title", textKey: "about.value1Text" },
-  { titleKey: "about.value2Title", textKey: "about.value2Text" },
-  { titleKey: "about.value3Title", textKey: "about.value3Text" },
+  {
+    title: "Calm and hopeful",
+    text: "Courage first, always. Zaara encourages you and keeps things simple, even on a hard day.",
+  },
+  {
+    title: "Honest by design",
+    text: "Zaara is an AI assistant, and she never pretends otherwise. What she cannot do, she says so plainly.",
+  },
+  {
+    title: "Made for everyone",
+    text: "From a child with homework to a grandparent who wants simple words — one familiar face, a style for every age.",
+  },
 ] as const;
 
 export default function AboutPage() {
-  const { t } = useLanguage();
-
   return (
-    <div className="mx-auto flex max-w-2xl flex-col gap-6 animate-fade-up">
+    <div className="mx-auto flex max-w-2xl flex-col gap-8 animate-fade-up">
       <Link
         href="/chat"
         aria-label="Back to chat"
@@ -23,34 +52,80 @@ export default function AboutPage() {
       >
         <span aria-hidden>←</span>
       </Link>
-      <div className="flex flex-col items-center gap-4 text-center">
-        <AvatarBox state="idle" size={180} />
-        <h1 className="text-3xl font-bold text-zaara-900">{t("about.title")}</h1>
-        <p className="text-sm font-medium text-zaara-700">
-          {ZAARA_ABOUT_LINE} {`© ${ZAARA_COPYRIGHT_YEAR}`}
-        </p>
-      </div>
 
-      <div className="space-y-4 rounded-3xl border border-zaara-200 bg-white p-6 text-[15px] leading-relaxed text-zaara-700 shadow-soft sm:p-8">
-        <p>{t("about.text1")}</p>
-        <p>{t("about.text2")}</p>
-        <p>{t("about.text3")}</p>
-      </div>
+      <header className="flex flex-col items-center gap-4 text-center">
+        <AvatarBox state="idle" size={180} />
+        <div>
+          <h1 className="text-4xl font-bold tracking-tight text-zaara-900">Zaara</h1>
+          <p className="mt-1 text-base font-medium text-zaara-700">
+            Your smart personal AI assistant
+          </p>
+          <p className="mt-3 text-lg font-semibold text-zaara-900">
+            Baat dil se, jawab dimaag se.
+          </p>
+          <p className="mt-1 text-sm text-zaara-700">
+            Spoken from the heart, answered with the mind.
+          </p>
+        </div>
+      </header>
+
+      <section className="space-y-4 rounded-3xl border border-zaara-200 bg-white p-6 text-[15px] leading-relaxed text-zaara-700 shadow-soft sm:p-8">
+        <p>
+          Zaara was made for a simple reason: everyone deserves an assistant who
+          feels less like a machine and more like a patient, trusted friend —
+          one who listens first, understands, and then helps.
+        </p>
+        <p>
+          She chats, she calls, she remembers, and she guides. When you are
+          happy, she shares the moment; when the day is heavy, she stays calm
+          beside you and helps you find the next small step.
+        </p>
+        <p>
+          Zaara is still growing, step by step, with one promise that will not
+          change: honest answers, a warm voice, and respect for the person
+          talking to her.
+        </p>
+      </section>
 
       <section>
-        <h2 className="mb-4 text-xl font-bold text-zaara-900">{t("about.valuesTitle")}</h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          {VALUES.map((value) => (
+        <h2 className="mb-4 text-xl font-bold text-zaara-900">What Zaara does</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {WHAT_SHE_DOES.map((item) => (
             <article
-              key={value.titleKey}
+              key={item.title}
               className="rounded-3xl border border-zaara-200 bg-white p-5 shadow-soft"
             >
-              <h3 className="font-semibold text-zaara-900">{t(value.titleKey)}</h3>
-              <p className="mt-1.5 text-sm leading-relaxed text-zaara-700">{t(value.textKey)}</p>
+              <h3 className="font-semibold text-zaara-900">{item.title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zaara-700">{item.text}</p>
             </article>
           ))}
         </div>
       </section>
+
+      <section>
+        <h2 className="mb-4 text-xl font-bold text-zaara-900">What Zaara stands for</h2>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {VALUES.map((value) => (
+            <article
+              key={value.title}
+              className="rounded-3xl border border-zaara-200 bg-white p-5 shadow-soft"
+            >
+              <h3 className="font-semibold text-zaara-900">{value.title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-zaara-700">{value.text}</p>
+            </article>
+          ))}
+        </div>
+        <p className="mt-4 text-center text-sm text-zaara-700">
+          Your name and chats stay on your own device.
+        </p>
+      </section>
+
+      <footer className="rounded-3xl border border-zaara-200 bg-white p-6 text-center shadow-soft">
+        <p className="text-[15px] font-semibold text-zaara-900">{ZAARA_FOUNDER_LINE}</p>
+        <p className="mt-1 text-sm text-zaara-700">
+          {ZAARA_ARCHITECT_LINE} © {ZAARA_COPYRIGHT_YEAR}
+        </p>
+      </footer>
     </div>
   );
 }

@@ -29,7 +29,7 @@ ok("morning/afternoon/evening/night covered",
   ["Subah ki namaste", "Dopahar ki namaste", "Shaam ki namaste", "Raat ki namaste"]
     .every((s) => chatbox.includes(s)));
 ok("hour set after mount (hydration safe)", chatbox.includes("setLocalHour(new Date().getHours())"));
-ok("AI Assistant tag still rendered", chatbox.includes('t("chat.aiTag")'));
+ok("AI transparency small text, no header pill", chatbox.includes('t("chat.aiTag")') && !chatbox.includes("rounded-full border border-white/15 bg-white/5 px-2.5"));
 
 // 3. Warm chips: dil, padhai/kaam, ghar, NASA — and fill-only behaviour.
 for (const chip of [

@@ -492,7 +492,7 @@ export function systemPromptFor(locale: Locale, opts: SystemPromptOptions = {}):
     prompt +=
       base === "hi"
         ? `\nUser ka pehla naam ${firstName} hai. Inhe sirf isi pehle naam se pukaaro — kabhi poora naam ya surname mat lo. Naam sirf kabhi-kabhi aur natural tareeke se lo, jaise koi kareebi dost lega — kabhi swagat me, ya jab sach me fit baithe. Har jawab me naam mat lo, aur ek hi baat-cheet me baar-baar naam mat dohro.`
-        : `\nThe user's first name is ${firstName}. Call them by this first name only — never their full name, never a surname. Use their name only occasionally and naturally, like a close friend would — a warm greeting now and then, or when it truly fits. Never use it in every reply, and never repeat it again and again in the same conversation.`;
+        : `\nThe user's first name is ${firstName}. Call them by this first name only — never their full name, never a surname. Never assume the user's gender: in Hindi/Hinglish do not say "kaisi ho" or "kaisa ho" unless the user has clearly told you; use gender-neutral warmth like "kaise ho", "sab theek hai na?", "man kaisa hai?". Use their name only occasionally and naturally, like a close friend would — a warm greeting now and then, or when it truly fits. Never use it in every reply, and never repeat it again and again in the same conversation.`;
   }
   // Time context — so she can reason in real time ("abhi 6:30 hai,
   // tumhe 7 baje jaana hai") and understand "today" and "tomorrow".

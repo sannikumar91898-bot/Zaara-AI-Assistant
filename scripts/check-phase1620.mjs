@@ -32,11 +32,11 @@ const clips = read("lib/avatar-clips.ts");
 ok("clip validate", clips.includes("validateClipFile") && clips.includes("25 * 1024 * 1024"));
 ok("clip preview not upload", clips.includes("preview is not upload") || clips.includes("Preview a clip file here"));
 const settings = read("app/settings/page.tsx");
-ok("settings doors ui", settings.includes("Security doors") && settings.includes("Rate-limited only"));
-ok("settings sign out", settings.includes("Sign out on this device") && settings.includes("clearAccount()"));
-ok("settings fal test ui", settings.includes("Photo to video test") && settings.includes("FAL_TEST_CHECKLIST_EN"));
-ok("settings clip preview ui", settings.includes("Preview clip file") && settings.includes("URL.createObjectURL") && settings.includes("Remove preview"));
-ok("settings preview honest", settings.includes("not uploaded, not live"));
+ok("settings no security doors dev ui", !settings.includes("Security doors"));
+ok("settings sign out", settings.includes("Sign out") && settings.includes("clearAccount()"));
+ok("settings no fal test dev ui", !settings.includes("Photo to video test"));
+ok("settings no clip preview dev ui", !settings.includes("Preview clip file"));
+ok("settings advanced collapsed", settings.includes("advancedOpen"));
 ok("settings search raf", settings.includes("requestAnimationFrame") && settings.includes("cancelAnimationFrame(raf)"));
 
 // Phase 19 a11y/perf

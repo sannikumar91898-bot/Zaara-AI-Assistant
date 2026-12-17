@@ -20,13 +20,9 @@ import { applyTheme } from "@/lib/theme";
 import { applyMoodBackground } from "@/lib/mood-bg";
 import type { AssistantTone, ThemeMode, UserProfile } from "@/lib/types";
 import { ZAARA_ABOUT_LINE, ZAARA_COPYRIGHT_YEAR } from "@/lib/credit";
-import { ACCOUNT_NOTE, clearAccount, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
-import { CRON_GUIDE_EN, SEND_TOKEN_GUIDE_EN, SESSION_SECURITY_EN } from "@/lib/auth-doors";
-import { FAL_TEST_CHECKLIST_EN, FAL_TEST_NOTE_EN, FAL_TEST_RECOVERY_EN, FAL_TEST_SAMPLE_PROMPT_IMAGE, FAL_TEST_SAMPLE_PROMPT_VIDEO } from "@/lib/fal-test-pack";
+import { clearAccount, exportTransferBundle, importTransferBundle, loadAccount, setGuestProfile, setNamedProfile, type LocalAccount } from "@/lib/account-transfer";
 import { SCREEN_SHARE_NOTE_EN } from "@/lib/screen-share";
 import { COMPANION_NOTE_EN, loadReminders, deleteReminder, type Reminder } from "@/lib/daily-companion";
-import { AVATAR_CLIP_SLOTS, AVATAR_CLIPS_NOTE, AVATAR_CLIP_UPLOAD_STEPS, AVATAR_CLIP_MISSING_NOTE, AVATAR_CLIP_PREVIEW_NOTE_EN, validateClipFile, type AvatarClipId } from "@/lib/avatar-clips";
-import PwaInstall from "@/components/PwaInstall";
 
 /** iOS-style switch, like the toggles in the reference settings screen. */
 function Switch({
@@ -199,12 +195,9 @@ export default function SettingsPage() {
   const [accountName, setAccountName] = useState("");
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [transferCode, setTransferCode] = useState("");
-  const [engines, setEngines] = useState<{ label: string; role: string; connected: boolean }[]>([]);
-  // Phase 16/17 honest door booleans from /api/health (never values).
-  const [doors, setDoors] = useState<{ falConfigured: boolean; sendTokenConfigured: boolean; cronSecretConfigured: boolean } | null>(null);
-  const [falChecked, setFalChecked] = useState<boolean[]>([]);
-  const [clipPreviews, setClipPreviews] = useState<Partial<Record<AvatarClipId, string>>>({});
-  const [clipMsg, setClipMsg] = useState("");
+  const [advancedOpen, setAdvancedOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [whoOpen, setWhoOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [noResults, setNoResults] = useState(false);
@@ -219,7 +212,6 @@ export default function SettingsPage() {
     setProfile(loadProfile());
     setAccount(loadAccount());
     setReminders(loadReminders());
-    void fetch("/api/health").then((r) => (r.ok ? r.json() : null)).then((d) => { if (d?.engines) setEngines(d.engines); if (d?.doors) setDoors(d.doors); }).catch(() => undefined);
     setGmail(loadGmailConnection());
     setGithubConnected(loadGithubConnection() !== null);
     setWebhookCount(loadWebhooks().length);
@@ -387,6 +379,7 @@ export default function SettingsPage() {
 
         {/* Account — who is using Zaara. */}
         <div data-search-group className="flex flex-col gap-2.5">
+          <SectionLabel>Account</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="manage account profile name guest">
               <Row
@@ -405,12 +398,22 @@ export default function SettingsPage() {
                 </span>
               </Row>
             </div>
+            <div data-search="account name profile sign out guest">
+              <div className="px-4 py-3.5">
+                <p className="text-sm text-[#9a9a9a]">{account && !account.guest ? `${account.name} — profile on this device.` : "Guest profile on this device. Your chats and memories stay here."}</p>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Your name" aria-label="Your name" className="min-h-[44px] min-w-0 flex-1 rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none placeholder:text-[#9a9a9a]" />
+                  <button type="button" onClick={() => { const a = setNamedProfile(accountName); if (a) { setAccount(a); setNotice("Name saved on this device."); } }} className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 text-sm font-medium text-white">Save name</button>
+                  <button type="button" onClick={() => { clearAccount(); setAccount(setGuestProfile()); setNotice("Signed out on this device. Your memories are untouched."); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/20 px-4 text-sm">Sign out</button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Preferences — how Zaara looks, sounds, and talks. */}
         <div data-search-group className="flex flex-col gap-2.5">
-          <SectionLabel>{st("settings.preferences")}</SectionLabel>
+          <SectionLabel>Voice &amp; persona</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="avatar motion face">
               <Row icon="🖼️" title={st("settings.avatarTitle")} subtitle={st("settings.avatarText")}>
@@ -532,24 +535,6 @@ export default function SettingsPage() {
                       label="Live call"
                     />
                   </div>
-                  <div className="mt-4 flex items-center justify-between gap-3 border-t border-white/10 pt-3.5">
-                    <span className="min-w-0">
-                      <span className="block text-[15px] font-medium text-[#ececec]">
-                        Voice diagnostics
-                      </span>
-                      <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">
-                        Shows a live voice log on the call screen (engine, speed, gaps) to find why the voice stutters. Numbers only, stays on this device.
-                      </span>
-                    </span>
-                    <Switch
-                      checked={voiceDiag}
-                      onChange={(v) => {
-                        setVoiceDiag(v);
-                        setVoiceDiagnosticsEnabled(v);
-                      }}
-                      label="Voice diagnostics"
-                    />
-                  </div>
                 </div>
               )}
             </div>
@@ -564,13 +549,14 @@ export default function SettingsPage() {
           <SectionLabel>Who is using Zaara?</SectionLabel>
           <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
             <div data-search="audience kids student young professional senior bachcha buzurg mode">
-              <div className="px-4 py-3.5">
-                <p className="text-sm text-[#9a9a9a]">
-                  One face, different styles — pick who is chatting. Kids mode is strictly safe: simple fun words, homework and stories only, no personal questions, no ads.
-                </p>
-                <p className="mt-2 text-sm font-medium text-[#ececec]">
-                  Current mode: {AUDIENCE_MODE_INFO.find((m) => m.mode === normalizeAudienceMode(profile.audienceMode))?.label}
-                </p>
+              <button type="button" onClick={() => setWhoOpen((v) => !v)} aria-expanded={whoOpen} className="flex min-h-[44px] w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-white/[0.04]">
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8b63c2]/15 text-xl">👥</span>
+                <span className="min-w-0 flex-1"><span className="block text-[16px] font-medium text-[#ececec]">Current mode: {AUDIENCE_MODE_INFO.find((m) => m.mode === normalizeAudienceMode(profile.audienceMode))?.label}</span><span className="mt-0.5 block text-sm text-[#9a9a9a]">One face, different styles — pick who is chatting.</span></span>
+                <span aria-hidden className={`shrink-0 text-lg text-[#9a9a9a] transition-transform ${whoOpen ? "rotate-90" : ""}`}>›</span>
+              </button>
+              {(whoOpen || searching) && (
+              <div className="border-t border-white/10 px-4 py-3.5">
+                <p className="text-sm text-[#9a9a9a]">Kids mode is strictly safe: simple fun words, homework and stories only, no personal questions, no ads.</p>
                 {normalizeAudienceMode(profile.audienceMode) === "kids" && (
                   <button
                     type="button"
@@ -616,6 +602,7 @@ export default function SettingsPage() {
                   })}
                 </div>
               </div>
+              )}
             </div>
             <div data-search="large text bigger font senior reading">
               <Row icon="🔎" title="Bigger text" subtitle="Larger, easier-to-read chat text (Senior mode turns it on).">
@@ -744,6 +731,23 @@ export default function SettingsPage() {
             >
               <Row icon="🔒" title={st("settings.privacy")} subtitle={st("settings.privacyText")} />
             </div>
+            <div data-search="transfer another phone move memories code">
+              <button type="button" onClick={() => setTransferOpen((v) => !v)} aria-expanded={transferOpen} className="flex min-h-[44px] w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-white/[0.04]">
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8b63c2]/15 text-xl">📱</span>
+                <span className="min-w-0 flex-1"><span className="block text-[16px] font-medium text-[#ececec]">Move to another phone</span><span className="mt-0.5 block text-sm text-[#9a9a9a]">Take your memories with you.</span></span>
+                <span aria-hidden className={`shrink-0 text-lg text-[#9a9a9a] transition-transform ${transferOpen ? "rotate-90" : ""}`}>›</span>
+              </button>
+              {(transferOpen || searching) && (
+                <div className="border-t border-white/10 px-4 py-3.5">
+                  <p className="text-sm leading-relaxed text-[#9a9a9a]">Create a code here, then paste it on your new phone. Keep it private — it holds your memories.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <button type="button" onClick={() => setTransferCode(exportTransferBundle())} className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm">Create code</button>
+                    <button type="button" onClick={() => { const r = importTransferBundle(transferCode); setAccount(loadAccount()); setNotice(r.ok ? "Memories restored on this device." : "That code did not work — check it and try again."); }} className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm">Restore from code</button>
+                  </div>
+                  <textarea value={transferCode} onChange={(e) => setTransferCode(e.target.value)} placeholder="Your code appears here, or paste a code from your old phone" aria-label="Transfer code" rows={3} className="mt-3 w-full rounded-2xl border border-white/15 bg-[#171717] px-4 py-3 text-xs outline-none placeholder:text-[#9a9a9a]" />
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -853,139 +857,59 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        {/* Account, engines, avatar clips — Phases 5/6, honest states. */}
+        {/* Screen & reminders — short, honest, user-facing. */}
         <div data-search-group className="flex flex-col gap-2.5">
-          <SectionLabel>Account & engines</SectionLabel>
-          <div data-search="account profile guest transfer phone login engines gemini groq openrouter avatar clips" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
-            <p className="text-[15px] font-medium">{account ? (account.guest ? "Guest profile (this device)" : `${account.name} (this device)`) : "Guest profile (this device)"}</p>
-            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{ACCOUNT_NOTE}</p>
-            <p className="mt-2 inline-block rounded-full border border-white/15 px-2 py-0.5 text-xs text-[#9a9a9a]">Email login — Coming Soon</p>
-            <div className="mt-3 flex gap-2">
-              <input value={accountName} onChange={(e) => setAccountName(e.target.value)} placeholder="Your name for this profile" aria-label="Profile name" className="min-h-[44px] flex-1 rounded-full border border-white/15 bg-[#171717] px-4 py-2.5 text-[15px] outline-none placeholder:text-[#9a9a9a]" />
-              <button type="button" onClick={() => { const a = setNamedProfile(accountName); if (a) { setAccount(a); setNotice("Named profile saved on this device."); } }} className="flex min-h-[44px] shrink-0 items-center rounded-full bg-[#3a83f7] px-4 text-sm font-medium text-white">Save name</button>
-              <button type="button" onClick={() => { setAccount(setGuestProfile()); setNotice("Guest profile on this device."); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/20 px-4 text-sm">Guest</button>
-            </div>
-            <p className="mt-4 text-sm font-medium">Transfer to another phone</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">Make a transfer code here, paste it on the new phone. Never share it with strangers — it holds your memories.</p>
-            <div className="mt-2 flex gap-2">
-              <button type="button" onClick={() => setTransferCode(exportTransferBundle())} className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm">Make transfer code</button>
-              <button type="button" onClick={() => { const r = importTransferBundle(transferCode); setAccount(loadAccount()); setNotice(r.ok ? `Transfer imported — ${r.imported} parts restored on this device.` : "That transfer code did not work — check and paste again."); }} className="flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm">Import code</button>
-            </div>
-            <textarea value={transferCode} onChange={(e) => setTransferCode(e.target.value)} placeholder="Transfer code appears here / paste code from old phone" aria-label="Transfer code" rows={3} className="mt-2 w-full rounded-2xl border border-white/15 bg-[#171717] px-4 py-3 text-xs outline-none placeholder:text-[#9a9a9a]" />
-            <p className="mt-4 text-sm font-medium">Engines — Gemini main, Groq Free backup, OpenRouter free backup</p>
-            <ul className="mt-1 divide-y divide-white/10">
-              {(engines.length ? engines : [{ label: "Gemini", role: "Main engine", connected: false }, { label: "Groq Free", role: "First backup", connected: false }, { label: "OpenRouter free", role: "Second backup", connected: false }]).map((e) => (
-                <li key={e.label} className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>{e.label} <span className="text-[#9a9a9a]">· {e.role}</span></span><span className={e.connected ? "text-green-400" : "text-[#9a9a9a]"}>{e.connected ? "Connected" : "Not connected"}</span></li>
-              ))}
-            </ul>
-            <p className="text-xs leading-relaxed text-[#8a8a8a]">Free keys are added by the owner in Vercel settings — never in chat. If one engine hits quota, Zaara moves to the next herself.</p>
-            
-            <p className="mt-4 text-sm font-medium">Security doors</p>
-            <ul className="mt-1 divide-y divide-white/10">
-              <li className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>Send token lock <span className="text-[#9a9a9a]">· Telegram / WhatsApp sending</span></span><span className={doors?.sendTokenConfigured ? "text-green-400" : "text-[#9a9a9a]"}>{doors ? (doors.sendTokenConfigured ? "Locked" : "Rate-limited only") : "Checking…"}</span></li>
-              <li className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>Cron secret <span className="text-[#9a9a9a]">· daily jobs trigger</span></span><span className={doors?.cronSecretConfigured ? "text-green-400" : "text-[#9a9a9a]"}>{doors ? (doors.cronSecretConfigured ? "Set" : "Not set") : "Checking…"}</span></li>
-              <li className="flex min-h-[44px] items-center justify-between py-2 text-sm"><span>fal.ai key <span className="text-[#9a9a9a]">· photo to video</span></span><span className={doors?.falConfigured ? "text-green-400" : "text-[#9a9a9a]"}>{doors ? (doors.falConfigured ? "Connected" : "Not connected") : "Checking…"}</span></li>
-            </ul>
-            <p className="mt-2 text-xs leading-relaxed text-[#8a8a8a]">{SEND_TOKEN_GUIDE_EN}</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{CRON_GUIDE_EN}</p>
-            <p className="mt-3 text-xs leading-relaxed text-[#8a8a8a]">{SESSION_SECURITY_EN}</p>
-            <button type="button" onClick={() => { clearAccount(); setAccount(null); setNotice("Signed out on this device. Your memories are untouched."); }} className="mt-2 flex min-h-[44px] items-center rounded-full border border-white/20 px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70">Sign out on this device</button>
-            <p className="mt-4 text-sm font-medium">Avatar video clips</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIPS_NOTE}</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIP_PREVIEW_NOTE_EN}</p>
-            {clipMsg ? <p role="status" className="mt-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs leading-relaxed text-[#ffe9b0]">{clipMsg}</p> : null}
-            <ul className="mt-1 divide-y divide-white/10">
-              {AVATAR_CLIP_SLOTS.map((c) => (
-                <li key={c.id} className="py-3 text-sm">
-                  <div className="flex min-h-[44px] items-center justify-between gap-3">
-                    <span>{c.label}<span className="block text-xs text-[#8a8a8a]">{c.promptHint}</span></span>
-                    <span className="shrink-0 text-[#9a9a9a]">{c.file}</span>
-                  </div>
-                  {clipPreviews[c.id] ? (
-                    <div className="mt-2">
-                      <video src={clipPreviews[c.id]} controls muted loop playsInline className="max-h-64 w-full rounded-2xl border border-white/10 bg-black object-contain" aria-label={`${c.label} preview`} />
-                      <p className="mt-1 text-xs text-[#8a8a8a]">Preview on this device only — not uploaded, not live.</p>
-                      <button type="button" onClick={() => { const url = clipPreviews[c.id]; if (url) URL.revokeObjectURL(url); setClipPreviews((prev) => { const next = { ...prev }; delete next[c.id]; return next; }); }} className="mt-1 flex min-h-[44px] items-center rounded-full border border-red-500/40 bg-red-500/10 px-4 text-sm font-semibold text-red-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70">Remove preview</button>
-                    </div>
-                  ) : (
-                    <label className="mt-1 flex min-h-[44px] cursor-pointer items-center rounded-full border border-white/20 px-4 text-sm focus-within:ring-2 focus-within:ring-pink-400/70">
-                      Preview clip file
-                      <input type="file" accept="video/mp4,.mp4" className="sr-only" aria-label={`Preview ${c.file}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (!f) return; const v = validateClipFile(f); if (!v.ok) { setClipMsg(v.reason ?? "That clip cannot preview."); return; } setClipMsg(""); setClipPreviews((prev) => ({ ...prev, [c.id]: URL.createObjectURL(f) })); }} />
-                    </label>
-                  )}
-                </li>
-              ))}
-            </ul>
-            <p className="mt-2 text-xs leading-relaxed text-[#8a8a8a]">{AVATAR_CLIP_MISSING_NOTE}</p>
-            <ol className="mt-2 list-decimal space-y-1 pl-5 text-xs leading-relaxed text-[#9a9a9a]">
-              {AVATAR_CLIP_UPLOAD_STEPS.map((step) => (<li key={step}>{step}</li>))}
-            </ol>
-          </div>
-        </div>
-
-
-        {/* Photo to video test pack — Phase 17, honest states. */}
-        <div data-search-group className="flex flex-col gap-2.5">
-          <SectionLabel>Photo to video test</SectionLabel>
-          <div data-search="photo video fal test checklist sample prompt credits error recovery" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
-            <p className="text-[15px] font-medium">fal.ai status: {doors ? (doors.falConfigured ? "Connected" : "Not connected") : "Checking…"}</p>
-            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{FAL_TEST_NOTE_EN}</p>
-            <ol className="mt-3 space-y-1">
-              {FAL_TEST_CHECKLIST_EN.map((step, i) => (
-                <li key={step}>
-                  <label className="flex min-h-[44px] cursor-pointer items-start gap-3 rounded-xl px-2 py-2 text-sm leading-relaxed hover:bg-white/5">
-                    <input type="checkbox" checked={Boolean(falChecked[i])} onChange={(e) => setFalChecked((prev) => { const next = [...prev]; next[i] = e.target.checked; return next; })} className="mt-1 h-5 w-5 shrink-0 accent-[#8b63c2]" />
-                    <span>{step}</span>
-                  </label>
-                </li>
-              ))}
-            </ol>
-            <p className="mt-3 text-sm font-medium">Sample prompts</p>
-            {[FAL_TEST_SAMPLE_PROMPT_VIDEO, FAL_TEST_SAMPLE_PROMPT_IMAGE].map((prompt) => (
-              <div key={prompt} className="mt-2 flex items-center gap-2">
-                <code className="min-w-0 flex-1 rounded-xl bg-[#171717] px-3 py-2 text-xs leading-relaxed text-[#ececec]">{prompt}</code>
-                <button type="button" onClick={() => { void navigator.clipboard?.writeText(prompt).then(() => setNotice("Sample prompt copied — paste it in chat with your own photo.")).catch(() => setNotice("Copy failed — long-press the prompt to copy it.")); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-white/20 px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-pink-400/70">Copy</button>
+          <SectionLabel>Screen &amp; reminders</SectionLabel>
+          <div className="divide-y divide-white/10 rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <div data-search="screen share live screenshot guide">
+              <div className="px-4 py-3.5">
+                <p className="text-[15px] font-medium">Screen sharing</p>
+                <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{SCREEN_SHARE_NOTE_EN}</p>
               </div>
-            ))}
-            <p className="mt-4 text-sm font-medium">If it fails — real reason, real fix</p>
-            <ul className="mt-1 divide-y divide-white/10">
-              {FAL_TEST_RECOVERY_EN.map((r) => (
-                <li key={r.code} className="py-2 text-sm leading-relaxed"><span className="font-medium">{r.code}</span> <span className="text-[#9a9a9a]">— {r.meaning}</span><span className="block text-xs text-[#8a8a8a]">{r.action}</span></li>
-              ))}
-            </ul>
+            </div>
+            <div data-search="reminders morning digest">
+              <div className="px-4 py-3.5">
+                <p className="text-[15px] font-medium">Reminders &amp; morning digest</p>
+                <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{COMPANION_NOTE_EN} Say in chat: &quot;remind me tomorrow to…&quot;</p>
+                {reminders.filter((r) => !r.done).length ? (
+                  <ul className="mt-2 divide-y divide-white/10">
+                    {reminders.filter((r) => !r.done).map((r) => (
+                      <li key={r.id} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-sm">
+                        <span>{r.date} — {r.text}</span>
+                        <button type="button" onClick={() => { deleteReminder(r.id); setReminders(loadReminders()); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-red-500/40 bg-red-500/10 px-4 text-sm font-semibold text-red-300">Delete</button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="mt-2 text-sm text-[#9a9a9a]">No open reminders on this device.</p>
+                )}
+              </div>
+            </div>
           </div>
         </div>
 
-        {/* Screen, companion, life modes — Phases 11/12/13, honest states. */}
+        {/* Advanced — collapsed diagnostics, out of the way. */}
         <div data-search-group className="flex flex-col gap-2.5">
-          <SectionLabel>Screen & daily companion</SectionLabel>
-          <div data-search="screen share screenshot reminder digest mood kheti padhai kaam farming study work" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
-            <p className="text-[15px] font-medium">Share screen</p>
-            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{SCREEN_SHARE_NOTE_EN} Use the + menu in chat. If your browser cannot share a screen, send a screenshot photo instead.</p>
-            <p className="mt-4 text-[15px] font-medium">Reminders & morning digest</p>
-            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">{COMPANION_NOTE_EN} Say in chat: &quot;remind me tomorrow to…&quot;</p>
-            {reminders.filter((r) => !r.done).length ? (
-              <ul className="mt-2 divide-y divide-white/10">
-                {reminders.filter((r) => !r.done).map((r) => (
-                  <li key={r.id} className="flex min-h-[44px] items-center justify-between gap-3 py-2 text-sm">
-                    <span>{r.date} — {r.text}</span>
-                    <button type="button" onClick={() => { deleteReminder(r.id); setReminders(loadReminders()); }} className="flex min-h-[44px] shrink-0 items-center rounded-full border border-red-500/40 bg-red-500/10 px-4 text-sm font-semibold text-red-300">Delete</button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="mt-2 text-sm text-[#9a9a9a]">No open reminders on this device.</p>
-            )}
-            <p className="mt-4 text-[15px] font-medium">Kheti · Padhai · Kaam</p>
-            <p className="mt-1 text-sm leading-relaxed text-[#9a9a9a]">Say in chat: &quot;kheti mode&quot;, &quot;padhai mode&quot; or &quot;kaam mode&quot;. Crop photos give signs with honest uncertainty — never a certain diagnosis or a pesticide dose. Weather only from real search, never invented.</p>
-          </div>
-        </div>
-
-        {/* Install app — Phase 8 PWA, honest states. */}
-        <div data-search-group className="flex flex-col gap-2.5">
-          <SectionLabel>Install app</SectionLabel>
-          <div data-search="install app pwa home screen notification offline phone" className="rounded-3xl border border-white/[0.07] bg-[#262626] px-4 py-4 shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
-            <PwaInstall />
+          <SectionLabel>Advanced</SectionLabel>
+          <div className="rounded-3xl border border-white/[0.07] bg-[#262626] shadow-[0_10px_32px_rgba(0,0,0,0.35)]">
+            <div data-search="advanced voice diagnostics log">
+              <button type="button" onClick={() => setAdvancedOpen((v) => !v)} aria-expanded={advancedOpen} className="flex min-h-[44px] w-full items-center gap-3.5 px-4 py-3.5 text-left transition hover:bg-white/[0.04]">
+                <span aria-hidden className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#8b63c2]/15 text-xl">🛠️</span>
+                <span className="min-w-0 flex-1"><span className="block text-[16px] font-medium text-[#ececec]">Diagnostics</span><span className="mt-0.5 block text-sm text-[#9a9a9a]">Only needed if something sounds wrong on a call.</span></span>
+                <span aria-hidden className={`shrink-0 text-lg text-[#9a9a9a] transition-transform ${advancedOpen ? "rotate-90" : ""}`}>›</span>
+              </button>
+              {(advancedOpen || searching) && (
+                <div className="border-t border-white/10 px-4 py-3.5">
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="min-w-0">
+                      <span className="block text-[15px] font-medium text-[#ececec]">Voice diagnostics</span>
+                      <span className="mt-0.5 block text-sm leading-snug text-[#9a9a9a]">Shows a live voice log on the call screen. Numbers only, stays on this device.</span>
+                    </span>
+                    <Switch checked={voiceDiag} onChange={(v) => { setVoiceDiag(v); setVoiceDiagnosticsEnabled(v); }} label="Voice diagnostics" />
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 

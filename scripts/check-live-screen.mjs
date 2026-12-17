@@ -78,7 +78,9 @@ ok("route: unsupported->screenshot, supported->live, kids->blocked",
   mod.exports.decideScreenGuideRoute({ supported: false, kids: false }) === "screenshot" &&
   mod.exports.decideScreenGuideRoute({ supported: true, kids: false }) === "live" &&
   mod.exports.decideScreenGuideRoute({ supported: true, kids: true }) === "kids-blocked" &&
-  mod.exports.decideScreenGuideRoute({ supported: false, kids: true }) === "kids-blocked");
+  mod.exports.decideScreenGuideRoute({ supported: false, kids: true }) === "kids-blocked" &&
+  mod.exports.decideScreenGuideRoute({ supported: false, kids: false, native: true }) === "native" &&
+  mod.exports.decideScreenGuideRoute({ supported: false, kids: true, native: true }) === "kids-blocked");
 ok("screenshot prompt honest: not live, one step, next invite, no secrets",
   mod.exports.screenshotGuidePrompt("hi").includes("NOT a live screen") &&
   mod.exports.screenshotGuidePrompt("hi").includes("ONE clear next step") &&

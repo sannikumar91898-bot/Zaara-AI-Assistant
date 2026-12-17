@@ -12,9 +12,9 @@
  * plainly and asks for a screenshot photo instead.
  */
 export const SCREEN_SHARE_NOTE_EN =
-  "Screen sharing is one frame, only when you tap Share screen and approve in the browser. No recording, no continuous watching, nothing saved. Never share a password, OTP or bank screen.";
+  "In the Zaara app and on a computer, Zaara can guide you from your live screen — only after you tap Screen share and approve, and you can stop anytime. Phone browsers cannot share a live screen, so there Zaara guides you from screenshots you send. Frames are never recorded or saved. Never show a password, OTP or bank screen.";
 export const SCREEN_SHARE_NOTE_HI =
-  "Screen share matlab ek frame, sirf jab tum Share screen dabao aur browser me manzoori do. Recording nahi, lagataar dekhna nahi, kuch save nahi hota. Password, OTP ya bank wali screen kabhi mat dikhao.";
+  "Zaara app aur computer par, Screen share dabakar manzoori dene ke baad Zaara live screen dekh kar guide kar sakti hai, aur tum kabhi bhi band kar sakte ho. Phone browser live screen nahi de sakta, wahan Zaara tumhare bheje screenshot se guide karti hai. Frame record ya save nahi hota. Password, OTP ya bank wali screen kabhi mat dikhao.";
 
 export const SCREEN_GUIDANCE_EN =
   "Screen understanding: you can see the user's screen ONLY as one frame they shared by tapping Share screen and approving — or a screenshot photo they sent. Never claim you are watching their screen live or continuously; you cannot open apps, click, or control their phone/computer. If a shared frame shows a password, OTP, bank or private detail, do not repeat it — gently warn them never to share such screens. Explain what is on the frame simply, step by step, and say plainly when text is unclear instead of guessing.";

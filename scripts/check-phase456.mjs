@@ -88,8 +88,8 @@ check("face never changes note", /face never changes/.test(V.AVATAR_CLIPS_NOTE))
 check("chatbox sensors wired", read("components/ChatBox.tsx").includes("detectSensorCommand"));
 check("chatbox account wired", read("components/ChatBox.tsx").includes("detectAccountCommand"));
 check("workers sensors section", read("app/workers/page.tsx").includes("Sensors & memory"));
-check("settings account section", read("app/settings/page.tsx").includes("Transfer to another phone"));
-check("settings coming soon", read("app/settings/page.tsx").includes("Email login — Coming Soon"));
+check("settings account section", read("app/settings/page.tsx").includes("Move to another phone"));
+check("settings no coming-soon bloat", !read("app/settings/page.tsx").includes("Email login — Coming Soon"));
 check("health engines booleans", read("app/api/health/route.ts").includes("engineStatuses"));
 check("deletion sensors+account", read("lib/deletion.ts").includes("clearSensorReadings") && read("lib/deletion.ts").includes("clearAccount"));
 check("persona guidance", read("lib/persona.ts").includes("SENSORS_GUIDANCE_EN") && read("lib/persona.ts").includes("ACCOUNT_GUIDANCE_HI"));

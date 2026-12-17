@@ -49,7 +49,31 @@ export const SCREENSHOT_GUIDE_EN =
 export const SCREENSHOT_GUIDE_HI =
   "Phone browser live screen nahi de sakta — ye browser ki seema hai, main jhooth nahi bolungi. Par main screenshot se guide karungi: us screen ka screenshot lo, neeche Photos button se bhejo, main bataungi kya dabana hai. Phir agla screenshot bhejna, hum step-by-step aage badhenge. Password, OTP ya bank wali screen kabhi mat bhejna.";
 
-export type ScreenGuideRoute = "live" | "screenshot" | "kids-blocked";
+export type ScreenGuideRoute = "live" | "screenshot" | "kids-blocked" | "native";
+
+/**
+ * Zaara Android app bridge (2026-12-16). Inside the native app,
+ * window.ZaaraNative exists and live screen runs through Android
+ * MediaProjection — the real Gemini-Live-style path a phone
+ * browser can never give. On the web this is simply absent.
+ */
+export type ZaaraNativeBridge = {
+  isNative: () => boolean;
+  version: () => string;
+  startScreenShare: () => void;
+  stopScreenShare: () => void;
+  isScreenSharing: () => boolean;
+};
+
+export function zaaraNative(): ZaaraNativeBridge | null {
+  if (typeof window === "undefined") return null;
+  const bridge = (window as unknown as { ZaaraNative?: ZaaraNativeBridge }).ZaaraNative;
+  try {
+    return bridge && bridge.isNative() ? bridge : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Decide BEFORE any tap flow runs: kids always blocked; supported
@@ -59,8 +83,10 @@ export type ScreenGuideRoute = "live" | "screenshot" | "kids-blocked";
 export function decideScreenGuideRoute(opts: {
   supported: boolean;
   kids: boolean;
+  native?: boolean;
 }): ScreenGuideRoute {
   if (opts.kids) return "kids-blocked";
+  if (opts.native) return "native";
   return opts.supported ? "live" : "screenshot";
 }
 

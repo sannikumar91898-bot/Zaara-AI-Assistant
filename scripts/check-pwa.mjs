@@ -29,7 +29,7 @@ ok("44px targets", comp.includes("min-h-[44px]"));
 ok("layout manifest link", read("app/layout.tsx").includes("/manifest.webmanifest"));
 ok("layout apple web app", read("app/layout.tsx").includes("appleWebApp"));
 ok("sw registered", read("app/layout.tsx").includes("ServiceWorkerRegistrar"));
-ok("settings install section", read("app/settings/page.tsx").includes("Install app"));
+ok("settings no pwa install bloat", !read("app/settings/page.tsx").includes("Install app"));
 ok("capacitor config present", existsSync("capacitor.config.ts") && read("capacitor.config.ts").includes("in.gitatalk.zaara"));
 ok("capacitor live url", read("capacitor.config.ts").includes("zaara-your-smart-personal-ai-assist.vercel.app/chat"));
 console.log(`pwa checks: ${pass}/${pass + fail}`);

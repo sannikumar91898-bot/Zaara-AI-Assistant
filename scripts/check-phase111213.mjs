@@ -57,7 +57,7 @@ ok("kids guidance wired", aud.includes("SCREEN_KIDS_HI") && aud.includes("COMPAN
 const live = read("lib/gemini-live-core.ts");
 ok("live lines wired", live.includes("SCREEN_LIVE_LINE") && live.includes("COMPANION_LIVE_LINE") && live.includes("LIFE_MODES_LIVE_LINE"));
 const settings = read("app/settings/page.tsx");
-ok("settings section english", settings.includes("Screen & daily companion") && settings.includes("SCREEN_SHARE_NOTE_EN"));
+ok("settings section english", settings.includes("Screen &amp; reminders") && settings.includes("SCREEN_SHARE_NOTE_EN"));
 ok("settings reminders delete red", settings.includes("deleteReminder") && settings.includes("text-red-300"));
 
 // Mocked reminder date logic — tomorrow rolls correctly, no storage

@@ -45,6 +45,7 @@ import {
   isWeaponDesignRequest,
   needsCalculationVerification,
 } from "./simulation";
+import { salaamFor } from "./time-greeting";
 
 /* ------------------------------------------------------------------ */
 /* Detection — hard task, offer, or fast-layer answer                  */
@@ -465,8 +466,8 @@ export function morningSummaryText(
   if (clean.length === 0) return "";
   const head =
     locale === "hi"
-      ? "Subah ki salaam... tumhare peeche jo kaam chal raha tha, wo ho gaya."
-      : "Good morning... the work running behind our talk is done.";
+      ? `${salaamFor("hi")}... tumhare peeche jo kaam chal raha tha, wo ho gaya.`
+      : `${salaamFor("en")}... the work running behind our talk is done.`;
   return [head, ...clean.map((s) => `• ${s}`)].join("\n");
 }
 
