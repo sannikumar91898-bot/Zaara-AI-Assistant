@@ -408,6 +408,22 @@ async function callOpenRouterOnce(
   }
 }
 
+/**
+ * Gemini safety thresholds (SANNI fix 2026-12-21): without these,
+ * Gemini's default (block medium-and-above) silently stopped normal
+ * adult romantic / sensitive-health conversation even with a valid
+ * API key. BLOCK_ONLY_HIGH lets ordinary adult talk through while
+ * the provider's own hard limits (minors, explicit content) still
+ * apply — those cannot and must not be bypassed. Kids mode keeps
+ * its separate persona/rules in lib/audience.ts.
+ */
+const GEMINI_SAFETY_SETTINGS = [
+  "HARM_CATEGORY_HARASSMENT",
+  "HARM_CATEGORY_HATE_SPEECH",
+  "HARM_CATEGORY_SEXUALLY_EXPLICIT",
+  "HARM_CATEGORY_DANGEROUS_CONTENT",
+].map((category) => ({ category, threshold: "BLOCK_ONLY_HIGH" }));
+
 /** One Gemini call (generateContent) with its own 25s timeout. */
 async function callGeminiOnce(
   apiKey: string,
@@ -434,6 +450,7 @@ async function callGeminiOnce(
             parts: [{ text: m.content }],
           })),
           generationConfig: { temperature, maxOutputTokens: maxTokens },
+          safetySettings: GEMINI_SAFETY_SETTINGS,
         }),
         signal: controller.signal,
       },
@@ -622,6 +639,7 @@ async function startStreamAttempt(
               parts: [{ text: m.content }],
             })),
             generationConfig: { temperature, maxOutputTokens: maxTokens },
+            safetySettings: GEMINI_SAFETY_SETTINGS,
           }),
           signal: controller.signal,
         },
